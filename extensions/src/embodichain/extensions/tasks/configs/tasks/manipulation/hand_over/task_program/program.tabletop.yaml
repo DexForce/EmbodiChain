@@ -2,27 +2,9 @@ program_id: tabletop_hand_over
 instruction: Pass the can from the left gripper to the right gripper and place it on the table.
 targets:
   delivery_pose:
-    kind: pose
-    position:
-    - 0.45
-    - -0.18
-    - 0.825
-    quaternion_xyzw:
-    - 0.0
-    - 0.0
-    - 0.0
-    - 1.0
+    position: [0.45, -0.18, 0.825]
   delivery_rest_pose:
-    kind: pose
-    position:
-    - 0.45
-    - -0.18
-    - 0.782
-    quaternion_xyzw:
-    - 0.0
-    - 0.0
-    - 0.0
-    - 1.0
+    position: [0.45, -0.18, 0.782]
 program:
   segment: hand_over_can
   instruction: Transfer the can between the grippers and place it at the delivery position.
@@ -31,10 +13,10 @@ program:
       object: can
       final_target: delivery_pose
   post:
-  - kind: wait_stable
-    entity: can
+  - wait_stable:
+      entity: can
   validators:
-  - kind: object_near_target
-    object: can
-    target: delivery_rest_pose
-    position_tolerance: 0.05
+  - object_near_target:
+      object: can
+      target: delivery_rest_pose
+      position_tolerance: 0.05

@@ -246,7 +246,7 @@ def test_diff_physics_param_spec_validation_and_lazy_import() -> None:
 
 @pytest.mark.parametrize("group,shape", [("body_mass", ()), ("pair_friction", (2,))])
 def test_shared_parameters_reject_per_world_values_on_both_paths(group, shape) -> None:
-    from embodichain.lab._mujoco_parameters import DiffMuJoCoParamBinding
+    from embodichain.lab.sim.diff._mujoco_parameters import DiffMuJoCoParamBinding
 
     dynamics = SimpleNamespace(
         param_spec=SimpleNamespace(
@@ -615,7 +615,7 @@ def test_grad_advdr_normalized_heterogeneous_grads_interval_and_cancel() -> None
 
 def test_grad_advdr_multidim_pair_friction_and_binding_collision() -> None:
     """GradAdvDRController handles (num_envs, 2) params and binding rejects duplicate rows."""
-    from embodichain.lab._mujoco_parameters import DiffMuJoCoParamBinding
+    from embodichain.lab.sim.diff._mujoco_parameters import DiffMuJoCoParamBinding
 
     dynamics = SimpleNamespace(
         param_spec=SimpleNamespace(

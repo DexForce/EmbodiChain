@@ -14,14 +14,10 @@
 # limitations under the License.
 # ----------------------------------------------------------------------------
 
-"""Lifetime helpers shared by simulator owners and legacy script hosts."""
+"""Exception handling shared by simulation owners."""
 
 from __future__ import annotations
 
-from collections import OrderedDict
-from collections.abc import Callable
-import queue
-import threading
 import traceback
 
 __all__: list[str] = []
@@ -44,36 +40,3 @@ def _clear_failure_frames(error: BaseException) -> None:
             pending.append(current.__context__)
         if isinstance(current, BaseExceptionGroup):
             pending.extend(current.exceptions)
-
-
-class _CleanupQueue:
-    """FIFO for legacy destroy requests, cancellable by the owning manager.
-
-    Bound methods identify the actual owner even after an instance ID is reused.
-    Never hold the queue lock across a native call.
-    """
-
-    def __init__(self) -> None:
-        self._pending: OrderedDict[Callable[[], None], None] = OrderedDict()
-        self._lock = threading.Lock()
-
-    def put(self, task: Callable[[], None]) -> None:
-        with self._lock:
-            self._pending[task] = None
-
-    def discard(self, task: Callable[[], None]) -> None:
-        with self._lock:
-            self._pending.pop(task, None)
-
-    def get_nowait(self) -> Callable[[], None]:
-        with self._lock:
-            if not self._pending:
-                raise queue.Empty
-            return self._pending.popitem(last=False)[0]
-
-    def qsize(self) -> int:
-        with self._lock:
-            return len(self._pending)
-
-    def empty(self) -> bool:
-        return self.qsize() == 0

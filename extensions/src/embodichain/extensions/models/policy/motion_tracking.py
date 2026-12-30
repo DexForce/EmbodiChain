@@ -20,6 +20,7 @@ from __future__ import annotations
 
 from collections.abc import Mapping
 from contextlib import nullcontext
+from dataclasses import MISSING
 from typing import Any
 
 from gymnasium import spaces
@@ -39,10 +40,10 @@ __all__ = ["MotionTrackingPolicyCfg", "MotionTrackingPolicy"]
 class MotionTrackingPolicyCfg:
     """Dimensions, normalization and MLPs of a deterministic tracking policy."""
 
-    history_dim: int = 930
-    goal_dim: int = 730
-    critic_dim: int = 1009
-    action_dim: int = 29
+    history_dim: int = MISSING
+    goal_dim: int = MISSING
+    critic_dim: int = MISSING
+    action_dim: int = MISSING
     latent_dim: int = 128
     encoder_hidden: tuple[int, ...] = (2048, 1024, 512, 256)
     decoder_hidden: tuple[int, ...] = (2048, 1024, 512, 256)

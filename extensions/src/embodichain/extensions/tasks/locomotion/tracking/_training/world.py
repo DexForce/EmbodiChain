@@ -1,292 +1,146 @@
-# ----------------------------------------------------------------------------
+# Copyright (c) 2026 The EmbodiChain Project Developers
 # Copyright (c) 2021-2026 DexForce Technology Co., Ltd.
-#
-# Licensed under the Apache License, Version 2.0 (the "License");
-# you may not use this file except in compliance with the License.
-# You may obtain a copy of the License at
-#
-#     http://www.apache.org/licenses/LICENSE-2.0
-#
-# Unless required by applicable law or agreed to in writing, software
-# distributed under the License is distributed on an "AS IS" BASIS,
-# WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
-# See the License for the specific language governing permissions and
-# limitations under the License.
-# ----------------------------------------------------------------------------
+# SPDX-License-Identifier: Apache-2.0
 
-"""Shared measured collection, world-model fitting and differentiable policy updates."""
+"""Physical collection and dynamics shared by online learning and frozen evaluation."""
 
 from __future__ import annotations
 
-from abc import ABC, abstractmethod
-from collections.abc import Mapping
-from copy import deepcopy
-import math
-import time
-from typing import Any
+from typing import TYPE_CHECKING
 
 import torch
 
 from embodichain.extensions.models.dynamics.rwm import (
-    RobotWorldModelObjective,
+    KinematicWorldModel,
+    KinematicWorldModelCfg,
     TransitionReplay,
-    replay_supervised_batch,
 )
-from embodichain.extensions.models.dynamics.rwm.model import frozen_world_model
-from embodichain.learning.dynamics import (
-    OnlineModelBasedSchedule,
-    OnlineModelBasedScheduleCfg,
-)
-from embodichain.learning.rl.algo import build_algo
-from embodichain.learning.rl.differentiable_trainer import (
-    DifferentiableTrainer,
-    DifferentiableTrainerCfg,
-)
-from embodichain.learning.sl import LossResult, SupervisedBatch, SupervisedLearner
-from embodichain.utils.cuda_graph import CUDAGraphCallable
+from embodichain.lab.gym.utils.gym_utils import config_to_cfg
+from embodichain.lab.gym.utils.registration import build_env
+
+if TYPE_CHECKING:
+    from ..motion_tracking import MotionTrackingEnv, _MeasuredStep
 
 __all__: list[str] = []
 
 
-def build_algorithm(block: dict, policy: Any, device: torch.device) -> Any:
-    """Build the registered APG actor-critic from either tracking recipe."""
-    cfg = deepcopy(block["cfg"])
-    for name in ("optimizer", "critic_optimizer"):
-        kwargs = cfg[name].get("kwargs", {})
-        if "betas" in kwargs:
-            kwargs["betas"] = tuple(kwargs["betas"])
-        if device.type != "cuda":
-            kwargs.pop("fused", None)
-    return build_algo(block["name"], cfg, policy, device)
+def build_measured_env(gym: dict, flow: dict) -> MotionTrackingEnv:
+    """Apply the physical deployment and initialize the run's random stream."""
+    torch.manual_seed(flow["seed"])
+    torch.set_num_threads(4)
+    torch.backends.cuda.matmul.allow_tf32 = flow.get("tf32", False)
+    torch.backends.cudnn.allow_tf32 = flow.get("tf32", False)
+    gym["env"]["extensions"]["motion_tracking"].setdefault(
+        "compile_mode", flow["execution"]["compile_mode"]
+    )
+    cfg = config_to_cfg(gym)
+    cfg.episode_context_in_info = flow.get("episode_context_in_info", False)
+    cfg.init_rollout_buffer = False
+    return build_env(gym["id"], base_env_cfg=cfg)
 
 
-class _GraphWorldLearner(SupervisedLearner):
-    """Replay only complete RWM windows. Adam and all update checks stay eager."""
+def model_error_weights(
+    joint_weights: tuple[float, ...], device: torch.device
+) -> tuple[float, ...] | None:
+    """Normalize joint penalties for position and velocity after the root channels."""
+    if not joint_weights:
+        return None
+    w = torch.tensor(joint_weights, device=device).clamp(0.25, 4)
+    w = w / w.mean()
+    return tuple(torch.cat((w.new_ones(12), w, w)).cpu().tolist())
 
-    _graph: CUDAGraphCallable | None = None
 
-    def __getstate__(self) -> dict[str, Any]:
-        # G1 validates checkpoints on a deep copy. Streams and graphs belong
-        # to the live model and must never follow a copy or a checkpoint.
-        return {**vars(self), "_graph": None}
-
-    def load_state_dict(self, state: Mapping[str, Any]) -> None:
-        """Rebuild static buffers lazily after restoring the model and optimizer."""
-        super().load_state_dict(state)
-        self._graph = None
-
-    def _make_graph(self, device: torch.device) -> CUDAGraphCallable:
-        model, objective = self.model, self.objective
-        parameters = tuple(model.parameters())
-        weights = (
-            torch.tensor(objective.error_weights, dtype=torch.float32, device=device)
-            if objective.error_weights
-            else None
+def build_model(env: MotionTrackingEnv, cfg: dict) -> KinematicWorldModel:
+    """Keep the kinematic baseline and compact dynamics on the same state layout."""
+    model_type, config_type = KinematicWorldModel, KinematicWorldModelCfg
+    options = {}
+    if cfg["kind"] == "structured":
+        from embodichain.extensions.models.dynamics.rwm._structured import (
+            StructuredCfg,
+            StructuredModel,
         )
 
-        def gradients(
-            state: torch.Tensor,
-            actions: torch.Tensor,
-            contexts: torch.Tensor,
-            targets: torch.Tensor,
-        ) -> tuple[
-            torch.Tensor,
-            torch.Tensor,
-            torch.Tensor,
-            torch.Tensor,
-            tuple[torch.Tensor, ...],
-        ]:
-            loss, first, last, position = objective._complete_loss(
-                model, state, actions, contexts, targets, weights=weights
-            )
-            # Return the gradients as graph outputs. The learner clears .grad
-            # before each update, including on replay when Python does not run.
-            return (
-                loss.detach(),
-                first.detach(),
-                last.detach(),
-                position.detach(),
-                torch.autograd.grad(loss, parameters),
-            )
+        model_type, config_type = StructuredModel, StructuredCfg
+        options.update(hidden_norm=cfg["hidden_norm"], substeps=env.solver_steps)
+    options["step_dt"] = env.step_dt
+    model = model_type(
+        env.urdf,
+        config_type(
+            **options,
+            joint_names=env.names,
+            resting_position=tuple(env.rest.tolist()),
+            action_dim=env.task.dof,
+            context_dim=env.context_dim,
+            hidden_dims=tuple(cfg["hidden_dims"]),
+            normalization_epsilon=cfg["normalization_epsilon"],
+            amp_bfloat16=cfg["amp_bfloat16"],
+        ),
+    ).to(env.device)
+    if cfg["kind"] == "kinematic":
+        # A resumed fit may enter a full graph before its first normalization update.
+        model._geometry(model.resting_position.device)
+    return model
 
-        return CUDAGraphCallable(gradients, device=device, use_capture_guards=False)
 
-    def _loss_and_backward(self, batch: SupervisedBatch) -> LossResult:
-        state = batch.inputs["initial_state"]
-        if not bool(batch.masks["valid"].all()):
-            return super()._loss_and_backward(batch)
-        if self._graph is None:
-            self._graph = self._make_graph(state.device)
-        loss, first, last, position, grads = self._graph(
-            state, batch.inputs["actions"], batch.inputs["contexts"], batch.targets
+def build_replay(
+    env: MotionTrackingEnv,
+    model: KinematicWorldModel,
+    *,
+    capacity: int,
+    seed: int,
+    record_actions: bool = False,
+) -> TransitionReplay:
+    """Allocate measured rows, with optional actions for reward diagnostics."""
+    extras = dict(
+        frame=(None, torch.int64),
+        previous_action=(env.task.dof, torch.float32),
+        usable=(None, torch.bool),
+    )
+    if record_actions:
+        extras["policy_action"] = (env.task.dof, torch.float32)
+    return TransitionReplay(
+        capacity,
+        env.num_envs,
+        model.state_dim,
+        model.cfg.action_dim,
+        context_dim=env.context_dim,
+        device=env.device,
+        seed=seed + 1,
+        extra_fields=extras,
+    )
+
+
+def exploration_generator(device: torch.device, seed: int) -> torch.Generator:
+    """Keep paired exploration independent of sampling and network construction."""
+    return torch.Generator(device=device).manual_seed(seed + 4)
+
+
+def measure(
+    env: MotionTrackingEnv,
+    replay: TransitionReplay,
+    before: dict,
+    action: torch.Tensor,
+    flow: dict,
+    generator: torch.Generator | None,
+) -> _MeasuredStep:
+    """Apply the same exploration and record pre-reset successors in both paths."""
+    noise = (
+        torch.randn(
+            action.shape, device=action.device, dtype=action.dtype, generator=generator
         )
-        for parameter, grad in zip(self.model.parameters(), grads, strict=True):
-            parameter.grad = grad
-        return LossResult(
-            loss,
-            metrics=dict(
-                first_step_mse=first, last_step_mse=last, position_error_m=position
-            ),
-            weight=float(state.shape[0]),
-        )
-
-
-class OnlineWorld(ABC):
-    """Shared online RWM cycle. Each robot supplies measured transitions and imagination."""
-
-    def setup_world(
-        self,
-        flow: dict,
-        *,
-        seed: int,
-        context_dim: int,
-        extras: dict,
-        error_weights: tuple[float, ...] | None = None,
-    ) -> None:
-        """Bind the supervised learner, replay and fractional collection schedule."""
-        self.world_config = flow
-        device = self.env.device
-        use_graph = flow.get("wm_cuda_graph", False) and device.type == "cuda"
-        self.compile_mode = flow.get("compile_mode")
-        self.phase_times = dict.fromkeys(
-            (
-                "collect",
-                "wm",
-                "apg",
-                "policy_rollout_actor",
-                "critic",
-                "checkpoint",
-                "evaluation",
-            ),
-            0.0,
-        )
-        self.first_call_seconds: dict[str, float] = {}
-        learner = _GraphWorldLearner if use_graph else SupervisedLearner
-        self.learner = learner(
-            self.model,
-            RobotWorldModelObjective(
-                None,
-                temporal_reduction="sum",
-                error_weights=error_weights,
-                compile_mode=None if use_graph else self.compile_mode,
-            ),
-            torch.optim.Adam(
-                self.model.parameters(),
-                lr=flow["wm_learning_rate"],
-                fused=device.type == "cuda",
-            ),
-            max_grad_norm=1.0,
-        )
-        self.replay = TransitionReplay(
-            flow["buffer_steps"],
-            self.env.num_envs,
-            self.model.state_dim,
-            self.model.cfg.action_dim,
-            context_dim=context_dim,
-            device=device,
-            seed=seed + 1,
-            extra_fields=extras,
-        )
-        self.schedule = OnlineModelBasedSchedule(
-            OnlineModelBasedScheduleCfg(
-                warmup_updates=flow.get("warmup_updates", 0),
-                updates_per_collect=flow["updates_per_collect"],
-                model_updates_per_cycle=flow["wm_batches"],
-            )
-        )
-
-    def bind_imagination(
-        self, cfg: DifferentiableTrainerCfg, imagined: Any, policy: Any, algorithm: Any
-    ) -> None:
-        self.imagined, self.policy, self.algorithm = imagined, policy, algorithm
-        self.trainer = DifferentiableTrainer(cfg, imagined, policy, algorithm)
-        self._rates = [
-            (opt, [group["lr"] for group in opt.param_groups])
-            for opt in (
-                self.learner.optimizer,
-                algorithm.optimizer,
-                algorithm.critic_optimizer,
-            )
-        ]
-
-    @abstractmethod
-    def collect(self) -> int:
-        """Append one batch of measured transitions and return the batch size."""
-        ...
-
-    def initialize_world(self) -> None:
-        """Refill once on G1 resume and skip prefill when H1 restores its replay."""
-        while self.replay.size < self.world_config["prefill_steps"]:
-            self.schedule.collect(self.collect, prefill=True)
-
-    def update_model(self) -> dict[str, float]:
-        """Fit only intact replay windows. Never cross a clip or a reset."""
-        start = time.perf_counter()
-        cfg = self.world_config
-        if self.compile_mode is not None:
-            torch.compiler.cudagraph_mark_step_begin()
-        batch = cfg["wm_batch"]
-        for _ in range(4):
-            windows = self.replay.sample_windows(4 * batch, cfg["wm_horizon"])
-            valid = windows["valid"].all(1)
-            if "usable" in windows:
-                valid &= windows["usable"].all(1)
-            else:
-                valid &= (windows["frame"].diff(dim=1) == 1).all(1)
-            indices = torch.where(valid)[0][:batch]
-            if len(indices) == batch:
-                break
-        else:
-            raise RuntimeError("Insufficient intact model replay windows")
-        windows = {k: v[indices] for k, v in windows.items()}
-        warmup = self.schedule.cfg.warmup_updates
-        if self.schedule.warmup_updates < warmup:
-            refresh = self.learner.num_updates % cfg["norm_update_every"] == 0
-        else:
-            refresh = (
-                self.schedule.policy_updates % cfg["norm_update_every"] == 0
-                and (self.schedule.model_updates - warmup) % cfg["wm_batches"] == 0
-            )
-        if refresh:
-            fields = ["state", "action", "next_state"]
-            if self.model.cfg.context_dim:
-                fields.append("context")
-            self.model.update_normalization(*(windows[k].flatten(0, 1) for k in fields))
-        metrics = self.learner.update(
-            replay_supervised_batch(windows, complete_windows=True)
-        )
-        elapsed = time.perf_counter() - start
-        self.first_call_seconds.setdefault("wm", elapsed)
-        self.phase_times["wm"] += elapsed
-        return metrics
-
-    def update_policy(self) -> dict[str, float]:
-        """Keep model parameters fixed through the complete policy backward pass."""
-        start = time.perf_counter()
-        if self.compile_mode is not None:
-            torch.compiler.cudagraph_mark_step_begin()
-        with frozen_world_model(self.model):
-            metrics = self.trainer.update_once()
-        elapsed = time.perf_counter() - start
-        self.first_call_seconds.setdefault("apg", elapsed)
-        self.phase_times["apg"] += elapsed
-        self.phase_times["critic"] += metrics["critic_seconds"]
-        self.phase_times["policy_rollout_actor"] += elapsed - metrics["critic_seconds"]
-        return metrics
-
-    def advance(self, *, policy_boundary: bool) -> dict:
-        """Run one collection step or advance to the next policy update."""
-        cfg = self.world_config
-        frac = cfg["lr_final_fraction"]
-        ratio = min(1.0, self.schedule.iterations / cfg["lr_decay_steps"])
-        scale = frac + (1 - frac) * 0.5 * (1 + math.cos(math.pi * ratio))
-        for optimizer, rates in self._rates:
-            for group, lr in zip(optimizer.param_groups, rates, strict=True):
-                group["lr"] = lr * scale
-        previous = self.schedule.policy_updates
-        while True:
-            result = self.schedule.step(
-                self.collect, self.update_model, self.update_policy
-            )
-            if not policy_boundary or previous != self.schedule.policy_updates:
-                return result
+        * flow["action_noise"]
+    )
+    noise[: round(env.num_envs * flow["deterministic_fraction"])] = 0
+    step = env._measured_step(before, action + noise)
+    if "policy_action" in replay.extra_fields:
+        step.extras["policy_action"] = step.policy_action
+    replay.append(
+        step.state,
+        step.control,
+        step.successor,
+        context=before.get("context"),
+        terminated=step.terminated,
+        truncated=step.truncated,
+        extras=step.extras,
+    )
+    return step

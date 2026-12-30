@@ -25,8 +25,13 @@ Semantic Calls and their scene/profile/effect contracts live inside
 
 | Concern | Source of truth |
 |---|---|
-| Installed deployment inspector | `embodichain task-program inspect` → `embodichain/cli/task_program.py` |
+| Task Program CLI (`inspect`, `init`, `split`, `migrate`, `list-components`, `schema`) | `embodichain task-program` → `embodichain/cli/task_program.py` |
 | Stable public language API | `embodichain/lab/task_program/__init__.py` |
+| YAML 1.2 safe loader (unquoted `on`/`off`/`yes`/`no`) | `embodichain/utils/_yaml.py` |
+| Named component path lookup and catalog listing | `embodichain/utils/config_paths.py` |
+| Authoring shorthand expansion and registered call aliases | `embodichain/lab/task_program/language/authoring.py` |
+| Draft 2020-12 JSON Schema generator & checked-in IDE schemas | `embodichain/lab/task_program/language/json_schema.py`, `schemas/task_program/` |
+| Lossless config migration engine | `embodichain/lab/task_program/language/migrate.py` |
 | Schema and AST values | `embodichain/lab/task_program/language/schema.py` |
 | Offline planning call contracts shared with configured lowerers | `embodichain/lab/task_program/language/semantic_contracts.py` |
 | Strict decoding and reference validation | `embodichain/lab/task_program/language/decoder.py` |
@@ -57,6 +62,7 @@ Semantic Calls and their scene/profile/effect contracts live inside
 | Offline receipt/query/actor normalization and observation requests | `embodichain/lab/task_program/integrations/evidence/` |
 | SDK-independent shared physical value contracts | `embodichain/lab/evidence.py`; `lab/sim/evidence.py` re-exports the same classes |
 | Evidence declarations and semantic adaptation | `embodichain/lab/task_program/integrations/simulation/grip_evidence.py` |
+| [Independent calibrated arms](execution.md#independent-calibrated-arms) | `embodichain/lab/task_program/integrations/simulation/_calibrated.py`, `_calibrated_safety.py` |
 | Gym `DemoSegment` / `env.step()` bridge | `embodichain/lab/gym/envs/task_program/bridge.py` |
 | Dynamic Gym ID registration | `embodichain/lab/gym/envs/task_program/registration.py` |
 | Episode selection, recording, final success | `embodichain/lab/gym/envs/embodied_env.py`, `demo.py` |

@@ -1075,6 +1075,10 @@ class BaseEnv(gym.Env):
         options = {} if options is None else dict(options)
         options.pop("_step_outcomes", None)
         prepare = options.pop("episode_prepare", None)
+        calibration = getattr(self, "calibration", None)
+        replay = options.pop("calibration_replay", None)
+        if replay is not None and calibration is None:
+            raise ValueError("Calibration replay requires a calibrated environment")
         if prepare is not None:
             if not callable(prepare):
                 raise TypeError("episode_prepare must be callable.")
@@ -1096,6 +1100,15 @@ class BaseEnv(gym.Env):
             )
         )
         with ids_scope as reset_ids:
+            if replay is not None:
+                if not isinstance(replay, Mapping) or set(replay) != set(
+                    reset_ids.tolist()
+                ):
+                    raise ValueError("Replay keys must match reset IDs")
+                # Reject a stale snapshot before consuming the current episode
+                # or resetting physical objects, event counters and sensors.
+                for record in replay.values():
+                    calibration.validate_record(record)
             if "commit_env_ids" in options:
                 commit_ids = context._ids(options["commit_env_ids"])
                 if not bool(torch.isin(commit_ids, reset_ids).all()):
@@ -1130,10 +1143,16 @@ class BaseEnv(gym.Env):
                         if isinstance(sensor, BaseSensor):
                             sensor._invalidate_samples(reset_ids)
                     with self._profiler.section("initialize_episode"):
+                        if calibration is not None:
+                            self._calibration_replay = replay
                         self._initialize_episode(reset_ids, **options)
                     if prepare is not None:
                         with self._profiler.section("episode_prepare"):
                             prepare()
+                    if calibration is not None and (
+                        prepare is not None or self._verify_calibration_on_reset
+                    ):
+                        calibration.verify(reset_ids)
                     self._reset_physical_objective(reset_ids)
                     self._elapsed_steps.index_fill_(
                         0, reset_ids.to(self._elapsed_steps.device), 0
@@ -1164,8 +1183,13 @@ class BaseEnv(gym.Env):
                     if reset_outcomes:
                         info["reset_episode_outcomes"] = reset_outcomes
                 except BaseException as error:
+                    if calibration is not None:
+                        calibration.invalidate(reset_ids)
                     context._abort_initialization(reset_ids, error)
                     raise
+                finally:
+                    if calibration is not None:
+                        self._calibration_replay = None
         if request is not None and request.env is self:
             request.live = obs
         return obs, info
@@ -1452,27 +1476,21 @@ class BaseEnv(gym.Env):
         if not initializing:
             yield self._profiler.report
 
-    def close(self, *, exit_process: bool | None = None) -> None:
+    def close(self) -> None:
         """Finalize the environment and synchronously close its simulation.
 
         Gymnasium also calls this on context exit. Repeated calls do not write
         data or tear down native resources twice. A previous failure is reported
-        again. Normal closure returns to the caller regardless of the legacy
-        simulator exit setting.
-
-        Args:
-            exit_process: Only an explicit True requests legacy process exit
-                after successful environment cleanup. Omit for normal use.
+        again. Closing always returns control to Python.
         """
         # Gymnasium wrappers call close() from their own __exit__. Preserve the
         # active exception there as well as when closing an unwrapped environment.
-        self._close_owned_resources(sys.exception(), exit_process=exit_process)
+        self._close_owned_resources(sys.exception())
 
     def _close_owned_resources(
         self,
         failure: BaseException | None,
         *,
-        exit_process: bool | None = None,
         initializing: bool = False,
     ) -> None:
         with self._close_lock:
@@ -1505,10 +1523,7 @@ class BaseEnv(gym.Env):
                 errors[0].__cause__ = cause
 
             try:
-                if exit_process is True and not errors and failure is None:
-                    self.sim.destroy(exit_process=True)
-                else:
-                    self.sim.close()
+                self.sim.close()
             except BaseException as error:
                 errors.append(error)
 

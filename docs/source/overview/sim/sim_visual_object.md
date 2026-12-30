@@ -35,13 +35,13 @@ rendering also works with `headless=True`.
 
 ```python
 from embodichain.lab.sim import SimulationManager, SimulationManagerCfg
-from embodichain.lab.sim.cfg import RenderCfg, VisualObjectCfg
+from embodichain.lab.sim.cfg import NewtonPhysicsCfg, RenderCfg, VisualObjectCfg
 from embodichain.lab.sim.shapes import CubeCfg
 
 with SimulationManager(
     SimulationManagerCfg(
         headless=True,
-        device="cpu",
+        physics_cfg=NewtonPhysicsCfg(device="cpu"),
         num_envs=2,
         render_cfg=RenderCfg(renderer="hybrid"),
     )
@@ -92,7 +92,7 @@ retain the source entities' physical types. See the USD import recipes in
 
 For explicit Gaussian appearance, configure
 `render_cfg=RenderCfg.for_gaussian()` before constructing the manager and
-supply `GaussianSplatCfg(file_path=...)` through `visuals`. On DexSim 0.7.0+,
+supply `GaussianSplatCfg(file_path=...)` through `visuals`.
 Gaussian scenes support pinhole color, cumulative-opacity view-Z depth,
 world-space `normal` (with camera-facing/covariance proxy fallback when node
 normals are absent), and Entity ID `mask` outputs matching
@@ -104,7 +104,7 @@ bind physics-free `VisualObject` targets for differentiable CUDA capture via
 `sim.bind_gaussian_capture()` or `sim.bind_gaussian_poses()`.
 
 USD-authored Gaussian references require Default physics and a supported
-ray-tracing renderer (Hybrid, FastRT, or OfflineRT on DexSim 0.7.0+) for native
+ray-tracing renderer (Hybrid, FastRT, or OfflineRT) for native
 display. Explicit visual replacement on such references is unsupported. Check
 {doc}`sim_manager/rendering/configuration` for renderer and Gaussian
 configuration before loading the source.

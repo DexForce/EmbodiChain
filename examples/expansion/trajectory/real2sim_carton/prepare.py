@@ -449,12 +449,24 @@ def prepare(source_directory: Path, output: Path) -> None:
         collection={"target_episodes": 1, "max_attempts": 1},
     )
     task.pop("real2sim")
+    from embodichain.utils.config_paths import resolve_component_path
+
     task["environment"]["component"] = "environment.yaml"
-    task["embodiment"]["component"] = str(
-        resolve_config_path(
-            task["embodiment"]["component"], base_dir=official
+    raw_embodiment = task["embodiment"]
+    emb_ref = (
+        raw_embodiment["component"]
+        if isinstance(raw_embodiment, dict)
+        else raw_embodiment
+    )
+    resolved_emb = str(
+        resolve_component_path(
+            emb_ref, category="embodiments", base_dir=official
         ).resolve()
     )
+    if isinstance(raw_embodiment, dict):
+        raw_embodiment["component"] = resolved_emb
+    else:
+        task["embodiment"] = {"component": resolved_emb}
     task["task_program"] = dict(
         program="program.yaml",
         integration="integration.qualification.yaml",

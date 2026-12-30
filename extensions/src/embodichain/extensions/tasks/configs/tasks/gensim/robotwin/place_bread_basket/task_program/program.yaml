@@ -1,11 +1,6 @@
 program_id: robotwin_place_bread_basket
-instruction: There are two pieces of bread on the table, a round bun on the far right, closer to the robot, a square
-  golden-brown piece on the far left, and a wicker basket in the middle of the table, close to the robot. The arms
-  work one after the other. First use the right arm to pick up the round bun, place it in the right half of the
-  basket, release it and move the right arm back. Then use the left arm to pick up the square piece of bread, place
-  it in the left half of the basket and release it. At the end both pieces of bread lie in the basket and both grippers
-  are open.
-targets: {}
+instruction: There are two pieces of bread on the table, a round bun on the far right, closer to the robot, a square golden-brown piece on the far left, and a wicker basket in the middle of the table, close to the robot. The arms work one after the other. First use the right arm to pick up the round bun, place it in the
+  right half of the basket, release it and move the right arm back. Then use the left arm to pick up the square piece of bread, place it in the left half of the basket and release it. At the end both pieces of bread lie in the basket and both grippers are open.
 program:
 - segment: round_bun_in_basket__pick_square_bread
   steps:
@@ -18,9 +13,7 @@ program:
       inside: basket_right_half
       resources:
         primary: right
-  - registered:
-      call_id: simulation.park
-      arguments: {}
+  - park:
       resources:
         primary: right
   - pick:

@@ -18,6 +18,7 @@
 
 from __future__ import annotations
 
+from dataclasses import replace
 import hashlib
 import json
 from pathlib import Path
@@ -54,8 +55,19 @@ from embodichain.planner_registry import (
 pytestmark = pytest.mark.no_sim
 
 
+@pytest.mark.parametrize(
+    ("name", "subfolder"),
+    [
+        ("franka", "v3/franka"),
+        ("piper", "v3/piper"),
+        ("ur5", "v3/ur5"),
+        ("tianji_left", "v3/tianji_left"),
+        ("franka_v2", "v2/franka"),
+        ("piper_v2", "v2/piper"),
+    ],
+)
 def test_pretrained_download_rejects_corrupt_public_manifest(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, name: str, subfolder: str
 ) -> None:
     """A mismatched Hub response must never populate the verified cache."""
     import huggingface_hub
@@ -68,13 +80,13 @@ def test_pretrained_download_rejects_corrupt_public_manifest(
     ) -> str:
         assert repo_id == "GS-World/nmg"
         assert len(revision) == 40
-        assert filename == "v2/piper/manifest.json"
+        assert filename == f"{subfolder}/manifest.json"
         return str(corrupt)
 
     monkeypatch.setattr(huggingface_hub, "hf_hub_download", download)
     cache = tmp_path / "cache"
     with pytest.raises(ValueError, match="SHA256 mismatch"):
-        ModelBundle.from_pretrained("piper", format="pt2", cache_dir=cache)
+        ModelBundle.from_pretrained(name, format="pt2", cache_dir=cache)
     assert not list(cache.rglob("manifest.json"))
 
 
@@ -473,6 +485,34 @@ def test_extension_provider_plans_single_and_synchronized_arms(
         assert torch.equal(
             paired["left"].waypoint_indices, paired["right"].waypoint_indices
         )
+
+        # Identical timing constraints change the raw rollout only on opt-in.
+        target = [PlanState.from_qpos(torch.tensor([[0.25, 0.0]]))]
+        bounds = {"velocity": 0.5, "acceleration": 2.0}
+        inputs = []
+        gen.planner.provider.register_forward_pre_hook(
+            lambda _, args: inputs.append(args[0])
+        )
+        for apply in (False, True):
+            inputs.clear()
+            plan = gen.planner.plan(
+                target,
+                NeuralPlanOptions(
+                    control_part="left",
+                    constraints=bounds,
+                    apply_limits_to_policy=apply,
+                ),
+            )
+            assert plan.is_all_success()
+            assert plan.velocities.abs().max() <= bounds["velocity"] + 1e-6
+            assert plan.accelerations.abs().max() <= bounds["acceleration"] + 1e-6
+            speed, accel = (0.5, 2.0) if apply else (2.0, 4.0)
+            assert (inputs[0]["velocity_limit"] == speed).all()
+            assert (inputs[0]["acceleration_limit"] == accel).all()
+            # The fixture saturates on joint 0. Check the first 50 ms tick
+            # before retiming, allowing for the integration guard margin.
+            first = plan.policy_rollout_positions[0, 5, 0]
+            assert first.item() == pytest.approx(0.5 * accel * 0.05**2, rel=0.01)
     finally:
         gen.planner.close()
 
@@ -657,6 +697,173 @@ def test_tracking_uses_new_targets_and_explicit_history(bundle_fixture) -> None:
             model.step(observation, {**updated, "stop_required": torch.ones(2)})
 
 
+def test_tracking_limits_are_per_call_and_per_stream(bundle_fixture) -> None:
+    """The same requested limits condition the graph and bound the next command."""
+    path, _, fmt = bundle_fixture
+    q = torch.zeros(2, 2)
+    obs = {
+        "joint_position": q,
+        "tcp_position": torch.zeros(2, 3),
+        "tcp_quaternion": torch.tensor([[0.0, 0.0, 0.0, 1.0]] * 2),
+    }
+    target = {"target_joint_position": torch.ones_like(q)}
+    with NeuralMotionGenerator.from_bundle(
+        path, format=fmt, enable_grad=fmt == "pt2"
+    ) as model:
+        inputs = []
+        model.register_forward_pre_hook(lambda _, args: inputs.append(args[0]))
+        speed = torch.tensor([[0.01, 0.2], [0.2, 0.01]], requires_grad=True)
+        accel = [0.5, 1.0]
+        cmd, state = model.step(
+            obs, target, velocity_limit=speed, acceleration_limit=accel
+        )
+        torch.testing.assert_close(inputs[-1]["velocity_limit"], speed)
+        torch.testing.assert_close(
+            inputs[-1]["acceleration_limit"], torch.tensor([accel] * 2)
+        )
+        # Full action from rest hits the tighter of speed and one step of acceleration.
+        expected = torch.minimum(speed, torch.tensor(accel) * model.bundle.control_dt_s)
+        torch.testing.assert_close(
+            cmd.joint_velocity_target, expected, rtol=0.01, atol=0
+        )
+        if fmt == "pt2":
+            (grad,) = torch.autograd.grad(cmd.joint_target.sum(), speed)
+            assert torch.isfinite(grad).all() and grad[0, 0] > 0
+        model.step(obs, target, state, velocity_limit=0.3)
+        assert (inputs[-1]["velocity_limit"] == 0.3).all()
+        assert (inputs[-1]["acceleration_limit"] == 4.0).all()
+        model.step(obs, target)
+        assert (inputs[-1]["velocity_limit"] == 2.0).all()
+        for invalid in (0.0, float("nan"), [1.0, 2.0, 3.0]):
+            with pytest.raises(ValueError, match="acceleration_limit"):
+                model.step(obs, target, acceleration_limit=invalid)
+
+
+def test_tracking_samples_join_drive_targets_across_feedback(bundle_fixture) -> None:
+    """One 50 ms policy action supplies five distinct 10 ms drive targets."""
+    path, _, fmt = bundle_fixture
+    q = torch.zeros(2, 2)
+    obs = {
+        "joint_position": q,
+        "tcp_position": torch.zeros(2, 3),
+        "tcp_quaternion": torch.tensor([[0.0, 0.0, 0.0, 1.0]] * 2),
+    }
+    goal = torch.tensor([[0.15, -0.1], [-0.1, 0.15]], requires_grad=True)
+    target = {"target_joint_position": goal}
+    with NeuralMotionGenerator.from_bundle(
+        path, format=fmt, enable_grad=fmt == "pt2"
+    ) as model:
+        raw, _ = model.step(obs, target)
+        assert raw.joint_position_samples is None and raw.joint_velocity_samples is None
+        for invalid in (0.0, 0.02, 0.1, float("nan")):
+            with pytest.raises(ValueError, match="sample_dt"):
+                model.step(obs, target, sample_dt=invalid)
+
+        first, history = model.step(obs, target, sample_dt=0.01)
+        # From rest under constant acceleration, position grows quadratically.
+        fraction = torch.arange(1, 6).view(1, 5, 1) / 5
+        torch.testing.assert_close(
+            first.joint_position_samples, raw.joint_target[:, None] * fraction.square()
+        )
+        torch.testing.assert_close(
+            first.joint_velocity_samples, raw.joint_velocity_target[:, None] * fraction
+        )
+        assert torch.equal(first.joint_position_samples[:, -1], raw.joint_target)
+        assert torch.equal(
+            first.joint_velocity_samples[:, -1], raw.joint_velocity_target
+        )
+
+        # Even if the measured arm lags behind at q=0, interpolate from the
+        # last sent endpoint. The policy still observes the measured position.
+        second, _ = model.step(obs, target, history, sample_dt=0.01)
+        direct, _ = model.step(obs, target, history)
+        assert torch.equal(second.joint_position_samples[:, -1], direct.joint_target)
+        assert torch.equal(
+            second.joint_velocity_samples[:, -1], direct.joint_velocity_target
+        )
+        velocity = torch.cat(
+            (raw.joint_velocity_target[:, None], second.joint_velocity_samples), dim=1
+        )
+        assert velocity.diff(dim=1).abs().max() <= 4.0 * 0.01
+        displacement = (velocity[:, 1:] + velocity[:, :-1]) * 0.005
+        positions = torch.cat(
+            (raw.joint_target[:, None], second.joint_position_samples), dim=1
+        )
+        correction = positions.diff(dim=1) - displacement
+        torch.testing.assert_close(correction, correction[:, :1].expand_as(correction))
+        if fmt == "pt2":
+            (grad,) = torch.autograd.grad(
+                second.joint_position_samples[0, 0].sum(), goal
+            )
+            assert torch.isfinite(grad).all() and grad[0].abs().max() > 0
+            assert torch.count_nonzero(grad[1]) == 0
+
+
+def test_sampled_reversal_with_lagging_velocity(bundle_fixture) -> None:
+    """The policy sees measured velocity while the drive ramps from its last target."""
+    path, _, fmt = bundle_fixture
+    q = torch.zeros(1, 2)
+    obs = {
+        # The second joint starts far enough from rest that the two velocity
+        # constraints cannot overlap after feedback falls to zero.
+        "joint_velocity": torch.tensor([[0.0, 0.4]]),
+        "joint_position": q,
+        "tcp_position": torch.zeros(1, 3),
+        "tcp_quaternion": torch.tensor([[0.0, 0.0, 0.0, 1.0]]),
+    }
+    limits = dict(velocity_limit=0.6, acceleration_limit=1.5, sample_dt=0.01)
+    with NeuralMotionGenerator.from_bundle(path, format=fmt) as model:
+        first, state = model.step(obs, {"target_joint_position": q + 1}, **limits)
+        obs.update(joint_position=first.joint_target, joint_velocity=q)
+        target = {"target_joint_position": q - 1}
+        inputs = []
+        model.register_forward_pre_hook(lambda _, args: inputs.append(args[0]))
+        second, history = model.step(obs, target, state, **limits)
+        torch.testing.assert_close(inputs[0]["joint_velocity"], q)
+        references = torch.cat(
+            (first.joint_velocity_target[:, None], second.joint_velocity_samples), dim=1
+        )
+        assert (references.diff(dim=1).abs() <= 1.5 * 0.01).all()
+        assert (second.joint_velocity_target < first.joint_velocity_target).all()
+        torch.testing.assert_close(references[:, -1], second.joint_velocity_target)
+        torch.testing.assert_close(history.joint_velocity, second.joint_velocity_target)
+        torch.testing.assert_close(
+            second.joint_target,
+            first.joint_target
+            + 0.5 * model.bundle.control_dt_s * (q + history.joint_velocity),
+        )
+
+
+def test_tracking_brakes_within_acceleration_limit_at_joint_stops(
+    bundle_fixture,
+) -> None:
+    """A feedback jump can leave too little room for a full stop in one tick."""
+    path, _, fmt = bundle_fixture
+    with NeuralMotionGenerator.from_bundle(path, format=fmt) as model:
+        # The fixture's joint limits are ±2 rad. Approach both stops at once.
+        v = torch.tensor([[0.4, -0.4]])
+        obs = {
+            "joint_position": torch.tensor([[1.999, -1.999]]),
+            "joint_velocity": v,
+            "tcp_position": torch.zeros(1, 3),
+            "tcp_quaternion": torch.tensor([[0.0, 0.0, 0.0, 1.0]]),
+        }
+        accel = 1.5
+        cmd, _ = model.step(
+            obs,
+            {"target_joint_position": torch.zeros_like(v)},
+            velocity_limit=0.6,
+            acceleration_limit=accel,
+            sample_dt=0.01,
+        )
+        assert (cmd.joint_target.abs() <= 2.0).all()
+        assert (cmd.joint_position_samples.abs() <= 2.0).all()
+        assert (cmd.joint_velocity_target.abs() < v.abs()).all()
+        assert (
+            cmd.joint_velocity_target - v
+        ).abs().max() <= accel * model.bundle.control_dt_s
+
+
 def test_tracking_and_waypoints_share_the_provider_graph(
     bundle_fixture, monkeypatch
 ) -> None:
@@ -734,6 +941,45 @@ def test_rollout_advances_groups_independently(bundle_fixture) -> None:
             assert not grad[[0, 2]].any()
 
 
+def test_rollout_rechecks_group_while_an_early_arm_brakes(bundle_fixture) -> None:
+    """A first visit survives drift, but release requires both arms in tolerance."""
+    path, _, fmt = bundle_fixture
+    q = torch.zeros(2, 2)
+
+    def run(budget, targets, speed, accel):
+        with NeuralMotionGenerator.from_bundle(
+            path, format=fmt, task_config=TaskConfig(steps_per_goal=budget)
+        ) as model:
+            return model.rollout(
+                initial_q=q,
+                targets=[{"target_joint_position": targets}],
+                forward_kinematics=lambda joints: torch.eye(4).expand(
+                    len(joints), -1, -1
+                ),
+                groups=((0, 1),),
+                velocity_limit=speed,
+                acceleration_limit=accel,
+            )
+
+    # Both arms visit the goal before the deadline, but never at the same time.
+    expired = run(75, torch.tensor([[0.108, 0.0], [0.195, 0.0]]), 0.07, 0.08)
+    assert (expired.arrival_indices >= 0).all()
+    assert not expired.success.any()
+    assert (expired.completion_indices == -1).all()
+
+    # Here the first arm leaves tolerance and has time to track its goal again.
+    goals = torch.tensor([[0.07, 0.0], [0.19, 0.0]])
+    result = run(120, goals, 0.1, 0.2)
+    assert result.success.all()
+    first = result.arrival_indices[0, 0]
+    end = result.completion_indices[0, 0]
+    assert (result.completion_indices == end).all()
+    errors = (result.positions - goals[:, None]).abs().amax(dim=2)
+    assert errors[0, first] <= 0.01
+    assert errors[0, first:end].max() > 0.01
+    assert (errors[:, end] <= 0.01).all()
+
+
 def test_rollout_preserves_per_row_timeouts_and_padding(bundle_fixture) -> None:
     """A timed-out row holds its last sample and never records a false arrival."""
     path, _, fmt = bundle_fixture
@@ -761,6 +1007,41 @@ def test_rollout_preserves_per_row_timeouts_and_padding(bundle_fixture) -> None:
         torch.testing.assert_close(
             result.positions[0, 2:], result.positions[0, 2].expand(3, -1)
         )
+
+
+@pytest.mark.parametrize("robot", ["franka", "piper"])
+def test_v2_reuses_verified_legacy_cache(
+    bundle_fixture, robot: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Only the pre-v3 verified directory is available on an offline machine."""
+    import huggingface_hub
+    from embodichain.extensions.models.policy.nmg import pretrained
+
+    path, digest, fmt = bundle_fixture
+    name = f"{robot}_v2"
+    bundle = ModelBundle.load(path)
+    spec = replace(
+        pretrained.PRETRAINED_BUNDLES[name],
+        joint_names=bundle.joint_names,
+        manifest_sha256=digest,
+        export_sha256={fmt: bundle.artifacts[fmt][1]},
+    )
+    monkeypatch.setattr(pretrained, "PRETRAINED_BUNDLES", {name: spec})
+    monkeypatch.setattr(
+        huggingface_hub,
+        "hf_hub_download",
+        lambda **_: pytest.fail("unexpected Hub call"),
+    )
+    directory = tmp_path / "pretrained" / robot / spec.revision[:12]
+    shutil.copytree(path, directory)
+    assert (
+        pretrained.get_cached_bundle_path(name, format=fmt, cache_dir=tmp_path)
+        == directory
+    )
+    loaded = ModelBundle.from_pretrained(
+        name, format=fmt, cache_dir=tmp_path, local_files_only=True
+    )
+    assert loaded.root == directory
 
 
 def test_pt2_pretrained_selection_and_action_gradients(tmp_path, monkeypatch):

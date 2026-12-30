@@ -94,5 +94,4 @@ def test_newton_native_inertial_samples_offset_and_reset() -> None:
         sim.update(step=1, render_final_step=False)
         assert pva.get_data()["acceleration_valid"].tolist() == [True, True]
     finally:
-        sim.destroy(exit_process=False)
-        SimulationManager.flush_cleanup_queue()
+        sim.close()

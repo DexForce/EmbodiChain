@@ -22,7 +22,6 @@ from collections.abc import Callable
 import gc
 import importlib
 import json
-import os
 from pathlib import Path
 import subprocess
 import sys
@@ -44,7 +43,6 @@ def _run_batch_subprocess(
             str(report),
         ],
         cwd=Path(__file__).resolve().parents[3],
-        env={**os.environ, "EMBODICHAIN_SIM_EXIT_PROCESS": "0"},
         text=True,
         capture_output=True,
         timeout=180 * max(1, len(tasks)),
@@ -213,14 +211,13 @@ def _run_single_scenario(scenario: str, task: str, work_dir: Path) -> dict[str, 
             if manager is not None:
                 manager.get_functor_cfg("record").func.finalize()
             if env is not None:
-                env.close(exit_process=False)
+                env.close()
         except Exception:
             cleanup_passed = False
             errors.append(traceback.format_exc())
         env = runtime = manager = None
         gc.collect()
         try:
-            SimulationManager.flush_cleanup_queue()
             teardown_newton_physics()
             assert (
                 not SimulationManager._instances

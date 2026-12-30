@@ -1,0 +1,194 @@
+program_id: robosyn_table_rearrangement
+instruction: Grasp the fork and spoon together, lift them clear of the table, arrange them parallel beside the plate, release both and return both arms.
+targets:
+  fork_parallel:
+    entity: plate
+    position: [2.856598468497396e-05, -0.1601795324217528, 0.015215675354003907]
+    quaternion_xyzw: [0.007101749784986688, -0.0019565699972336516, -3.570430676261723e-05, -0.9999728674864332]
+  spoon_parallel:
+    entity: plate
+    position: [4.583306610584259e-05, 0.1598340288363397, 0.015782310605049133]
+    quaternion_xyzw: [-0.05869471537471524, -0.0006702898909181207, 3.192073022687557e-05, -0.998275753526855]
+program:
+- segment: approach_both
+  instruction: Approach both archived utensil grasp poses with open hands.
+  steps:
+    park:
+      resources:
+        primary: dual_approach
+  contract:
+    outcomes:
+    - kind: call_effect
+      ref: 0
+      assurance: projected
+- segment: reach_both
+  instruction: Reach both utensil handles.
+  steps:
+    park:
+      resources:
+        primary: dual_reach
+  contract:
+    outcomes:
+    - kind: call_effect
+      ref: 0
+      assurance: projected
+- segment: clamp_both
+  instruction: Close both hands on the utensils.
+  steps:
+    park:
+      resources:
+        primary: dual_clamp
+  contract:
+    outcomes:
+    - kind: call_effect
+      ref: 0
+      assurance: projected
+- segment: pick_both
+  instruction: Lift both utensils from the table.
+  steps:
+    park:
+      resources:
+        primary: dual_lift
+  contract:
+    outcomes:
+    - kind: call_effect
+      ref: 0
+      assurance: projected
+    - kind: validator
+      ref: 0
+    - kind: validator
+      ref: 1
+  validators:
+  - object_lifted:
+      object: fork
+      minimum_lift: 0.025
+  - object_lifted:
+      object: spoon
+      minimum_lift: 0.06
+- segment: carry_both
+  instruction: Move both held utensils toward their archived side targets.
+  steps:
+    park:
+      resources:
+        primary: dual_carry
+  contract:
+    outcomes:
+    - kind: call_effect
+      ref: 0
+      assurance: projected
+- segment: lower_both
+  instruction: Lower the two utensils toward the table.
+  steps:
+    park:
+      resources:
+        primary: dual_lower
+  contract:
+    outcomes:
+    - kind: call_effect
+      ref: 0
+      assurance: projected
+- segment: release_both
+  instruction: Release the utensils together.
+  steps:
+    park:
+      resources:
+        primary: dual_release
+  contract:
+    outcomes:
+    - kind: call_effect
+      ref: 0
+      assurance: projected
+- segment: place_both
+  instruction: Withdraw both hands and let the utensils settle.
+  steps:
+    park:
+      resources:
+        primary: dual_withdraw
+  contract:
+    outcomes:
+    - kind: call_effect
+      ref: 0
+      assurance: projected
+    - kind: validator
+      ref: 0
+    - kind: validator
+      ref: 1
+    - kind: validator
+      ref: 2
+    - kind: validator
+      ref: 3
+    - kind: validator
+      ref: 4
+    - kind: validator
+      ref: 5
+    - kind: post_policy
+      ref: 0
+    - kind: post_policy
+      ref: 1
+  post:
+  - wait_stable:
+      entity: fork
+      preset: utensil_still
+  - wait_stable:
+      entity: spoon
+      preset: utensil_still
+  validators:
+  - condition:
+      ref: fork_on_side
+  - condition:
+      ref: spoon_on_side
+  - condition:
+      ref: fork_flat
+  - condition:
+      ref: spoon_flat
+  - condition:
+      ref: plate_stable
+  - condition:
+      ref: utensils_parallel
+- segment: return_left
+  instruction: Return the left arm to its archived initial posture.
+  steps:
+    park:
+      resources:
+        primary: left
+  contract:
+    outcomes:
+    - kind: call_effect
+      ref: 0
+      assurance: projected
+- segment: return_right
+  instruction: Return the right arm to its archived initial posture.
+  steps:
+    park:
+      resources:
+        primary: right
+  contract:
+    outcomes:
+    - kind: call_effect
+      ref: 0
+      assurance: projected
+    - kind: validator
+      ref: 0
+    - kind: validator
+      ref: 1
+    - kind: validator
+      ref: 2
+    - kind: validator
+      ref: 3
+    - kind: validator
+      ref: 4
+    - kind: validator
+      ref: 5
+  validators:
+  - condition:
+      ref: fork_on_side
+  - condition:
+      ref: spoon_on_side
+  - condition:
+      ref: fork_flat
+  - condition:
+      ref: spoon_flat
+  - condition:
+      ref: plate_stable
+  - condition:
+      ref: utensils_parallel

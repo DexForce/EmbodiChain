@@ -232,14 +232,6 @@ multiples of `physics_dt`; the adapter never rounds a motion-command request
 upward. Passive runner polling, including physical-effect waits, rounds the
 configured minimum cycle up to an advertised clock quantum before sleeping.
 
-## Benchmark physical replay evidence
-
-The benchmark extension's `scenarios/_replay_diagnostics.py` and
-`atomic_replay.py` collect optional Atomic replay evidence without changing
-stage scoring or controller commands. The
-[benchmark README](../../../extensions/src/embodichain/extensions/benchmarks/motion_generation/README.md#physical-replay-diagnostics)
-owns the configuration, recorded fields and timing interpretation.
-
 ## Planning budgets and adoption
 
 `RecoveryPolicy.planning_budget` installs a complete-request ledger and optional

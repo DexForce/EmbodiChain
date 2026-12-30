@@ -223,6 +223,45 @@ def test_retiming_defaults_follow_scene_order_and_partial_requests(scene):
     assert (plan(None).duration > partial.duration).all()
 
 
+def test_policy_limits_follow_packed_scene_rows_and_joint_order(scene):
+    """One arm opts in, the other retains the model defaults in the same batch."""
+    planner, robot, provider = scene
+    targets = {
+        part: [PlanState.from_qpos(torch.zeros(2, 2))] for part in robot.control_parts
+    }
+    opts = {
+        "left": NeuralPlanOptions(
+            constraints={"velocity": [5.0, 0.3]}, apply_limits_to_policy=True
+        ),
+        "right": NeuralPlanOptions(constraints={"velocity": 0.2}),
+    }
+    with pytest.raises(ValueError, match="does not support policy limits"):
+        planner.plan_multi_part(targets, opts)
+
+    provider.model_spec = replace(
+        provider.model_spec,
+        supports_policy_limits=True,
+        velocity_limit_rad_s=(1.0, 2.0),
+        acceleration_limit_rad_s2=(3.0, 4.0),
+    )
+    provider.trajectory_options = NeuralTrajectoryOptions(
+        constraints={"acceleration": [0.8, 1.5]}
+    )
+    planner.plan_multi_part(targets, opts, synchronize_waypoints=True)
+    # The scene uses (b, a). The robot caps b at 4.0 in the selected rows.
+    torch.testing.assert_close(
+        provider.request.velocity_limit,
+        torch.tensor([[0.3, 4.0]] * 2 + [[1.0, 2.0]] * 2),
+    )
+    torch.testing.assert_close(
+        provider.request.acceleration_limit,
+        torch.tensor([[1.5, 0.8]] * 2 + [[3.0, 4.0]] * 2),
+    )
+    opts["left"].constraints = {"velocity": [[-0.5, 0.3], [-1.0, 1.0]]}
+    with pytest.raises(ValueError, match="symmetric"):
+        planner.plan_multi_part(targets, opts)
+
+
 def test_reference_and_tcp_offsets_preserve_model_physical_semantics(scene):
     planner, robot, provider = scene
     provider.model_spec = replace(

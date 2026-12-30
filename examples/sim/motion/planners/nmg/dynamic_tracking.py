@@ -37,6 +37,14 @@ _ROBOTS = {
         "CobotMagicArm/CobotMagicWithGripperV100.urdf",
         [0.0, 1.0, -1.2, 0.0, 0.6, 0.0],
     ),
+    "ur5": (
+        "UniversalRobots/UR5/UR5.urdf",
+        [0.0, -1.57, 1.57, -1.57, -1.57, 0.0],
+    ),
+    "tianji_left": (
+        "TianjiMarvin/robot_acd.urdf",
+        [-1.59, 1.22, 1.08, -2.33, 0.51, 0.85, -1.37],
+    ),
 }
 _PERIOD_S = 4.0
 _HOLD_S = 2.0

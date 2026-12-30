@@ -69,7 +69,6 @@ if TYPE_CHECKING:
         TensorCache,
         TensorCacheCfg,
     )
-    from embodichain.lab.sim import SimulationManagerCfg
     from embodichain.lab.gym.envs.demo import DemoEpisodeResult
 
 _ERROR_BUFFER_SIZE = 64 * 1024
@@ -544,7 +543,7 @@ def _resolve_engine_gym_config(cfg: OnlineDataEngineCfg) -> tuple[dict, str | No
     from embodichain.utils.config_paths import resolve_config_path
     from embodichain.utils.utility import load_config
 
-    source = resolve_config_path(cfg.gym_config_path).resolve(strict=True)
+    source = resolve_config_path(cfg.gym_config_path).absolute()
     return load_config(source), str(source)
 
 
@@ -911,30 +910,6 @@ def _populate_provenance(
         )
 
 
-def _apply_worker_simulation_overrides(
-    sim_cfg: "SimulationManagerCfg",
-    gym_config: dict[str, object],
-) -> None:
-    """Apply worker-only overrides without replacing the typed physics config.
-
-    ``config_to_cfg`` has already selected and decoded the backend before the
-    worker starts.  Mutating that instance keeps backend-specific defaults
-    (notably Newton's ``cuda:0`` device) and physics settings intact while
-    still applying the worker's headless/render/GPU options.
-    """
-
-    sim_cfg.headless = bool(gym_config.get("headless", True))
-    sim_cfg.render_cfg.renderer = str(gym_config.get("renderer", "hybrid"))
-    sim_cfg.gpu_id = int(gym_config.get("gpu_id", 0))
-
-    # ``None`` means that no runtime override was authored.  Leaving the
-    # value untouched is what allows NewtonPhysicsCfg's CUDA default to win
-    # over PhysicsBackendCfg's generic CPU default.
-    device = gym_config.get("device")
-    if device is not None:
-        sim_cfg.device = device
-
-
 # ---------------------------------------------------------------------------
 # Subprocess entry point (module-level so it can be pickled by multiprocessing)
 # ---------------------------------------------------------------------------
@@ -1024,6 +999,7 @@ def _run_sim_worker(
         gym_config,
         manager_modules=get_manager_modules(),
         source_path=gym_config_source_path,
+        default_headless=True,
     )
     env_cfg.filter_dataset_saving = True
     env_cfg.init_rollout_buffer = False
@@ -1032,7 +1008,6 @@ def _run_sim_worker(
     # Otherwise a longer successful plan is silently clipped by the writer and
     # published as if the complete episode had been stored.
     env_cfg.max_episode_steps = int(shared_buffer.batch_size[1])
-    _apply_worker_simulation_overrides(env_cfg.sim_cfg, gym_config)
 
     num_envs: int = env_cfg.num_envs
     buffer_size: int = shared_buffer.batch_size[0]

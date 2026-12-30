@@ -127,8 +127,6 @@ def _simulate(sim: SimulationManager, args: argparse.Namespace) -> None:
     camera = sim.add_sensor(sensor_cfg=camera_cfg)
     sim.prepare()
 
-    if sim.is_use_gpu_physics:
-        sim.init_gpu_physics()
     sim.update(step=1)
 
     native_window_opened = False

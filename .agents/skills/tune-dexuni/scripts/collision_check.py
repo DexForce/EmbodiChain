@@ -26,19 +26,23 @@ from scipy.spatial import ConvexHull
 import trimesh
 
 from _collision_sources import _frame_links, _sources
-from run_trials import _solver_path, _write
+from run_trials import _COM_TOLERANCE_M, _collision_severity, _solver_path, _write
 
 __all__ = []
 
-# Descriptors use metres and contain float32 poses. Treat boundary noise as contact.
-_TOLERANCE = 1e-6
-
 
 def _surface_distance(triangles: np.ndarray, point: np.ndarray) -> float:
+    # Trimesh uses absolute thresholds for the barycentric tests. Normalize
+    # each face separately so small triangles in a large mesh stay resolvable.
+    origin = triangles[:, 0]
+    scale = np.ptp(triangles, axis=1).max(axis=1)
+    if np.any(scale <= 0):
+        raise ValueError("Degenerate collision triangle")
+    local = (point - origin) / scale[:, None]
     nearest = trimesh.triangles.closest_point(
-        triangles, np.broadcast_to(point, (len(triangles), 3))
+        (triangles - origin[:, None]) / scale[:, None, None], local
     )
-    return float(np.linalg.norm(nearest - point, axis=1).min())
+    return float((np.linalg.norm(nearest - local, axis=1) * scale).min())
 
 
 def _convex_distance(vertices: np.ndarray, point: np.ndarray) -> float:
@@ -47,6 +51,19 @@ def _convex_distance(vertices: np.ndarray, point: np.ndarray) -> float:
     if (hull.equations[:, :3] @ point + hull.equations[:, 3]).max() <= 0:
         return 0.0
     return _surface_distance(vertices[hull.simplices], point)
+
+
+def _inside_mesh(triangles: np.ndarray, point: np.ndarray) -> bool:
+    """Use signed solid angles for closed meshes away from the surface."""
+    # Overlapping outward shells add their winding numbers. An oppositely
+    # oriented inner shell still cancels the outer shell inside a cavity.
+    rays = triangles - point
+    rays /= np.linalg.norm(rays, axis=2, keepdims=True)
+    a, b, c = rays.transpose(1, 0, 2)
+    denominator = 1.0 + (a * b + b * c + c * a).sum(axis=1)
+    angles = 2.0 * np.arctan2(np.linalg.det(rays), denominator)
+    winding = angles.sum() / (4.0 * np.pi)
+    return bool(abs(winding) > 0.5)
 
 
 def _piece(shape, com: np.ndarray) -> tuple[float, np.ndarray]:
@@ -78,6 +95,15 @@ def _piece(shape, com: np.ndarray) -> tuple[float, np.ndarray]:
         distance = max(0.0, np.linalg.norm(point) - radius)
         sphere = trimesh.creation.icosphere(radius=radius).vertices
         vertices = np.vstack([sphere + [0, 0, z] for z in (-half, half)])
+    elif kind == "CONVEX" and getattr(shape, "radius", None) is not None:
+        # Newton cylinders expose a circumscribed convex proxy for planning.
+        radius, half = float(shape.radius), float(shape.half_height)
+        if not (radius > 0 and half > 0):
+            raise ValueError("Invalid cylinder dimensions")
+        distance = np.hypot(
+            max(0.0, np.linalg.norm(point[:2]) - radius), max(0.0, abs(point[2]) - half)
+        )
+        vertices = trimesh.creation.cylinder(radius, 2 * half, sections=128).vertices
     elif kind in ("CONVEX", "MESH"):
         # get_*_collision_shapes has applied mesh scaling already.
         vertices = np.asarray(shape.vertices, dtype=float)
@@ -88,7 +114,7 @@ def _piece(shape, com: np.ndarray) -> tuple[float, np.ndarray]:
             if not mesh.is_watertight or not mesh.is_winding_consistent:
                 raise ValueError("Triangle mesh has no reliable closed interior")
             distance = _surface_distance(mesh.triangles, point)
-            if distance > _TOLERANCE and mesh.contains(point[None])[0]:
+            if distance > _COM_TOLERANCE_M and _inside_mesh(mesh.triangles, point):
                 distance = 0.0
     else:
         raise ValueError(f"Unsupported collision geometry {kind}")
@@ -104,19 +130,29 @@ def _classify(com: np.ndarray, shapes: list) -> dict:
     parts = [_piece(shape, com) for shape in shapes]
     nearest = min(range(len(parts)), key=lambda i: parts[i][0])
     distance = parts[nearest][0]
-    if distance <= _TOLERANCE:
+    if distance <= _COM_TOLERANCE_M:
         return {"status": "inside"}
+    vertices = parts[0][1] if len(parts) == 1 else np.vstack([v for _, v in parts])
     # Each individual convex solid is already its own hull.
     if len(shapes) == 1 and shapes[0].shape_type.name != "MESH":
         hull_distance = distance
     else:
-        hull_distance = _convex_distance(np.vstack([v for _, v in parts]), com)
-    return {
-        "status": "outside_hull" if hull_distance > _TOLERANCE else "gap",
-        "nearest_shape": shapes[nearest].name,
+        hull_distance = _convex_distance(vertices, com)
+    finding = {
+        "status": "outside_hull" if hull_distance > _COM_TOLERANCE_M else "gap",
+        "nearest_shape": shapes[nearest].name or f"shape_{nearest}",
         "distance_mm": 1000 * distance,
         "hull_distance_mm": 1000 * hull_distance,
     }
+    if finding["status"] == "outside_hull":
+        # Measure the entire body's collision geometry in its local frame.
+        diagonal = float(np.linalg.norm(np.ptp(vertices, axis=0)))
+        if not 0 < diagonal < np.inf:
+            raise ValueError("Invalid collision bounding box")
+        finding.update(
+            bbox_diagonal_mm=1000 * diagonal, hull_offset_ratio=hull_distance / diagonal
+        )
+    return finding
 
 
 def _rigid_shapes(entity, uid: str) -> list:
@@ -162,6 +198,7 @@ def _inspect_scene(sim, directory: Path, owners: list[str]) -> None:
         except (ValueError, RuntimeError, TypeError, IndexError, ImportError) as exc:
             row.update(status="unresolved", error=str(exc)[:400])
         if row["status"] not in ("inside", "helper_frame"):
+            row["severity"] = _collision_severity(row)
             try:
                 row.update(_sources(cfg, link, owners))
             except (
@@ -219,7 +256,7 @@ def _inspect_scene(sim, directory: Path, owners: list[str]) -> None:
             dexsim=version("dexsim-engine"),
             solver=path,
             two_way=feedback,
-            tolerance_m=_TOLERANCE,
+            tolerance_m=_COM_TOLERANCE_M,
             bodies=rows,
         ),
     )

@@ -77,7 +77,7 @@ def _prepare(output: Path) -> None:
     )
 
 
-def _worker(output: Path) -> int:
+def _worker(output: Path, *, record: bool = False) -> int:
     from collections import deque
     from importlib.metadata import version
 
@@ -108,6 +108,24 @@ def _worker(output: Path) -> int:
     _prepare(output)
     resources = Path(__file__).resolve().parent
     runtime = yaml.safe_load((resources / "runtime.yaml").read_text())
+    if record:
+        from embodichain.utils.config_paths import resolve_config_path
+
+        # Use a table-side view so the arm cannot occlude the cube at release.
+        selector = runtime["embodiment"]
+        preset = yaml.safe_load(resolve_config_path(selector["component"]).read_text())
+        camera = next(
+            sensor for sensor in preset["sensor"] if sensor["uid"] == "cam_high"
+        )
+        camera["extrinsics"] = dict(
+            eye=[1.18, -0.29, 1.17], target=[0.49, 0.0, 0.82], up=[0.0, 0.0, 1.0]
+        )
+        selector["component"] = "recording-embodiment.yaml"
+        (output / selector["component"]).write_text(
+            yaml.safe_dump(preset, sort_keys=False)
+        )
+        runtime["enable_sensor"] = True
+        runtime["render_cfg"]["renderer"] = "hybrid"
     (output / "runtime.yaml").write_text(yaml.safe_dump(runtime, sort_keys=False))
     config = {
         "schema_version": "embodichain.gensim-run/v1",
@@ -118,10 +136,14 @@ def _worker(output: Path) -> int:
         "execution_policy": "embodichain/extensions/tasks/configs/components/execution_policies/motion_gen_verified.yaml",
         "scene": "scene",
         "task_id": "gensim_task",
+        "prepare_grasps": True,
+        "recording": record,
         "headless": True,
     }
     (output / "run.yaml").write_text(yaml.safe_dump(config, sort_keys=False))
     responses = json.loads((resources / "responses.json").read_text())
+    # Both independent interpretations receive the same frozen instruction result.
+    responses["task_interpretation"] *= 2
     _write_json(output / "responses.json", responses)
     preparation_seconds = time.perf_counter() - started
     workflow_started = time.perf_counter()
@@ -149,7 +171,7 @@ def _worker(output: Path) -> int:
                 "workflow_wall_seconds": time.perf_counter() - workflow_started,
                 "timing_scope": "configuration loading through shared workflow return, including runtime cleanup",
                 "model_services": "scripted; no live model inference or image reconstruction",
-                "rendering": "no-render",
+                "rendering": runtime["render_cfg"]["renderer"],
                 "seed": 0,
                 "torch_threads": 4,
                 "asset_cache": "existing download, URDF assembly and grasp caches are retained",
@@ -233,11 +255,16 @@ def main() -> int:
     parser.add_argument(
         "--compare", type=Path, help="Previous example output directory."
     )
+    parser.add_argument(
+        "--record",
+        action="store_true",
+        help="Capture the deployed camera with Hybrid rendering and FFmpeg.",
+    )
     parser.add_argument("--_worker", action="store_true", help=argparse.SUPPRESS)
     args = parser.parse_args()
     output = args.output.expanduser().resolve()
     if args._worker:
-        return _worker(output)
+        return _worker(output, record=args.record)
     if args.compare is not None:
         args.compare = args.compare.expanduser().resolve()
         if not (args.compare / "run/execution_report.json").is_file():
@@ -265,6 +292,7 @@ def main() -> int:
                     sys.executable,
                     str(Path(__file__).resolve()),
                     "--_worker",
+                    *(["--record"] if args.record else []),
                     "--output",
                     str(output),
                 ],

@@ -30,7 +30,7 @@ for name in ("embodichain", "embodichain-extensions", "dexsim-engine"):
 PY
 ```
 
-The DexSim 0.7.0 wheels used by this checkout report `Proprietary` without
-a distribution-level license file. The metadata label alone grants no
-redistribution rights. Keep the terms supplied for your version with your
+The DexSim 0.7.1rc1 wheels report `LicenseRef-Proprietary` and include
+`LICENSE.txt` and `THIRD_PARTY_NOTICES.txt`. The metadata label alone grants
+no redistribution rights. Keep the terms supplied for your version with your
 deployment records. Retain component-specific license and attribution files.

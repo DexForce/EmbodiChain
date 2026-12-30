@@ -289,8 +289,6 @@ embodichain.extensions.robots.dexforce.h1
 
 .. autofunction:: embodichain.extensions.robots.dexforce.h1.retargeting.retarget_g1_library
 
-.. autofunction:: embodichain.extensions.robots.dexforce.h1.retargeting.signed_turn_windows
-
 
 embodichain.extensions.robots.dexforce.w1
 -----------------------------------------
@@ -457,6 +455,8 @@ Concrete robot configurations, exposed lazily from the bundled robot package.
    Construct with ``from_dict()``; ``build_pk_serial_chain()`` provides
    the robot-specific differentiable kinematic chains. Generic runtime
    fields and backend selection follow ``RobotCfg``.
+
+.. autofunction:: embodichain.extensions.robots.franka.panda.create_franka_native_hand_cfg
 
 
 embodichain.extensions.robots.the_robot_studio.so101.cfg
@@ -924,6 +924,8 @@ The RoboParty presets use source joint names and position drives. See
 
    Floating-base RP1. The ``model`` field selects ``28dof``, ``24dof``,
    ``hand``, or ``hand_fixed``.
+
+.. autofunction:: embodichain.extensions.robots.roboparty.rp1.retargeting.retarget_g1_library
 
 .. py:class:: embodichain.extensions.robots.roboparty.rp_hand.cfg.RoboPartyRPHandCfg
 

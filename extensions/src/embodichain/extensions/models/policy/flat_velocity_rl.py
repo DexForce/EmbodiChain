@@ -132,7 +132,8 @@ def _action_clip_from_env_cfg(env_cfg_dict: Mapping[str, Any] | None) -> float |
         return None
     params = jp.get("params", {})
     if not isinstance(params, Mapping) or "clip" not in params:
-        return 1.0
+        # Match the Gym loader for published snapshots of the removed term.
+        return None if jp.get("func") == "DefaultJointPositionTerm" else 1.0
     clip = params["clip"]
     return None if clip is None else float(clip)
 

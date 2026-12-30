@@ -1,9 +1,45 @@
-# Observation Functors
+(observation-functors)=
+# Observations
 
 ```{currentmodule} embodichain.lab.gym.envs.managers
 ```
 
-This page lists all available observation functors that can be used with the Observation Manager. Observation functors are configured using {class}`~cfg.ObservationCfg` and can operate in two modes: ``modify`` (update existing observations) or ``add`` (add new observations).
+`ObservationManager` applies `ObservationCfg` terms when the environment
+captures a frame. The policy sees the resulting observation at reset and
+after each control step. Under ordinary auto-reset, the terminal frame
+can differ from the {doc}`live observation <runtime>`.
+
+## From a scene entity to a tensor
+
+These terms in `env.observations` read the physical cube and the target
+chosen by the {doc}`reset event <event_functors>`.
+
+```{literalinclude} ../../../../extensions/src/embodichain/extensions/tasks/configs/tasks/manipulation/push_cube/env.configured_rl.yaml
+:language: yaml
+:start-at: cube_pos:
+:end-before: rewards:
+:dedent: 4
+```
+
+With two arenas, `obs["object"]["cube_pos"]` has shape `(2, 4, 4)`
+because the pose is a transform. Read `[:, :3, 3]` for the translation.
+`obs["object"]["goal_pos"]` already contains XYZ positions of shape
+`(2, 3)`. The output key comes from `name`, independently of the
+source object UID and the term name.
+
+## Policy and recording views
+
+`consumers` defaults to `("policy",)`. A recording-only channel can
+preserve raw values without changing the policy space. Non-policy consumers
+require an `add` functor returning a described `ObservationSample`. A
+`modify` term changes the policy view only. This lets a policy read
+normalized joint positions while a recorder retains the original units.
+
+When history is enabled, `ObservationManager` can retrieve earlier
+samples by row and step. Use `snapshot_history()` when an export needs an
+owned copy of the numeric history and episode identities. See
+{doc}`recording` for frame alignment and {doc}`/guides/custom_functors`
+for the observation signature.
 
 ## Quick Reference
 
@@ -11,10 +47,6 @@ This page lists all available observation functors that can be used with the Obs
 - Use ``mode="modify"`` to update an existing observation entry in place.
 - Most returned tensors are batched over ``num_envs`` as the leading dimension.
 - Use hierarchical names such as ``"object/cup/pose"`` to keep custom observations organized.
-
-````{tip}
-**Using an AI coding agent?** Use the **`/add-functor`** skill to scaffold a new observation functor with the correct signature (`env, obs, entity_cfg, ...`), module placement in `observations.py`, and `__all__` export. Use **`/add-test`** to generate mock-based tests.
-````
 
 ## Pose Computations
 

@@ -254,7 +254,7 @@ def test_visibility_is_applied_before_prepare_and_authored_config_is_reusable(
         sim = SimpleNamespace(
             set_ground_plane_visibility=Mock(),
             profiler=Mock(),
-            destroy=Mock(),
+            close=Mock(),
         )
 
         def stop_at_prepare():

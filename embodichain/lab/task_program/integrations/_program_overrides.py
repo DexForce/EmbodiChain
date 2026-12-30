@@ -88,10 +88,11 @@ def _apply_target_overrides(program: dict[str, Any], overrides: object) -> None:
         target = targets[name]
         if type(target) is not dict:
             raise TypeError(f"Program target {name!r} must be a mapping.")
+        is_cyclic = target.get("kind") == "cyclic_pose" or "values" in target
         fields = (
             {"values"}
-            if target.get("kind") == "cyclic_pose"
-            else {"position", "quaternion_xyzw"}
+            if is_cyclic
+            else {"position", "quaternion_xyzw", "yaw_deg", "euler_xyz_deg"}
         )
         patch = _mapping(
             value,
@@ -99,7 +100,14 @@ def _apply_target_overrides(program: dict[str, Any], overrides: object) -> None:
             required=frozenset(),
             optional=frozenset(fields),
         )
-        targets[name] = {**target, **patch}
+        merged = dict(target)
+        if not is_cyclic and any(
+            k in patch for k in ("quaternion_xyzw", "yaw_deg", "euler_xyz_deg")
+        ):
+            for k in ("quaternion_xyzw", "yaw_deg", "euler_xyz_deg"):
+                merged.pop(k, None)
+        merged.update(patch)
+        targets[name] = merged
     if "targets" in program:
         program["targets"] = targets
 

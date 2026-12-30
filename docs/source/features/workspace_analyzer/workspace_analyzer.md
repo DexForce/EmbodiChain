@@ -20,6 +20,7 @@ for using cached results in task environments.
 import torch
 import numpy as np
 from embodichain.lab.sim import SimulationManager, SimulationManagerCfg
+from embodichain.lab.sim.cfg import NewtonPhysicsCfg
 from embodichain.extensions.robots import DexforceW1Cfg
 from embodichain.lab.sim.motion.workspace import (
     WorkspaceAnalyzer,
@@ -28,18 +29,21 @@ from embodichain.lab.sim.motion.workspace import (
 )
 
 # Setup simulation
-sim = SimulationManager(SimulationManagerCfg(headless=False, device="cpu"))
+sim_cfg = SimulationManagerCfg(
+    headless=False, physics_cfg=NewtonPhysicsCfg(device="cpu")
+)
+with SimulationManager(sim_cfg) as sim:
+    # Add robot
+    robot = sim.add_robot(DexforceW1Cfg.from_dict({
+        "uid": "dexforce_w1",
+        "version": "v021"
+    }))
+    sim.prepare()
 
-# Add robot
-robot = sim.add_robot(DexforceW1Cfg.from_dict({
-    "uid": "dexforce_w1", 
-    "version": "v021"
-}))
-
-# Quick analysis with defaults
-analyzer = WorkspaceAnalyzer(robot=robot, sim_manager=sim)
-results = analyzer.analyze(num_samples=1000, visualize=True)
-print(f"Analysis complete: {results['num_reachable']} reachable points")
+    # Quick analysis with defaults
+    analyzer = WorkspaceAnalyzer(robot=robot, sim_manager=sim)
+    results = analyzer.analyze(num_samples=1000, visualize=True)
+    print(f"Analysis complete: {results['num_reachable']} reachable points")
 ```
 
 ## Analysis Modes
@@ -163,6 +167,7 @@ config = WorkspaceAnalyzerConfig(
 import torch
 import numpy as np
 from embodichain.lab.sim import SimulationManager, SimulationManagerCfg
+from embodichain.lab.sim.cfg import NewtonPhysicsCfg
 from embodichain.extensions.robots import DexforceW1Cfg
 from embodichain.lab.sim.motion.workspace import (
     WorkspaceAnalyzer, WorkspaceAnalyzerConfig, AnalysisMode
@@ -170,35 +175,38 @@ from embodichain.lab.sim.motion.workspace import (
 from embodichain.lab.sim.motion.workspace.configs import VisualizationConfig
 
 # Setup simulation
-sim = SimulationManager(SimulationManagerCfg(headless=False, device="cpu"))
-
-# Add robot
-robot = sim.add_robot(DexforceW1Cfg.from_dict({
-    "uid": "dexforce_w1", "version": "v021"
-}))
-
-# 1. Joint Space Analysis
-wa_joint = WorkspaceAnalyzer(robot=robot, sim_manager=sim)
-results = wa_joint.analyze(num_samples=1000, visualize=True)
-
-# 2. Cartesian Space Analysis
-cartesian_config = WorkspaceAnalyzerConfig(
-    mode=AnalysisMode.CARTESIAN_SPACE,
-    visualization=VisualizationConfig(show_unreachable_points=False),
-    control_part_name="left_arm",
+sim_cfg = SimulationManagerCfg(
+    headless=False, physics_cfg=NewtonPhysicsCfg(device="cpu")
 )
-wa_cartesian = WorkspaceAnalyzer(robot=robot, config=cartesian_config, sim_manager=sim)
-results = wa_cartesian.analyze(num_samples=1000, visualize=True)
+with SimulationManager(sim_cfg) as sim:
+    # Add robot
+    robot = sim.add_robot(DexforceW1Cfg.from_dict({
+        "uid": "dexforce_w1", "version": "v021"
+    }))
+    sim.prepare()
 
-# 3. Plane Sampling
-plane_config = WorkspaceAnalyzerConfig(
-    mode=AnalysisMode.PLANE_SAMPLING,
-    plane_normal=torch.tensor([0.0, 0.0, 1.0]),  # Horizontal plane
-    plane_point=torch.tensor([0.0, 0.0, 1.2]),   # Height 1.2m
-    control_part_name="left_arm",                # robot control part name
-)
-wa_plane = WorkspaceAnalyzer(robot=robot, config=plane_config, sim_manager=sim)
-results = wa_plane.analyze(num_samples=1500, visualize=True)
+    # 1. Joint Space Analysis
+    wa_joint = WorkspaceAnalyzer(robot=robot, sim_manager=sim)
+    results = wa_joint.analyze(num_samples=1000, visualize=True)
+
+    # 2. Cartesian Space Analysis
+    cartesian_config = WorkspaceAnalyzerConfig(
+        mode=AnalysisMode.CARTESIAN_SPACE,
+        visualization=VisualizationConfig(show_unreachable_points=False),
+        control_part_name="left_arm",
+    )
+    wa_cartesian = WorkspaceAnalyzer(robot=robot, config=cartesian_config, sim_manager=sim)
+    results = wa_cartesian.analyze(num_samples=1000, visualize=True)
+
+    # 3. Plane Sampling
+    plane_config = WorkspaceAnalyzerConfig(
+        mode=AnalysisMode.PLANE_SAMPLING,
+        plane_normal=torch.tensor([0.0, 0.0, 1.0]),  # Horizontal plane
+        plane_point=torch.tensor([0.0, 0.0, 1.2]),   # Height 1.2m
+        control_part_name="left_arm",                # robot control part name
+    )
+    wa_plane = WorkspaceAnalyzer(robot=robot, config=plane_config, sim_manager=sim)
+    results = wa_plane.analyze(num_samples=1500, visualize=True)
 ```
 
 ## Best Practices

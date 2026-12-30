@@ -1,8 +1,8 @@
 MCP and DexSim session API
 ==========================
 
-See :doc:`../../guides/mcp` to connect a client and
-:doc:`../../features/mcp/index` for the tool request and response.
+See :doc:`../../guides/mcp` to connect a client and inspect the tool request
+and response contract.
 
 Server lifecycle
 ----------------
@@ -53,6 +53,11 @@ Python and Runtime invocation paths.
 
    read_robot_state
    run
+
+Control-part inverse kinematics
+-------------------------------
+
+.. autofunction:: embodichain.lab.sim.dexsim_session.ik.run
 
 Session robot controllers
 -------------------------

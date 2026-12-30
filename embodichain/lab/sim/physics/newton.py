@@ -31,6 +31,9 @@ from embodichain.lab.sim.cfg.physics import _effective_newton_solver_type
 from .base import PhysicsBackend
 
 if TYPE_CHECKING:
+    from ..objects.backends.constraint.base import ConstraintView
+    from ..objects import Articulation, RigidObject
+    from ..cfg import RigidConstraintCfg
     import dexsim
     import torch
 
@@ -39,6 +42,7 @@ if TYPE_CHECKING:
     from embodichain.lab.sim._runtime_controls import _SceneInitialJointStates
     from embodichain.lab.sim.sensors.base_sensor import SensorCfg
     from ._joint_wrench import _JointWrenchSource
+    from ..spawn.constraints import _WeldAdapter
 
 __all__ = ["NewtonPhysicsBackend"]
 
@@ -75,6 +79,7 @@ class NewtonPhysicsBackend(PhysicsBackend):
         self._fluid_render_clip_z: torch.Tensor | None = None
         self._fluid_render_dirty = False
         self._joint_defaults: _SceneInitialJointStates | None = None
+        self._welds: _WeldAdapter | None = None
 
     @property
     def solver_type(self) -> str | None:
@@ -150,6 +155,8 @@ class NewtonPhysicsBackend(PhysicsBackend):
 
     def prepare_spawn_runtime(self, result: "dexsim.scene.Scene") -> None:
         """Check the topology of rigid scenes with per-arena solver ownership."""
+        if self._welds is not None:
+            self._welds.bind(self._manager, result)
         sim_config = self._manager.sim_config
         joint_count = sim_config.physics_cfg.dexuni_mujoco_joints_per_arena
         if joint_count is None:
@@ -165,6 +172,42 @@ class NewtonPhysicsBackend(PhysicsBackend):
                 f"DexUni MuJoCo ownership expected {expected} joints in "
                 f"{sim_config.num_envs} arenas, but the finalized model has {actual}."
             )
+
+    @property
+    def supports_rigid_constraints(self) -> bool:
+        """Only composed, non-gradient DexUni with a live MuJoCo solve supports welds."""
+        solver_type = self.solver_type
+        if solver_type is None:
+            return True  # Family capability before a World selects a solver.
+        if solver_type != "dexuni":
+            return False
+        from dexsim.engine.newton_physics.backend_registry import get_newton_backend
+
+        world = getattr(self._manager, "_world", None)
+        if world is None:
+            return True
+        backend = get_newton_backend(world)
+        return (
+            backend is not None
+            and not backend.cfg.requires_grad
+            and not backend.uses_mjmpm
+            and backend.cfg.solver_cfg.joint_mode == "dynamic"
+            and (backend.model is None or backend.mujoco_solver is not None)
+        )
+
+    def _create_constraint_view(
+        self,
+        cfg: RigidConstraintCfg,
+        first: RigidObject | Articulation,
+        second: RigidObject | Articulation,
+    ) -> ConstraintView:
+        from ..objects.backends.constraint.newton import NewtonConstraintView
+        from ..spawn.constraints import _WeldAdapter
+
+        if self._welds is None:
+            self._welds = _WeldAdapter()
+        self._welds.reserve(self._manager, cfg)
+        return NewtonConstraintView(self._welds, cfg, first, second)
 
     def _create_joint_wrench_reader(
         self,
@@ -201,6 +244,12 @@ class NewtonPhysicsBackend(PhysicsBackend):
             manager, "_has_deformable_runtime_control", False
         )
 
+    def _has_plasticity(self) -> bool:
+        return any(
+            getattr(obj, "has_plasticity", False) is True
+            for obj in getattr(self._manager, "_deformable_objects", {}).values()
+        )
+
     def _prepare_scene_build(self) -> None:
         """Seed declared articulation poses before DexSim resolves attachment anchors."""
         manager = self._manager
@@ -214,6 +263,7 @@ class NewtonPhysicsBackend(PhysicsBackend):
         if (
             not cables
             and not self._has_deformable_connections()
+            and not self._has_plasticity()
             and self.solver_type != "dexunicha"
         ):
             return
@@ -280,7 +330,7 @@ class NewtonPhysicsBackend(PhysicsBackend):
     def _reset_scene_state(
         self, env_ids: Sequence[int] | None, excluded_uids: set[str]
     ) -> list[int] | None:
-        """Restore complete selected physical worlds, including solver history."""
+        """Restore world history or an explicitly isolated set of material objects."""
         from dexsim.engine.newton_physics.backend_registry import get_newton_backend
 
         manager = self._manager
@@ -289,10 +339,62 @@ class NewtonPhysicsBackend(PhysicsBackend):
         cha = (
             getattr(backend, "solver_type", self._configured_solver_type) == "dexunicha"
         )
-        if mjmpm or cha or self._has_deformable_connections():
+        plastic = self._has_plasticity()
+        cables = getattr(manager, "_cable_objects", {})
+        if excluded_uids and not mjmpm and self._has_deformable_connections():
+            connections = set(getattr(manager, "_deformable_controls", {}))
+            connections.update(
+                item.name
+                for item in getattr(
+                    manager._spawn_scene.builder.scene_desc, "attachments", ()
+                )
+            )
+            if excluded_uids.intersection(connections):
+                raise NotImplementedError(
+                    "Deformable attachments and controls cannot be excluded "
+                    "independently of their owners."
+                )
+        if excluded_uids and (plastic or cables):
+            # Replay can keep the robot and background while resetting just
+            # the active material objects. Never widen a partial request.
+            materials = {**manager._deformable_objects, **cables}
+            rigid = (
+                set(manager._robots)
+                | set(manager._articulations)
+                | set(manager._rigid_objects)
+                | set(manager._rigid_object_groups)
+            )
+            selected = materials.keys() - excluded_uids
+            physical_exclusions = excluded_uids.intersection(rigid | materials.keys())
+            if (
+                physical_exclusions
+                and selected
+                and not (rigid - excluded_uids)
+                and not mjmpm
+            ):
+                from ..common import _validated_env_ids
+
+                ids = _validated_env_ids(env_ids, manager.num_envs)
+                if not ids:
+                    return []
+                scene = manager.spawn_result
+                if scene is None:
+                    raise RuntimeError("Object reset requires a prepared Spawn scene.")
+                scene.reset_objects(
+                    [
+                        materials[uid]._entities[i]
+                        for uid in materials
+                        if uid in selected
+                        for i in ids
+                    ]
+                )
+                for uid in selected.intersection(manager._deformable_objects):
+                    materials[uid].restore_visual_material(env_ids=ids)
+                return ids
+        if mjmpm or cha or plastic or self._has_deformable_connections():
             import torch
 
-            owner = "Deformable connection"
+            owner = "Plasticity" if plastic else "Deformable connection"
             if cha:
                 owner = "DexUniCHA"
             elif mjmpm:
@@ -303,19 +405,12 @@ class NewtonPhysicsBackend(PhysicsBackend):
                 raise RuntimeError(f"{owner} reset requires a prepared Spawn scene.")
             physical = (
                 set(manager._deformable_objects)
+                | set(cables)
                 | set(manager._robots)
                 | set(manager._articulations)
                 | set(manager._rigid_objects)
                 | set(manager._rigid_object_groups)
             )
-            if excluded_uids and not mjmpm:
-                physical.update(
-                    item.name
-                    for item in getattr(
-                        manager._spawn_scene.builder.scene_desc, "attachments", ()
-                    )
-                )
-                physical.update(getattr(manager, "_deformable_controls", {}))
             if excluded_uids.intersection(physical):
                 raise NotImplementedError(
                     f"{owner} episode reset owns the complete selected arena."
@@ -340,7 +435,7 @@ class NewtonPhysicsBackend(PhysicsBackend):
                     else [manager._spawn_scene.arena_names[i] for i in ids]
                 )
                 result.reset(arenas=names, reset_clock=False)
-                if cha:
+                if cha or plastic:
                     for rigid in manager._rigid_objects.values():
                         rigid._reset_appearance(ids)
                         rigid._restore_default_physical_properties(ids)
@@ -353,7 +448,7 @@ class NewtonPhysicsBackend(PhysicsBackend):
                         controls[env_id].prepare_episode_reset(tuple(ids))()
                 # Explicit state writes can change the Newton model's joint
                 # defaults. Composed mounts retain their model-owned FK pose.
-                restore_joints = mjmpm or cha
+                restore_joints = mjmpm or cha or plastic
                 for articulation in (
                     *manager._robots.values(),
                     *manager._articulations.values(),
@@ -383,7 +478,6 @@ class NewtonPhysicsBackend(PhysicsBackend):
                             qf=zeros,
                         )
             return ids
-        cables = getattr(manager, "_cable_objects", {})
         if not cables:
             return None
         physical_uids = (
@@ -618,6 +712,8 @@ class NewtonPhysicsBackend(PhysicsBackend):
 
     def _step(self, physics_dt: float) -> None:
         """Let the manager batch window and offscreen consumers after stepping."""
+        if self._welds is not None:
+            self._welds.flush()
         self._manager._world.update(physics_dt, sync_to_dexsim=False)
 
     @property
@@ -632,6 +728,9 @@ class NewtonPhysicsBackend(PhysicsBackend):
         self._fluid_render_clip_key = None
         self._fluid_render_clip_z = None
         self._fluid_render_dirty = False
+        if self._welds is not None:
+            self._welds.close()
+            self._welds = None
 
         world = getattr(self._manager, "_world", None)
         if world is None:

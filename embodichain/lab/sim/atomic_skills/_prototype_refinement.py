@@ -74,7 +74,7 @@ def _ranked_pick_refinements(
     direction: torch.Tensor,
     *,
     recorded_hand: bool = False,
-) -> tuple[torch.Tensor, torch.Tensor | None, str] | None:
+) -> tuple[torch.Tensor, torch.Tensor | None, str, torch.Tensor] | None:
     """Keep each eligible refinement TCP paired with its tested hand command."""
     if validated_label_provider(generator) is None:
         return None
@@ -103,7 +103,8 @@ def _ranked_pick_refinements(
     local, order, cache_key = ranked
     selected = order[0, order[0] >= 0]
     close = ranked.close_qpos[selected] if isinstance(ranked, RankedGrasps) else None
-    return world_object @ local[selected], close, cache_key
+    ids = ranked.label_ids[selected] if isinstance(ranked, RankedGrasps) else selected
+    return world_object @ local[selected], close, cache_key, ids
 
 
 def _validated_pick_refinement_command(
@@ -123,7 +124,7 @@ def _validated_pick_refinement_command(
     )
     if pool is None:
         raise ValueError("External grasp refinement has no validated labels")
-    poses, commands, _ = pool
+    poses, commands, _, _ = pool
     if (
         commands is None
         or type(index) is not int
@@ -203,7 +204,7 @@ def _pick_refinement_anchor(
             request, generator, world_object, direction, recorded_hand=recorded_hand
         )
         if labels is not None:
-            world, commands_by_candidate, cache_key = labels
+            world, commands_by_candidate, cache_key, label_ids = labels
             digest.update(cache_key.encode())
             candidates = world.cpu().numpy()
         else:
@@ -269,6 +270,14 @@ def _pick_refinement_anchor(
         JointPositionTarget
     )
     seed = context.robot.qpos[:, list(arm.joint_ids)]
+    # A prototype has one environment. An explicit sampling branch advances
+    # through feasible anchors without reordering the validated hand commands.
+    sampling = context.affordance_sampling
+    skip = (
+        sampling.branch_for(0, row_index=0)
+        if origin == "affordance_mesh" and sampling is not None
+        else 0
+    )
     batch_size = 50 if labels is not None else 1
     for offset in range(0, len(indices), batch_size):
         batch = indices[offset : offset + batch_size]
@@ -311,10 +320,17 @@ def _pick_refinement_anchor(
                 continue
             if float(points[:, 0].min()) > 0 or float(points[:, 0].max()) < 0:
                 continue
+            if skip:
+                skip -= 1
+                continue
+            evidence = {}
+            if labels is not None:
+                evidence.update(label_key=cache_key, label_id=int(label_ids[index]))
             return (
                 candidate.copy(),
                 digest.hexdigest(),
                 {
+                    **evidence,
                     "anchor_origin": origin,
                     "gripper_model_id": model["model_id"],
                     "object_opening_extent_m": width,

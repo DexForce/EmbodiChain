@@ -44,13 +44,13 @@ and reads both poses after preparation.
 
 ```python
 from embodichain.lab.sim import SimulationManager, SimulationManagerCfg
-from embodichain.lab.sim.cfg import RenderCfg, RigidObjectCfg
+from embodichain.lab.sim.cfg import NewtonPhysicsCfg, RenderCfg, RigidObjectCfg
 from embodichain.lab.sim.shapes import CubeCfg
 
 with SimulationManager(
     SimulationManagerCfg(
         headless=True,
-        device="cpu",
+        physics_cfg=NewtonPhysicsCfg(device="cpu"),
         num_envs=2,
         render_cfg=RenderCfg(renderer="no-render"),
     )
@@ -135,7 +135,7 @@ selects the collision representation, and fields such as `max_hulls` and
 `sdf_resolution` are validated against that choice.
 
 See {doc}`sim_rigid_object` for pose, collision, and dynamics operations, and
-{doc}`Create Scene </tutorial/create_scene>` for a runnable example.
+{doc}`Record a scene video </tutorial/data/video>` for a runnable example.
 
 ## Rigid Object Groups
 

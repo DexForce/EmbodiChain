@@ -63,7 +63,7 @@ installed package references. The MLLM frontend accepts the sequential subset
 with `pick`, `place`, or `hand_over` and uses host-owned resource bindings.
 See [choosing a form](authoring.md#choosing-a-form) for its JSON shape.
 
-The {doc}`/features/generative_sim/task_engine` is an upstream authoring path.
+The {doc}`/overview/generative_sim/task_engine` is an upstream authoring path.
 It produces candidate semantic graphs and requirements. The deployment binds
 their logical entities to a physical scene and selects a compatible embodiment
 and policy for the resulting Task Program.
@@ -207,10 +207,13 @@ recovery handles failed attempts using the same execution lifecycle.
 
 ### Standalone simulation
 
-With a CUDA installation, run the packaged Franka Pick/Place Task Program in
-headless Default physics.
+With a CUDA installation, prepare the Newton grasp labels, then run the
+packaged Franka Pick/Place Task Program headlessly with DexUni. The first
+command reuses cached labels on later runs.
 
 ```bash
+TASK=embodichain/extensions/tasks/configs/tasks/manipulation/repeated_pick_place/task.franka.yaml
+embodichain affordance precompute-grasp-cache --gym-config "$TASK" --physics newton
 embodichain run-example sim/task_program/franka_pick_place
 ```
 
@@ -228,8 +231,8 @@ The example owns the command loop and calls `sim.update()` directly.
 The host selects `joint_command_mode: position_velocity`, so each yielded
 action carries `qpos` and `qvel`. The deployment's `velocity_targets: auto`
 preserves planned velocities or derives them from the final joint samples.
-The example uses two native physics substeps per 10 ms manager interval to
-refine contact integration during release. One controller action covers four
+The Newton environment uses 20 DexUni substeps per 10 ms manager interval
+to resolve contacts. One controller action covers four
 manager intervals, or 40 ms of simulation time.
 The loop applies both targets before the same `sim.update()` call and advances
 `sim_steps_per_control` physics intervals. Resuming the iterator after those
@@ -240,11 +243,11 @@ and returns a nonzero exit status if the final `completion_mask` rejects the run
 
 The packaged program uses projected effects. To also measure the cube's
 resting position after each Place, download the existing
-{download}`two_moves_checked.yaml <examples/two_moves_checked.yaml>` and select
+{download}`short_transfer.yaml <examples/short_transfer.yaml>` and select
 it from the working directory.
 
 ```bash
-embodichain run-example sim/task_program/franka_pick_place --program two_moves_checked.yaml
+embodichain run-example sim/task_program/franka_pick_place --program short_transfer.yaml
 ```
 
 This variant waits for settling and checks the measured cube position against

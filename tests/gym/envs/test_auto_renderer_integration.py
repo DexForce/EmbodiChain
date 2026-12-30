@@ -224,10 +224,9 @@ def _run_environment(
         if backend == "newton":
             # Closing a World must preserve the process renderer for the next one.
             initial_renderer = env.sim.sim_config.render_cfg.renderer
-            env.close(exit_process=False)
+            env.close()
             env = None
             gc.collect()
-            SimulationManager.flush_cleanup_queue()
             assert not SimulationManager._instances
             if with_camera:
                 config.robot.sensors = []
@@ -245,14 +244,13 @@ def _run_environment(
     finally:
         try:
             if env is not None:
-                env.close(exit_process=False)
+                env.close()
         except Exception:
             cleanup_passed = False
             errors.append(traceback.format_exc())
         env = None
         gc.collect()
         try:
-            SimulationManager.flush_cleanup_queue()
             if backend == "newton":
                 from dexsim.engine.newton_physics import teardown_newton_physics
 

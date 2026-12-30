@@ -236,8 +236,7 @@ def _worker(cfg: BenchmarkCfg, grouping: str, output: Path) -> None:
             encoding="utf-8",
         )
     finally:
-        sim.destroy(exit_process=False)
-        SimulationManager.flush_cleanup_queue()
+        sim.close()
 
 
 def _aggregate(paths: list[Path], num_envs: int, grouping: str) -> dict[str, object]:

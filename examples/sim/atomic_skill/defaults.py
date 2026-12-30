@@ -75,7 +75,7 @@ class AtomicSkillRunCfg:
     """Resolved sample selectors, fixed-scene factors and output settings."""
 
     skill: str = "pickup"
-    physics: str = "default"
+    physics: str = "newton"
     robot: str = "ur5"
     gripper: str = "default"
     grasps: str | None = None
@@ -127,7 +127,7 @@ class AtomicSkillRunCfg:
 def _sample_defaults(
     skill: str,
     *,
-    physics: str = "default",
+    physics: str = "newton",
     robot: str = "ur5",
     planner: str = "trapezoidal",
 ) -> AtomicSkillRunCfg:
@@ -158,14 +158,9 @@ def _default_robot(gripper: str) -> str:
     return "ur10" if gripper == "revo1" else "ur5"
 
 
-def _default_physics(skill: str, gripper: str) -> str:
-    return "newton" if skill == "move_joint" or gripper == "revo1" else "default"
-
-
 def _add_gripper_args(
     parser: argparse.ArgumentParser, *, allow_so101: bool = True
 ) -> None:
-    parser.set_defaults(physics=None)
     parser.add_argument(
         "--gripper",
         choices=("default", "so101", "revo1") if allow_so101 else ("default", "revo1"),
@@ -241,8 +236,6 @@ def _revo1_sampling_args(args: argparse.Namespace) -> list[str]:
 
 def _validate_gripper(args: argparse.Namespace | AtomicSkillRunCfg) -> None:
     """Keep validated Revo1 grasps separate from parallel-jaw sampling."""
-    if args.physics is None:
-        args.physics = _default_physics(args.skill, args.gripper)
     if args.robot is None:
         args.robot = _default_robot(args.gripper)
     sampling = (

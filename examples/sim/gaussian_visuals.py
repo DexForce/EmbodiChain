@@ -44,6 +44,7 @@ from embodichain.lab.sim import SimulationManager, SimulationManagerCfg
 from embodichain.lab.sim.cfg import (
     ArticulationCfg,
     GaussianSplatCfg,
+    DefaultPhysicsCfg,
     RenderCfg,
     RigidObjectCfg,
     VisualElementCfg,
@@ -142,6 +143,8 @@ def main() -> None:
                 num_envs=args.num_envs,
                 device="cpu",
                 physics_dt=1 / 60,
+                # Gaussian replacements on physics objects require Default.
+                physics_cfg=DefaultPhysicsCfg(),
                 enable_entity_gizmo=False,
                 startup_summary="off",
                 render_cfg=RenderCfg.for_gaussian(

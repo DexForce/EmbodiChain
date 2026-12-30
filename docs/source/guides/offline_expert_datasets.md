@@ -9,7 +9,7 @@ loading PyTorch. Numeric scans use NumPy/PyArrow; video decoding uses PyAV.
 These lightweight imports do not change the dependencies of a normal SDK install.
 
 Task language is authored before collection. See {doc}`expert_task_language`
-for overall and segment instructions, and {doc}`/tutorial/data_expansion` for
+for overall and segment instructions, and {doc}`/guides/data_expansion` for
 collection. Export to the independently installed LeRobot 0.6.1 runtime is
 covered in {doc}`lerobot_export`.
 
@@ -122,6 +122,7 @@ The command fails if no episodes satisfy the requested filters.
 | --- | --- |
 | `--fractions TRAIN VALIDATION TEST` | Three finite nonnegative episode fractions summing to one; default `0.8 0.1 0.1` |
 | `--seed` | Deterministic group assignment; default `0` |
+| `--assignment-key episode_uuid` | Break size ties using the selected episode UUIDs (default). Use `group_id` for the earlier full-group ordering. |
 | `--success-only` / `--failure-only` | Keep explicitly successful or failed episodes; mutually exclusive |
 | `--max-recoveries N` | Nonnegative limit on execution recovery/replanning counts; unknown counts are excluded |
 | `--require-physical-valid` | Require explicit accepted physical evidence; unknown evidence is excluded |
@@ -141,6 +142,19 @@ all three remain in one partition even when B is excluded. Shared
 `source_episode_uuid`, multiple sources, parent identities, and recorded
 expansion references establish these transitive groups. Scene grouping joins
 additional groups; it never separates derivatives of the same source.
+
+The splitter places the largest selected groups first. For equal sizes, it
+uses the seed and the sorted UUIDs of the selected episodes. An excluded
+derivative can change the recorded `group_id` without changing the split.
+If it connects two groups, the splitter keeps them together and assignments
+can change. Episodes without a UUID use their dataset index, so renumbering
+those episodes can also change the split.
+
+To reproduce the assignments in a manifest without `assignment_key`, use
+`--assignment-key group_id` (Python `assignment_key="group_id"`) with the
+original data, seed, fractions, grouping and filters. The new default can
+give different results even on unchanged data. Save the manifest used for
+each experiment.
 
 Unknown legacy origins are grouped conservatively using their source
 fingerprint, run identity, or the whole dataset. This can leave validation or

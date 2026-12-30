@@ -583,7 +583,7 @@ def run(
         write_json(output / "manifest.json", manifest)
         robot, shirt, cameras = None, None, []
         if sim is not None:
-            sim.destroy(exit_process=False)
+            sim.close()
     print(f"EmbodiChain scene ready: {output}", flush=True)
 
 
@@ -680,11 +680,11 @@ def measure(args: argparse.Namespace) -> None:
         )
     finally:
         robot = shirt = None
-        sim.destroy(exit_process=False)
+        sim.close()
 
 
 def main() -> None:
-    """Load approved inputs, execute the scene and release deferred resources."""
+    """Load approved inputs and run or measure the scene."""
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--out-dir", type=Path, default=TASK / "preview/embodichain")
     parser.add_argument("--device", default="cuda:0")
@@ -700,15 +700,10 @@ def main() -> None:
     parser.add_argument("--repeat", type=int, choices=range(1, 6), default=1)
     args = parser.parse_args()
     config, mesh, trajectory = load_inputs()
-    try:
-        if args.measure:
-            measure(args)
-        else:
-            run(args, config, mesh, trajectory)
-    finally:
-        from embodichain.lab.sim import SimulationManager
-
-        SimulationManager.flush_cleanup_queue()
+    if args.measure:
+        measure(args)
+    else:
+        run(args, config, mesh, trajectory)
 
 
 if __name__ == "__main__":

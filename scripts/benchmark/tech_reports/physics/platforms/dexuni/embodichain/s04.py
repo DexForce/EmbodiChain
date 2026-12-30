@@ -403,7 +403,7 @@ def main() -> None:
                 output=output,
             )
     finally:
-        sim.destroy(exit_process=False)
+        sim.close()
 
 
 if __name__ == "__main__":

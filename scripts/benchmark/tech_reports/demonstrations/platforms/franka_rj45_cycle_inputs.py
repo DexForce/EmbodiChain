@@ -44,9 +44,31 @@ __all__ = [
 _TASK_PACKAGE = (
     Path(__file__).resolve().parents[5] / "extensions/src/embodichain/extensions/tasks"
 )
-_TASK = _TASK_PACKAGE / "configs/tasks/manipulation/cable/franka_rj45_cycle"
+_CONFIGS = _TASK_PACKAGE / "configs"
+_TASK = _CONFIGS / "tasks/manipulation/cable/franka_rj45_cycle"
 TASK_CONFIG = _TASK / "task.franka.yaml"
 TASK_ID = "franka_rj45_cycle"
+
+
+def _resolve_selector_path(selector: Any, *, category: str | None = None) -> Path:
+    ref = selector["component"] if isinstance(selector, dict) else selector
+    candidate = _TASK / ref
+    if candidate.is_file():
+        return candidate.resolve()
+    if category is not None:
+        comp_dir = _CONFIGS / "components" / category
+        for name in (ref, f"{ref}.yaml", f"{ref}.yml"):
+            named = comp_dir / name
+            if named.is_file():
+                return named.resolve()
+    marker = "embodichain/extensions/tasks/configs/"
+    if isinstance(ref, str) and marker in ref:
+        pkg_candidate = _CONFIGS / ref.split(marker, 1)[1]
+        if pkg_candidate.is_file():
+            return pkg_candidate.resolve()
+    raise FileNotFoundError(
+        f"Could not resolve selector {selector!r} (category={category!r}) from {_TASK}"
+    )
 
 
 def load_scene() -> tuple[dict[str, Any], dict[str, Any], dict[str, Any]]:
@@ -56,10 +78,12 @@ def load_scene() -> tuple[dict[str, Any], dict[str, Any], dict[str, Any]]:
     deployment = yaml.safe_load(TASK_CONFIG.read_text())
     return (
         json.loads((_TASK / "config.json").read_text()),
-        yaml.safe_load((_TASK / deployment["environment"]["component"]).read_text()),
-        yaml.safe_load((_TASK / deployment["embodiment"]["component"]).read_text())[
-            "simulation"
-        ],
+        yaml.safe_load(_resolve_selector_path(deployment["environment"]).read_text()),
+        yaml.safe_load(
+            _resolve_selector_path(
+                deployment["embodiment"], category="embodiments"
+            ).read_text()
+        )["simulation"],
     )
 
 
@@ -72,10 +96,18 @@ def scene_inputs(recording: Path, models: dict[str, Path]) -> dict[str, dict[str
         "recording": recording,
         "deployment": TASK_CONFIG,
         "configuration": _TASK / "config.json",
-        "environment": _TASK / deployment["environment"]["component"],
-        "embodiment": _TASK / deployment["embodiment"]["component"],
-        "evaluation": _TASK / deployment["evaluation"]["component"],
-        **{name: _TASK / path for name, path in deployment["task_program"].items()},
+        "environment": _resolve_selector_path(deployment["environment"]),
+        "embodiment": _resolve_selector_path(
+            deployment["embodiment"], category="embodiments"
+        ),
+        "evaluation": _resolve_selector_path(deployment["evaluation"]),
+        **{
+            name: _resolve_selector_path(
+                path,
+                category="execution_policies" if name == "execution_policy" else None,
+            )
+            for name, path in deployment["task_program"].items()
+        },
         **{f"{name}_urdf": path for name, path in models.items()},
     }
     return {name: file_info(path) for name, path in paths.items()}

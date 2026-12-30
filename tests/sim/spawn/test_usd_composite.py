@@ -17,7 +17,6 @@
 
 from __future__ import annotations
 
-import os
 from pathlib import Path
 import subprocess
 import sys
@@ -294,7 +293,7 @@ def _run_composed(tmp_path):
         torch.testing.assert_close(falling.data.nodal_pos_w[0], initial[0])
         torch.testing.assert_close(falling.data.nodal_pos_w[1], moved[1])
     finally:
-        sim.destroy(exit_process=False)
+        sim.close()
 
 
 def _in_subprocess(case: str, tmp_path: Path, *, timeout: int = 240) -> None:
@@ -303,7 +302,6 @@ def _in_subprocess(case: str, tmp_path: Path, *, timeout: int = 240) -> None:
     watchdog = Path(__file__).resolve().parents[3] / "scripts/ci/subprocess_watchdog.py"
     subprocess.run(
         [sys.executable, "-u", str(watchdog), __file__, case, str(tmp_path)],
-        env=dict(os.environ, EMBODICHAIN_SIM_EXIT_PROCESS="0"),
         check=True,
         timeout=timeout,
     )
@@ -379,7 +377,7 @@ def _run_cable_weld(tmp_path):
         torch.testing.assert_close(moved[:, 0], initial[:, 0], atol=0.005, rtol=0)
         assert moved[0, -1, 2] < initial[0, -1, 2] - 0.01
     finally:
-        sim.destroy(exit_process=False)
+        sim.close()
 
 
 @pytest.mark.gpu
@@ -639,7 +637,7 @@ def _run_cha_selected_reset(tmp_path):
         sim.update(step=1)
         assert sim.physics_step_index == steps + 1
     finally:
-        sim.destroy(exit_process=False)
+        sim.close()
 
 
 @pytest.mark.gpu
@@ -656,15 +654,10 @@ def test_cha_usd_gym_and_selected_reset_on_cuda(tmp_path, case):
 
 
 if __name__ == "__main__":
-    from embodichain.lab.sim import SimulationManager
-
     cases = {
         "_run_composed": _run_composed,
         "_run_cable_weld": _run_cable_weld,
         "_run_cha_gym": _run_cha_gym,
         "_run_cha_selected_reset": _run_cha_selected_reset,
     }
-    try:
-        cases[sys.argv[1]](Path(sys.argv[2]))
-    finally:
-        SimulationManager.flush_cleanup_queue()
+    cases[sys.argv[1]](Path(sys.argv[2]))

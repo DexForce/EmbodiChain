@@ -32,9 +32,9 @@ robot = sim.add_robot(cfg=restored)
 
 ```bash
 embodichain list-robot
-embodichain preview-robot --robot BrainCoRevo1 --variant left --viser
-embodichain preview-robot --robot BrainCoRevo1 --variant right --viser
-embodichain preview-robot --robot BrainCoRevo1 --headless --device cpu --renderer no-render --physics default --max-steps 100
+embodichain preview-robot --robot BrainCoRevo1 --variant left --viser --physics newton
+embodichain preview-robot --robot BrainCoRevo1 --variant right --viser --physics newton
+embodichain preview-robot --robot BrainCoRevo1 --headless --device cpu --renderer no-render --physics newton --max-steps 100
 ```
 
 Only `left` and `right` are supported sides. `from_dict()` builds defaults before
@@ -106,6 +106,12 @@ W1 owns its mounting transforms, revision offsets, assembled naming and
 existing calibration. See {ref}`W1 <robot-dexforce-w1>` for its assembly interface.
 A hand can be an independent `Robot` or a mounted EEF without duplicating its
 model definition.
+
+W1 adds 5 × 10⁻⁶ kg·m² of armature to each mounted BrainCo hand's four
+passive PIP joints. This keeps the open hand within the 0.02 rad mimic
+tolerance when only the other hand moves in the 100 Hz Default CPU check
+with one substep and 32 position iterations. Standalone Revo1 hands retain
+their own settings.
 
 **Provenance**
 

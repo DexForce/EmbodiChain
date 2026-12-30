@@ -7,15 +7,15 @@ to train a policy for each robot using its kinematics without demonstrations.
 ## Installation
 
 The official `embodichain-extensions` package supplies
-`embodichain.extensions.models.policy.nmg` for Franka FR3 and PiPER V100.
-Install the matching SDK and extensions together.
+`embodichain.extensions.models.policy.nmg` for Franka FR3, PiPER V100,
+UR5 and Tianji Marvin.
+Install the matching SDK and extensions from the repository root. Reinstall
+after updating the extension entry points.
 
 ```bash
-python -m pip install 'embodichain[extensions]'
+python -m pip install -e . -e ./extensions
 ```
 
-For a checkout, use `python -m pip install -e . -e ./extensions` from the
-repository root. Reinstall after updating the extension entry points.
 The extension registers `provider="nmg"` through `embodichain.neural_providers`.
 The core SDK supplies the provider protocol and graph executor. A core-only
 installation can still use other registered providers.
@@ -23,7 +23,7 @@ installation can still use other registered providers.
 Standalone PT2 inference uses PyTorch. For ONNX, install ONNX Runtime.
 Neither path requires the private `nmg` package or a running simulator.
 
-Set `pretrained` to `"franka"` or `"piper"` to download a pinned v2 bundle from
+Select a pinned bundle by setting `pretrained`. The provider downloads from
 [GS-World/nmg](https://huggingface.co/GS-World/nmg). The provider verifies
 SHA-256 digests for the manifest and selected export. ONNX is the default.
 Use `format="pt2"` for a PyTorch export.
@@ -35,6 +35,19 @@ It returns the directory you can pass to `bundle_path` or
 `NeuralMotionGenerator.from_bundle()`.
 
 ## Discover and prepare a bundle
+
+| Robot | v3 identifier | v2 identifier | Arm joints |
+| --- | --- | --- | ---: |
+| Franka FR3 | `franka` | `franka_v2` | 7 |
+| PiPER V100 | `piper` | `piper_v2` | 6 |
+| UR5 | `ur5` | — | 6 |
+| Tianji Marvin left arm | `tianji_left` | — | 7 |
+
+The unversioned Franka and PiPER identifiers now select v3. For reproducibility
+with earlier runs, use the explicit v2 identifiers. Each revision has its own
+cache directory. The v2 identifiers reuse the verified pre-v3 Franka and
+PiPER directories, even if the Hub cache is unavailable. Both releases
+use the same physical-input manifest schema.
 
 Read the pinned catalog to find the joint order, control interval, available
 formats and checksums. This step and the cache probe use no Torch, ONNX Runtime
@@ -94,11 +107,11 @@ after the last call. When using `planner.provider`, let the planner close it.
 
 ## Track moving targets
 
-The published v2 bundles expose one target slot per batch row
+The v2 and v3 bundles expose one target slot per batch row
 (`future_mode="current_only"`, `window_capacity=1`). Update that slot at
 each call. The stream has no waypoint budget, arrival latch or group barrier.
 The fixed-sequence capacity of 12 is a configurable `TaskConfig` default.
-These APIs use the v2 physical inputs and do not load v1 flat observations.
+These APIs require physical inputs. Flat v1 observations are unsupported.
 
 The following loop assumes that `read_observation()` reports joints and TCP
 in model coordinates, `moving_positions` yields a batch of references per
@@ -144,7 +157,7 @@ For a fixed route with measured feedback, the caller owns the waypoint index.
 Keep passing the current goal to `step()` with `stop_required=True`. After each
 command, read the robot again, check the required position, orientation or
 joint tolerances and check the settling speed. Advance the goal only when
-these checks pass. Preserve `state` across goal changes and disturbances.
+these checks pass. Preserve `state` across goal changes.
 The `closed-loop-perturbation` examples use this pattern with the model's
 commanded velocity and measured joint positions. Passing `joint_velocity`
 explicitly can change tracking accuracy depending on the feedback delay.
@@ -152,6 +165,8 @@ explicitly can change tracking accuracy depending on the feedback delay.
 ```bash
 embodichain run-example sim/motion/planners/nmg/dynamic_tracking --robot franka --format pt2
 embodichain run-example sim/motion/planners/nmg/dynamic_tracking --robot piper --format onnx --modality joint
+embodichain run-example sim/motion/planners/nmg/dynamic_tracking --robot ur5 --format onnx
+embodichain run-example sim/motion/planners/nmg/dynamic_tracking --robot tianji_left --format pt2
 ```
 
 This example tracks two phase-shifted references with ideal command following.
@@ -161,18 +176,22 @@ with amplitude 0.16 rad and period 4 s. The second reference lags by 0.5 s.
 Both rows start on their references, move for 80 ticks and hold the final
 target for 40 more ticks with `stop_required=True`. The table gives the
 moving-phase TCP position RMSE over both rows and the peak joint acceleration
-over the run, measured with the pinned CPU PT2 exports.
+over the run, measured with the pinned v3 PT2 exports on CPU.
 
 | Robot | Moving stop flag | TCP RMSE (mm) | Peak acceleration (rad/s²) |
 | --- | --- | ---: | ---: |
-| Franka | False | 1.96 | 2.21 |
-| Franka | True | 5.31 | 0.79 |
-| PiPER | False | 3.68 | 3.88 |
-| PiPER | True | 7.66 | 1.50 |
+| Franka | False | 4.23 | 3.52 |
+| Franka | True | 3.81 | 1.28 |
+| PiPER | False | 4.64 | 3.88 |
+| PiPER | True | 8.27 | 1.69 |
+| UR5 | False | 2.58 | 3.80 |
+| UR5 | True | 8.71 | 2.47 |
+| Tianji left | False | 6.23 | 3.12 |
+| Tianji left | True | 5.52 | 1.83 |
 
-On these references the default reduces position error at the cost of higher
-peak acceleration. Validate the choice for your reference speed and feedback
-latency. The example models kinematics only. It does not evaluate contacts,
+Requesting a stop on every tick reduced peak acceleration in all four runs.
+The effect on position error varied by robot. Validate the choice for your
+reference speed and feedback latency. The example models kinematics only. It does not evaluate contacts,
 collision avoidance or hardware response. PT2 also differentiates the two
 executed TCP y coordinates' difference after eight ticks with respect to
 amplitude and both time delays.
@@ -205,10 +224,13 @@ with NeuralMotionGenerator.from_pretrained("franka", device=q.device) as model:
 ```
 
 Omit `groups` for independent progress. Groups partition the batch, and each
-group must have equal goal counts. `result.arrival_indices` records individual
-visits, while `result.completion_indices` records releases after any group wait.
-Check `result.success` and use `result.lengths` to exclude padding. Unreached
-indices are -1. The standalone rollout keeps nominal policy time, with
+group must have equal goal counts. `result.arrival_indices` records each
+row's first visit. An arm that drifts outside tolerance while braking resumes
+tracking the same goal. The group advances only when every arm meets the goal
+and stop tolerances on the same tick. If the group times out, its shared
+`result.completion_indices` entry stays at -1 even for arms that arrived
+earlier. Check `result.success` and use `result.lengths` to exclude padding.
+The standalone rollout keeps nominal policy time, with
 optional finer sampling via `sample_dt`.
 
 For variable counts across rows or already packed planner inputs, omit
@@ -246,10 +268,28 @@ An optional `expected_manifest_sha256` pins an independently trusted manifest
 digest. `provider_config.bindings` maps model names to scene joints/reference/TCP
 links for assembled or dual-arm robots.
 
+### Match the UR5 position limits
+
+The v3 `ur5` bundle uses `joint1` through `joint6`, `base_link` and `ee_link`.
+The UR5 asset specifies ±6.2832 rad. Some backends report ±2π instead,
+which differs by more than the planner's joint-limit tolerance. For this
+asset, preserve the authored values explicitly before adding the robot.
+
+```python
+from embodichain.extensions.robots import URRobotCfg
+
+cfg = URRobotCfg.from_dict({"robot_type": "ur5"})
+cfg.qpos_limits = {joint: [-6.2832, 6.2832] for joint in cfg.control_parts["arm"]}
+```
+
+For a dual assembly, use the prefixed joint names in the assembled config.
+Verify the limits and link frames before using a different asset.
+
 ### Share a Tianji Marvin left-arm bundle
 
-For a local bundle trained on `base_link` and `left_ee` in J1–J7 order,
-use the stock Marvin URDF and supply both bindings to the same planner.
+The v3 `tianji_left` bundle uses `base_link`, `left_ee` and the left J1–J7
+joint order. Use the stock Marvin URDF and supply both bindings to the same
+planner.
 
 ```python
 from embodichain.extensions.robots import TianjiMarvinCfg
@@ -260,7 +300,7 @@ planner = NeuralPlanner(NeuralPlannerCfg(
     sim_instance_id=sim.instance_id,
     provider="nmg",
     provider_config={
-        "bundle_path": "/path/to/tianji_left",
+        "pretrained": "tianji_left",
         "format": "onnx",  # or "pt2"
         "bindings": TianjiMarvinCfg.left_arm_policy_bindings(),
     },
@@ -278,12 +318,18 @@ both poses into the policy frame.
 
 ## Retiming and joint limits
 
-Offline NMG plans use arrival-preserving retiming by default. The policy sees
-the original velocity and acceleration limits from the manifest throughout
-the rollout. The planner then solves timing for the generated path. Each
-unspecified limit defaults to the corresponding bundle value. Provider and
-request bounds are intersected when both specify a limit. Robot speed caps
-still apply. Use a scalar or one value per joint in scene control-part order.
+Offline NMG plans use arrival-preserving TOPPRA retiming by default. Choose
+where to apply the requested limits for each control part.
+
+| `NeuralPlanOptions.apply_limits_to_policy` | Policy and second-order integrator | TOPPRA |
+|---|---|---|
+| `False` (default) | Bundle limits | Resolved limits |
+| `True` | Resolved limits | Resolved limits |
+
+The planner resolves velocity and acceleration separately. Each unspecified
+limit defaults to the corresponding bundle value. Provider and request bounds
+are intersected when both specify a limit. Robot speed caps still apply.
+Use a scalar or one value per joint in scene control-part order.
 
 ```python
 from embodichain.lab.sim.motion.planners import NeuralPlanOptions
@@ -291,14 +337,97 @@ from embodichain.lab.sim.motion.planners import NeuralPlanOptions
 options = NeuralPlanOptions(
     control_part="arm",
     constraints={"velocity": 0.4, "acceleration": 1.0},  # rad/s and rad/s²
+    apply_limits_to_policy=True,
+)
+result = planner.plan(targets, options)
+```
+
+With policy limits enabled, changing a limit can change the path and the
+number of policy ticks to reach a goal. For tighter limits, check the
+rollout success and adjust `provider_config["task_config"]["steps_per_goal"]`
+if the task permits more time. The graph accepts finite, positive symmetric
+magnitudes. Use the default retiming-only mode for asymmetric or zero bounds.
+
+For nominal timestamps set `"trajectory": {"constraints": None}` in
+`provider_config`, leave request constraints unset and keep
+`apply_limits_to_policy=False`. The raw rollout is also available alongside
+a retimed plan in `result.policy_rollout_positions`.
+
+For live feedback, pass limits directly to the loaded NMG provider on each
+tick. The same values condition the policy and bound its integration step.
+
+```python
+command, state = model.step(
+    observation, target, state,
+    velocity_limit=0.4,      # rad/s
+    acceleration_limit=1.0,  # rad/s²
 )
 ```
 
-For nominal timestamps set `"trajectory": {"constraints": None}` in
-`provider_config` and leave request constraints unset. The raw rollout is also
-available alongside a retimed plan in `result.policy_rollout_positions`.
-Live feedback commands come directly from `step()`. Offline
-retiming limits do not constrain those online commands.
+`step()` and standalone `rollout()` accept a positive scalar, a `(J,)` vector
+or a `(B, J)` tensor per limit in **model joint order**. Omitted limits use
+the bundle defaults on each call. These calls bypass scene speed caps and
+TOPPRA. Supply limits appropriate for the robot. When the current velocity
+exceeds a newly lowered speed limit, braking can take several ticks. If an
+observation leaves insufficient stopping distance, `step()` applies the
+maximum permitted braking and clamps the position target at the joint stop.
+The velocity target can remain nonzero at that boundary. Check measured
+motion separately from the commanded trajectory.
+
+### Drive a faster simulation clock
+
+For a 50 ms policy and 10 ms physics, request five samples per policy call.
+Send the position and velocity together, advancing the simulation once per
+sample. The example assumes the arm's joint order matches the model.
+
+```python
+state = None
+joint_ids = robot.get_joint_ids("arm")
+for target in targets_per_tick:
+    command, state = model.step(
+        read_observation(), target, state,
+        velocity_limit=0.6, acceleration_limit=1.5,
+        sample_dt=sim.sim_config.physics_dt,
+    )
+    for q, v in zip(command.joint_position_samples.unbind(1),
+                    command.joint_velocity_samples.unbind(1), strict=True):
+        robot.set_state(joint_ids=joint_ids, target_qpos=q, target_qvel=v)
+        sim.update(step=1)
+```
+
+`sample_dt` must divide `bundle.control_dt_s` exactly. Both sample tensors
+have shape `(B, S, J)`, excluding the start and including the final command.
+Omit `sample_dt` for the original single command with both sample fields set
+to `None`. The sampling interval does not change inference or the policy clock.
+
+The first interval starts at the observation. Subsequent intervals start
+at the last commanded position and velocity carried in `NMGState`. Velocity
+ramps linearly. When you supply measured `joint_velocity`, the policy and
+integrator still use that measurement. Across consecutive sampled calls the
+new velocity target also respects the acceleration bound from the last drive
+target. If these bounds conflict, the drive reference changes at most by the
+allowed acceleration times the control period.
+
+Position follows the model's constant-acceleration integration
+with any feedback correction distributed across the interval. After a reset
+that also resets the drive, restart the state at the new position and velocity.
+
+The velocity ramp limits changes in the **velocity reference**. Feedback
+corrections and joint stops can make finite differences of position targets
+depart from that reference. For execution checks, sample measured velocities
+at every physics step, including startup and contacts. Leave tracking margin
+when the controller overshoots.
+
+The closed-loop example reports `measured_peak_velocity_rad_s` and
+`measured_peak_acceleration_rad_s2` in JSON. Both use the simulator's joint
+velocity at each physics step, including the final hold. The injected pose
+reset starts a new velocity history.
+Acceleration is the first velocity difference divided by the physics
+period. Check clearance along the entire motion. Contacts and joint
+stops can still cause large peaks. If the solver integrates several substeps
+per update, a velocity difference over the outer update can hide shorter
+peaks. At small time steps, second differences of float32 joint positions
+also amplify rounding errors by the inverse square of the step duration.
 
 ## PT2 input gradients
 

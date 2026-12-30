@@ -130,6 +130,37 @@ def _get_dataset_writer(dataset: Any) -> Any:
     return writer if hasattr(writer, "episode_buffer") else dataset
 
 
+def _stabilize_episode_statistics(dataset: Any) -> None:
+    """Keep LeRobot 0.7.1 episode statistics writable across mixed lengths.
+
+    A one-frame episode uses integer extrema for indices and annotations,
+    while the running estimator returns doubles for longer episodes. Parquet
+    fixes its schema on the first flush. Adapt just this writer's metadata,
+    leaving the integer frame values, counters and aggregated stats intact.
+    """
+    if _get_dataset_writer(dataset) is dataset:
+        return
+    meta = dataset.meta
+    if not hasattr(type(meta), "_save_episode_metadata"):
+        return
+    save = meta._save_episode_metadata
+
+    def save_metadata(episode_dict: dict[str, Any]) -> None:
+        if episode_dict["length"] == 1:
+            episode_dict = dict(episode_dict)
+            for key, value in episode_dict.items():
+                if (
+                    key.startswith("stats/")
+                    and key.endswith(("/min", "/max"))
+                    and isinstance(value, np.ndarray)
+                    and value.dtype.kind in "iub"
+                ):
+                    episode_dict[key] = value.astype(np.float64)
+        save(episode_dict)
+
+    meta._save_episode_metadata = save_metadata
+
+
 if LEROBOT_AVAILABLE:
 
     class _ImageCompressionLeRobotDataset(LeRobotDataset):
@@ -242,6 +273,13 @@ class LeRobotRecorder(Functor):
             self._action_contract_cfg
             and self._action_contract_cfg["record_eef_observation"]
         )
+        if (
+            self.record_eef_observation
+            and getattr(env, "calibration", None) is not None
+        ):
+            raise ValueError(
+                "Recording EEF from encoder qpos requires frame-local physical FK"
+            )
         self._eef_observation_terms: tuple[Any, Any] | None = None
         self._validate_action_contract_environment()
 
@@ -1233,6 +1271,7 @@ class LeRobotRecorder(Functor):
             "program_hash",
             "provenance",
             "replay_artifact",
+            "calibration",
             "trajectory_path",
             "source_trajectory_path",
         ):
@@ -1795,6 +1834,7 @@ class LeRobotRecorder(Functor):
             # ``cls.__new__(cls)``. Set the override after create, before the
             # first frame reaches ``_save_image``.
             self.dataset.image_compress_level = self.image_compress_level
+        _stabilize_episode_statistics(self.dataset)
         self._recording_journal = RecordingJournal(self.dataset_full_path)
         logger.log_info(f"Created LeRobot dataset at: {self.dataset_full_path}")
 

@@ -32,6 +32,8 @@ import torch
 from embodichain.learning.rl.checkpoint import _atomic_write
 from embodichain.learning.rl.policy_evaluation.manifest import write_run_manifest
 
+from .evaluation.protocol import checkpoint_rank
+
 __all__: list[str] = []
 
 
@@ -61,19 +63,6 @@ def save_weights(path: Path, state: dict) -> None:
     _atomic_write(path, lambda stream: torch.save(state, stream))
 
 
-def _score(metrics: dict) -> tuple:
-    if "qualified" in metrics:
-        # Preserve the H1 strict gate and its historical best-policy ordering.
-        return tuple(
-            metrics[k]
-            for k in ("qualified", "complete", "coverage", "passed", "solved")
-        ) + (
-            -metrics["head"],
-            metrics["reward"],
-        )
-    return metrics["complete"], metrics["coverage"], metrics["reward"]
-
-
 def _trim_metrics(path: Path, iteration: int) -> None:
     """Recover a committed prefix after interruption between log and checkpoint."""
     if not path.exists():
@@ -89,11 +78,14 @@ def _trim_metrics(path: Path, iteration: int) -> None:
                     if src.read(1):
                         raise
                     break  # Partial final line.
-                i = entry.get("iteration", entry.get("update", 0))
+                i = entry["iteration"]
                 if i > iteration:
                     break
-                if entry.get("phase", "online") == "online":
-                    if previous is not None and i != previous + 1:
+                if entry["phase"] == "online":
+                    if (
+                        previous is not None
+                        and i != previous + entry["collections_this_step"]
+                    ):
                         raise ValueError(
                             "Metrics do not match the saved iteration prefix"
                         )
@@ -119,12 +111,9 @@ def run_loop(
     first_eval: int | None = None,
     prepare_online: Callable[[], None] | None = None,
 ) -> dict[str, Any]:
-    """Advance native iteration boundaries and expose common policy/step counters.
-
-    A G1 iteration is one physical collection. H1 advances to the next policy
-    update. Only the adapter owns the tensors needed to resume its environment.
-    """
-    config = output / "config.json"
+    """Count physical collections independently of the policy update rate."""
+    config = output / "configs" / "train.json"
+    config.parent.mkdir(exist_ok=True)
     latest = output / "latest.pt"
     best = output / "best.pt"
     log = output / "metrics.jsonl"
@@ -134,7 +123,7 @@ def run_loop(
         )
     if session.index:
         _trim_metrics(log, session.index)
-    # G1 logs construction and replay refill before the first online update.
+    # Log construction and replay refill before the first online update.
     if prepare_online is not None:
         prepare_online()
     save_json(config, recipe)
@@ -154,6 +143,7 @@ def run_loop(
     with log.open("a", encoding="utf-8") as stream:
         while session.index < target:
             start = time.perf_counter()
+            previous = session.index
             metrics = session.update()
             elapsed = time.perf_counter() - start
             session.training_s += elapsed
@@ -183,6 +173,7 @@ def run_loop(
                 method=session.method,
                 phase="online",
                 iteration=i,
+                collections_this_step=i - previous,
                 update=update,
                 seconds=elapsed,
                 training_s=session.training_s,
@@ -204,7 +195,9 @@ def run_loop(
                 review = report["metrics"]
                 report.update(method=session.method, iteration=i, update=update)
                 save_json(output / f"eval_{update:06d}.json", report)
-                score = _score(review)
+                if review["invalid"]:
+                    continue
+                score = checkpoint_rank(review)
                 if session.best is None or score > session.best:
                     session.best = score
                     save_weights(best, session.snapshot())

@@ -25,7 +25,10 @@ from numbers import Real
 import os
 from pathlib import Path
 
-from embodichain.utils.config_paths import resolve_config_path
+from embodichain.utils.config_paths import (
+    resolve_component_path,
+    resolve_config_path,
+)
 from embodichain.utils.utility import load_config
 
 from .composition import ResolvedGymComponents as _ResolvedGymComponents
@@ -41,7 +44,10 @@ _EMBODIMENT_CALIBRATION_FIELDS = frozenset(
 _DRIVE_GAIN_OVERRIDE_FIELDS = frozenset({"stiffness", "damping"})
 _DRIVE_RULE_OVERRIDE_FIELDS = frozenset({"target_mode", "passive_damping"})
 _GRIPPER_COMMAND_OVERRIDE_NAMES = frozenset({"open", "grasp"})
-_ENVIRONMENT_COMPONENT_FIELDS = frozenset(
+# A reusable simulation may provide launch defaults. Deployment overrides
+# are independent of the component-owned solver and timestep.
+_LAUNCH_DEFAULTS = frozenset({"device", "headless", "renderer", "scene_node_capacity"})
+_ENVIRONMENT_COMPONENT_FIELDS = _LAUNCH_DEFAULTS | frozenset(
     {
         "max_episodes",
         "demo_max_attempts",
@@ -57,7 +63,7 @@ _ENVIRONMENT_COMPONENT_FIELDS = frozenset(
         "env",
     }
 )
-_ENVIRONMENT_DEPLOYMENT_OVERRIDE_FIELDS = frozenset(
+_ENVIRONMENT_DEPLOYMENT_OVERRIDE_FIELDS = _LAUNCH_DEFAULTS | frozenset(
     {
         "max_episodes",
         "num_envs",
@@ -72,6 +78,7 @@ _SCENE_SIMULATION_FIELDS = frozenset(
         "background",
         "rigid_object",
         "rigid_object_group",
+        "rigid_constraint",
         "articulation",
         "usd_scene",
         "replay_surface",
@@ -121,15 +128,20 @@ def _component_path(
     base_dir: Path,
     path: str,
     sources: Mapping[Path, Mapping[str, object]] | None = None,
+    category: str | None = None,
 ) -> Path:
-    """Resolve one packaged or owner-relative YAML component path."""
+    """Resolve one packaged, named, or owner-relative YAML component path."""
     selected = _identifier(value, path=path)
     if sources is not None:
         component_path = Path(os.path.abspath(base_dir / selected))
         if component_path not in sources:
             raise ValueError(f"{path} is absent from the supplied component snapshot.")
+    elif category is not None:
+        component_path = resolve_component_path(
+            selected, category=category, base_dir=base_dir
+        ).absolute()
     else:
-        component_path = resolve_config_path(selected, base_dir=base_dir).resolve()
+        component_path = resolve_config_path(selected, base_dir=base_dir).absolute()
     if component_path.suffix.lower() not in {".yaml", ".yml"}:
         raise ValueError(f"{path} must be a YAML file: {component_path}.")
     if sources is None and not component_path.is_file():
@@ -218,8 +230,8 @@ def _resolve_environment_component(
     base_dir: Path,
     selected_backend: str | None = None,
     sources: Mapping[Path, Mapping[str, object]] | None = None,
-) -> dict[str, object]:
-    """Expand one selected reusable physical environment component.
+) -> tuple[dict[str, object], Path]:
+    """Return the expanded declaration and the directory owning its env block.
 
     A deployment may use the compact ``environment.default/newton`` mapping;
     resolution still produces one concrete component before Gym decoding.
@@ -280,8 +292,11 @@ def _resolve_environment_component(
             component_path, field_name="environment component", sources=sources
         ),
         path="environment component",
-        required=frozenset({"environment_id", "physics", "simulation", "env"}),
-        optional=_ENVIRONMENT_COMPONENT_FIELDS - {"physics", "simulation", "env"},
+        # A reusable scene may leave the complete task-specific env block to the
+        # deployment. The duplicate-field check below still enforces a single owner.
+        required=frozenset({"environment_id", "physics", "simulation"})
+        | (set() if "env" in resolved else {"env"}),
+        optional=_ENVIRONMENT_COMPONENT_FIELDS - {"physics", "simulation"},
     )
     _identifier(
         component["environment_id"],
@@ -327,7 +342,8 @@ def _resolve_environment_component(
     for field_name, value in environment_values.items():
         if field_name not in resolved:
             resolved[field_name] = value
-    return resolved
+    owner = component_path.parent if "env" in component else base_dir
+    return resolved, owner.absolute()
 
 
 def _override_drive_properties(simulation: dict[str, object], value: object) -> None:
@@ -412,17 +428,23 @@ def _resolve_embodiment_component(
     sources: Mapping[Path, Mapping[str, object]] | None = None,
 ) -> tuple[dict[str, object], list[object], dict[str, object] | None]:
     """Resolve robot, sensors, and an optional Task Program skill profile."""
-    declaration = _mapping(
-        value,
-        path="embodiment",
-        required=frozenset({"component"}),
-        optional=frozenset({"overrides", "camera_overrides"}),
-    )
+    if isinstance(value, str):
+        declaration: Mapping[str, object] = {"component": value}
+        component_field = "embodiment"
+    else:
+        declaration = _mapping(
+            value,
+            path="embodiment",
+            required=frozenset({"component"}),
+            optional=frozenset({"overrides", "camera_overrides"}),
+        )
+        component_field = "embodiment.component"
     component_path = _component_path(
         declaration["component"],
         base_dir=base_dir,
-        path="embodiment.component",
+        path=component_field,
         sources=sources,
+        category="embodiments",
     )
     component = _mapping(
         _load_yaml_component(
@@ -892,8 +914,9 @@ def _resolve_gym_components(
             "declare task_program in the runnable task deployment."
         )
     environment_selected = "environment" in resolved
+    env_owner_dir = selected_base_dir.absolute()
     if environment_selected:
-        resolved = _resolve_environment_component(
+        resolved, env_owner_dir = _resolve_environment_component(
             resolved,
             base_dir=selected_base_dir,
             sources=sources,
@@ -1018,6 +1041,7 @@ def _resolve_gym_components(
 
     return _ResolvedGymComponents(
         config=resolved,
+        env_owner_dir=env_owner_dir,
         embodiment_selected=embodiment_selected,
         scene_selected=environment_selected
         or scene_component_selected

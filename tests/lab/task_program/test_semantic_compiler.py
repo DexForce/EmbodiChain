@@ -2682,9 +2682,13 @@ def test_deployment_discovers_bound_hands_and_objects_for_sampled_grasps(tmp_pat
     )
     assert inspected.cache.closing_mode == "fixed"  # Explicit grasp override
     assert ordinary.cache is right_cache
-    _, recorded, _ = _program_grasp_inputs(
-        assembly, program, recorded_refinements=frozenset({1})
+    source = SimpleNamespace(
+        call_index=1, authority="qpos", gripper_mode="recorded", refinement=None
     )
+    inputs = _program_grasp_inputs(assembly, program, nominal_sources=(source,))
+    assert [item.target for item in inputs] == ["cube", "cube"]
+    source.authority, source.refinement = "eef_pose", object()
+    _, recorded, _ = _program_grasp_inputs(assembly, program, nominal_sources=(source,))
     assert recorded.cache.closing_mode == "fixed"
     assert recorded.cache is not right_cache
     approach = inspected.approach

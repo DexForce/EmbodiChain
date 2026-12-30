@@ -1087,36 +1087,9 @@ def _create_gym_demo_success_environment(
     return gymnasium.make(id=gym_config["id"], cfg=env_cfg, **make_kwargs)
 
 
-def _flush_simulation_cleanup_queue() -> None:
-    """Flush deferred simulation cleanup after live benchmark work."""
-    from embodichain.lab.sim.sim_manager import SimulationManager
-
-    SimulationManager.flush_cleanup_queue()
-
-
 def _close_gym_demo_success_environment(env: Any) -> None:
-    """Close one benchmark environment without terminating the host process."""
-    target = getattr(env, "unwrapped", env)
-    close = getattr(target, "close", None)
-    if not callable(close):
-        raise TypeError("Benchmark environment must expose close().")
-
-    close_error: BaseException | None = None
-    try:
-        close(exit_process=False)
-    except BaseException as error:
-        close_error = error
-
-    try:
-        _flush_simulation_cleanup_queue()
-    except BaseException as error:
-        if close_error is None:
-            raise
-        close_error.add_note(
-            "Simulation cleanup also failed: " f"{type(error).__name__}: {error}"
-        )
-    if close_error is not None:
-        raise close_error
+    """Close the outer environment, including any Gym wrappers."""
+    env.close()
 
 
 def run_gym_demo_success_benchmark(
@@ -1161,17 +1134,7 @@ def run_gym_demo_success_benchmark(
     """
     factory = environment_factory or _create_gym_demo_success_environment
     closer = environment_closer or _close_gym_demo_success_environment
-    try:
-        env = factory(launcher_args, task_program_path)
-    except BaseException as factory_error:
-        try:
-            _flush_simulation_cleanup_queue()
-        except BaseException as cleanup_error:
-            factory_error.add_note(
-                "Benchmark environment construction cleanup also failed: "
-                f"{type(cleanup_error).__name__}: {cleanup_error}"
-            )
-        raise
+    env = factory(launcher_args, task_program_path)
     body_error: BaseException | None = None
     try:
         return run_all_benchmarks(

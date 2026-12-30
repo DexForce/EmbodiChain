@@ -82,7 +82,7 @@ def build_parser() -> argparse.ArgumentParser:
     )
     add_sim_args_to_parser(parser)
     # cuRobo requires CUDA independently of the selected physics backend.
-    parser.set_defaults(device="cuda", arena_space=2.0, num_envs=1)
+    parser.set_defaults(physics="newton", device="cuda", arena_space=2.0, num_envs=1)
     # Backward-compatible aliases used by older versions of this example.
     parser.add_argument(
         "--step-repeat",
@@ -204,8 +204,8 @@ from embodichain.lab.sim.motion.planners.curobo.curobo_planner import (
     CuroboWorldCfg,
 )
 import numpy as np
-from embodichain.extensions.benchmarks.motion_generation._atomic_fixtures import (
-    _create_franka_native_hand_cfg,
+from embodichain.extensions.robots.franka.panda import (
+    create_franka_native_hand_cfg as _create_franka_native_hand_cfg,
 )
 from embodichain.extensions.robots import URRobotCfg, DexforceW1Cfg
 from embodichain.lab.sim.shapes import CubeCfg, MeshCfg

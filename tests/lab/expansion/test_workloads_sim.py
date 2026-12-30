@@ -361,8 +361,7 @@ def _probe(output: str) -> None:
         (Path(output) / "workload-result.json").write_text(json.dumps(result, indent=2))
     finally:
         if env is not None:
-            env.close(exit_process=False)
-        SimulationManager.flush_cleanup_queue()
+            env.close()
 
 
 def _facade_probe(output: str) -> None:
@@ -411,8 +410,16 @@ def _facade_probe(output: str) -> None:
             return str((base / value).resolve())
         return value
 
+    from embodichain.utils.config_paths import resolve_component_path
+
     raw = absolute_paths(yaml.safe_load(deployment.read_text()), deployment.parent)
-    component = Path(raw["embodiment"]["component"])
+    if isinstance(raw["embodiment"], str):
+        raw["embodiment"] = {"component": raw["embodiment"]}
+    component = resolve_component_path(
+        raw["embodiment"]["component"],
+        category="embodiments",
+        base_dir=deployment.parent,
+    ).resolve()
     embodiment = absolute_paths(yaml.safe_load(component.read_text()), component.parent)
     from embodichain.lab.gym.utils.gym_utils import config_to_cfg
 

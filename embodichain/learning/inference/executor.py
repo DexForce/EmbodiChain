@@ -82,6 +82,7 @@ class TensorGraphExecutor:
         stream: torch.cuda.Stream | None = None,
         intra_op_threads: int = 1,
         expected_sha256: str | None = None,
+        compile: bool = False,
     ) -> None:
         path = Path(artifact)
         if not path.is_file():
@@ -95,6 +96,10 @@ class TensorGraphExecutor:
             raise TypeError("signature must be a TensorSignature")
         if type(intra_op_threads) is not int or intra_op_threads < 1:
             raise ValueError("intra_op_threads must be positive")
+        if type(compile) is not bool:
+            raise TypeError("compile must be a bool")
+        if compile and backend == "onnx":
+            raise ValueError("torch.compile requires format='pt2', not 'onnx'")
         target = torch.device(device)
         if target.type not in {"cpu", "cuda"}:
             raise ValueError("Tensor graph execution supports CPU and CUDA")
@@ -163,6 +168,7 @@ class TensorGraphExecutor:
                     io.BytesIO(raw_bytes) if raw_bytes is not None else path,
                     signature,
                     target,
+                    compile=compile,
                 )
         self.signature = signature
         leading = [spec.shape[0] for spec in signature.inputs.values() if spec.shape]

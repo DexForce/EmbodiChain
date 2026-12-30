@@ -1,0 +1,2066 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://embodichain.dev/schemas/task-program/program.schema.json",
+  "title": "EmbodiChain Task Program",
+  "description": "Provider- and embodiment-independent declarative Task Program (program.yaml).",
+  "type": "object",
+  "required": [
+    "program_id",
+    "program"
+  ],
+  "properties": {
+    "program_id": {
+      "type": "string",
+      "minLength": 1,
+      "pattern": "^\\S(.*\\S)?$",
+      "description": "Stable identifier matching integration.yaml.program_id."
+    },
+    "instruction": {
+      "type": "string",
+      "minLength": 1,
+      "pattern": "^\\S(.*\\S)?$",
+      "description": "Optional overall natural-language task instruction for recorded datasets."
+    },
+    "targets": {
+      "type": "object",
+      "description": "Optional named pose targets (defaults to {}).",
+      "additionalProperties": {
+        "$ref": "#/$defs/target"
+      }
+    },
+    "program": {
+      "$ref": "#/$defs/node",
+      "description": "Root task flow (shorthand list, segment, repeat, parallel, or explicit AST node)."
+    },
+    "rewards": {
+      "type": [
+        "object",
+        "null"
+      ],
+      "description": "Optional declarative stage reward specification."
+    }
+  },
+  "additionalProperties": false,
+  "$defs": {
+    "pose": {
+      "type": "object",
+      "required": [
+        "position"
+      ],
+      "properties": {
+        "position": {
+          "type": "array",
+          "items": {
+            "type": "number"
+          },
+          "minItems": 3,
+          "maxItems": 3,
+          "description": "Object position [x, y, z] in metres."
+        },
+        "quaternion_xyzw": {
+          "type": "array",
+          "items": {
+            "type": "number"
+          },
+          "minItems": 4,
+          "maxItems": 4,
+          "description": "Unit quaternion in [x, y, z, w] order. Identity is [0, 0, 0, 1]."
+        },
+        "yaw_deg": {
+          "type": "number",
+          "description": "Shorthand yaw rotation around +Z in degrees (mutually exclusive with quaternion_xyzw and euler_xyz_deg)."
+        },
+        "euler_xyz_deg": {
+          "type": "array",
+          "items": {
+            "type": "number"
+          },
+          "minItems": 3,
+          "maxItems": 3,
+          "description": "Shorthand extrinsic XYZ Euler angles [roll, pitch, yaw] in degrees."
+        }
+      },
+      "additionalProperties": false
+    },
+    "target": {
+      "anyOf": [
+        {
+          "type": "object",
+          "required": [
+            "position"
+          ],
+          "properties": {
+            "kind": {
+              "const": "pose"
+            },
+            "frame": {
+              "const": "world"
+            },
+            "position": {
+              "type": "array",
+              "items": {
+                "type": "number"
+              },
+              "minItems": 3,
+              "maxItems": 3,
+              "description": "Object position [x, y, z] in metres."
+            },
+            "quaternion_xyzw": {
+              "type": "array",
+              "items": {
+                "type": "number"
+              },
+              "minItems": 4,
+              "maxItems": 4,
+              "description": "Unit quaternion in [x, y, z, w] order. Identity is [0, 0, 0, 1]."
+            },
+            "yaw_deg": {
+              "type": "number",
+              "description": "Shorthand yaw rotation around +Z in degrees (mutually exclusive with quaternion_xyzw and euler_xyz_deg)."
+            },
+            "euler_xyz_deg": {
+              "type": "array",
+              "items": {
+                "type": "number"
+              },
+              "minItems": 3,
+              "maxItems": 3,
+              "description": "Shorthand extrinsic XYZ Euler angles [roll, pitch, yaw] in degrees."
+            }
+          },
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "required": [
+            "entity",
+            "position"
+          ],
+          "properties": {
+            "kind": {
+              "const": "scene_relative"
+            },
+            "entity": {
+              "type": "string",
+              "minLength": 1,
+              "pattern": "^\\S(.*\\S)?$"
+            },
+            "frame": {
+              "enum": [
+                "parent",
+                "world_axes"
+              ]
+            },
+            "position": {
+              "type": "array",
+              "items": {
+                "type": "number"
+              },
+              "minItems": 3,
+              "maxItems": 3,
+              "description": "Object position [x, y, z] in metres."
+            },
+            "quaternion_xyzw": {
+              "type": "array",
+              "items": {
+                "type": "number"
+              },
+              "minItems": 4,
+              "maxItems": 4,
+              "description": "Unit quaternion in [x, y, z, w] order. Identity is [0, 0, 0, 1]."
+            },
+            "yaw_deg": {
+              "type": "number",
+              "description": "Shorthand yaw rotation around +Z in degrees (mutually exclusive with quaternion_xyzw and euler_xyz_deg)."
+            },
+            "euler_xyz_deg": {
+              "type": "array",
+              "items": {
+                "type": "number"
+              },
+              "minItems": 3,
+              "maxItems": 3,
+              "description": "Shorthand extrinsic XYZ Euler angles [roll, pitch, yaw] in degrees."
+            }
+          },
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "required": [
+            "values"
+          ],
+          "properties": {
+            "kind": {
+              "const": "cyclic_pose"
+            },
+            "values": {
+              "type": "array",
+              "minItems": 1,
+              "items": {
+                "$ref": "#/$defs/pose"
+              }
+            }
+          },
+          "additionalProperties": false
+        }
+      ]
+    },
+    "barrier": {
+      "type": "object",
+      "required": [
+        "kind",
+        "name"
+      ],
+      "properties": {
+        "kind": {
+          "const": "barrier"
+        },
+        "name": {
+          "type": "string",
+          "minLength": 1,
+          "pattern": "^\\S(.*\\S)?$"
+        },
+        "timeout_steps": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "failure_policy": {
+          "const": "fail_fast"
+        }
+      },
+      "additionalProperties": false
+    },
+    "segment_evidence": {
+      "type": "object",
+      "required": [
+        "kind",
+        "ref"
+      ],
+      "properties": {
+        "kind": {
+          "enum": [
+            "held",
+            "released",
+            "call_effect",
+            "validator",
+            "post_policy",
+            "condition",
+            "unsupported"
+          ]
+        },
+        "ref": {
+          "anyOf": [
+            {
+              "type": "string",
+              "minLength": 1,
+              "pattern": "^\\S(.*\\S)?$"
+            },
+            {
+              "type": "integer",
+              "minimum": 0
+            }
+          ]
+        },
+        "assurance": {
+          "enum": [
+            "projected",
+            "verified"
+          ]
+        },
+        "required": {
+          "type": "boolean"
+        }
+      },
+      "additionalProperties": false
+    },
+    "segment_contract": {
+      "type": "object",
+      "required": [
+        "outcomes"
+      ],
+      "properties": {
+        "prerequisites": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/segment_evidence"
+          }
+        },
+        "outcomes": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "$ref": "#/$defs/segment_evidence"
+          }
+        }
+      },
+      "additionalProperties": false
+    },
+    "post_policy": {
+      "anyOf": [
+        {
+          "type": "object",
+          "required": [
+            "kind",
+            "entity"
+          ],
+          "properties": {
+            "kind": {
+              "const": "wait_stable"
+            },
+            "entity": {
+              "type": "string",
+              "minLength": 1,
+              "pattern": "^\\S(.*\\S)?$",
+              "description": "Semantic entity_id to wait until settled."
+            },
+            "preset": {
+              "type": "string",
+              "minLength": 1,
+              "pattern": "^\\S(.*\\S)?$",
+              "description": "Named settle preset (default: rigid_object)."
+            }
+          },
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "required": [
+            "wait_stable"
+          ],
+          "properties": {
+            "wait_stable": {
+              "type": "object",
+              "required": [
+                "entity"
+              ],
+              "properties": {
+                "entity": {
+                  "type": "string",
+                  "minLength": 1,
+                  "pattern": "^\\S(.*\\S)?$",
+                  "description": "Semantic entity_id to wait until settled."
+                },
+                "preset": {
+                  "type": "string",
+                  "minLength": 1,
+                  "pattern": "^\\S(.*\\S)?$",
+                  "description": "Named settle preset (default: rigid_object)."
+                }
+              },
+              "additionalProperties": false
+            }
+          },
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "required": [
+            "kind",
+            "object",
+            "at",
+            "duration_s"
+          ],
+          "properties": {
+            "kind": {
+              "const": "hold"
+            },
+            "object": {
+              "type": "string",
+              "minLength": 1,
+              "pattern": "^\\S(.*\\S)?$"
+            },
+            "at": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "minLength": 1,
+                  "pattern": "^\\S(.*\\S)?$",
+                  "description": "Shorthand name of a target declared under top-level targets."
+                },
+                {
+                  "type": "object",
+                  "required": [
+                    "kind",
+                    "target"
+                  ],
+                  "properties": {
+                    "kind": {
+                      "const": "target_ref"
+                    },
+                    "target": {
+                      "type": "string",
+                      "minLength": 1,
+                      "pattern": "^\\S(.*\\S)?$"
+                    }
+                  },
+                  "additionalProperties": false
+                }
+              ]
+            },
+            "duration_s": {
+              "type": "number",
+              "exclusiveMinimum": 0
+            },
+            "position_tolerance": {
+              "type": "number",
+              "exclusiveMinimum": 0
+            },
+            "orientation_tolerance": {
+              "type": "number",
+              "exclusiveMinimum": 0
+            }
+          },
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "required": [
+            "hold"
+          ],
+          "properties": {
+            "hold": {
+              "type": "object",
+              "required": [
+                "object",
+                "at",
+                "duration_s"
+              ],
+              "properties": {
+                "object": {
+                  "type": "string",
+                  "minLength": 1,
+                  "pattern": "^\\S(.*\\S)?$"
+                },
+                "at": {
+                  "anyOf": [
+                    {
+                      "type": "string",
+                      "minLength": 1,
+                      "pattern": "^\\S(.*\\S)?$",
+                      "description": "Shorthand name of a target declared under top-level targets."
+                    },
+                    {
+                      "type": "object",
+                      "required": [
+                        "kind",
+                        "target"
+                      ],
+                      "properties": {
+                        "kind": {
+                          "const": "target_ref"
+                        },
+                        "target": {
+                          "type": "string",
+                          "minLength": 1,
+                          "pattern": "^\\S(.*\\S)?$"
+                        }
+                      },
+                      "additionalProperties": false
+                    }
+                  ]
+                },
+                "duration_s": {
+                  "type": "number",
+                  "exclusiveMinimum": 0
+                },
+                "position_tolerance": {
+                  "type": "number",
+                  "exclusiveMinimum": 0
+                },
+                "orientation_tolerance": {
+                  "type": "number",
+                  "exclusiveMinimum": 0
+                }
+              },
+              "additionalProperties": false
+            }
+          },
+          "additionalProperties": false
+        }
+      ]
+    },
+    "validator": {
+      "anyOf": [
+        {
+          "type": "object",
+          "required": [
+            "kind",
+            "object",
+            "target"
+          ],
+          "properties": {
+            "kind": {
+              "const": "object_near_target"
+            },
+            "object": {
+              "type": "string",
+              "minLength": 1,
+              "pattern": "^\\S(.*\\S)?$"
+            },
+            "target": {
+              "type": "string",
+              "minLength": 1,
+              "pattern": "^\\S(.*\\S)?$"
+            },
+            "position_tolerance": {
+              "type": "number",
+              "exclusiveMinimum": 0
+            }
+          },
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "required": [
+            "object_near_target"
+          ],
+          "properties": {
+            "object_near_target": {
+              "type": "object",
+              "required": [
+                "object",
+                "target"
+              ],
+              "properties": {
+                "object": {
+                  "type": "string",
+                  "minLength": 1,
+                  "pattern": "^\\S(.*\\S)?$"
+                },
+                "target": {
+                  "type": "string",
+                  "minLength": 1,
+                  "pattern": "^\\S(.*\\S)?$"
+                },
+                "position_tolerance": {
+                  "type": "number",
+                  "exclusiveMinimum": 0
+                }
+              },
+              "additionalProperties": false
+            }
+          },
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "required": [
+            "kind",
+            "object",
+            "reference",
+            "displacement"
+          ],
+          "properties": {
+            "kind": {
+              "const": "object_near_relative_target"
+            },
+            "object": {
+              "type": "string",
+              "minLength": 1,
+              "pattern": "^\\S(.*\\S)?$"
+            },
+            "reference": {
+              "type": "string",
+              "minLength": 1,
+              "pattern": "^\\S(.*\\S)?$"
+            },
+            "displacement": {
+              "type": "array",
+              "items": {
+                "type": "number"
+              },
+              "minItems": 3,
+              "maxItems": 3
+            },
+            "position_tolerance": {
+              "type": "number",
+              "exclusiveMinimum": 0
+            }
+          },
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "required": [
+            "object_near_relative_target"
+          ],
+          "properties": {
+            "object_near_relative_target": {
+              "type": "object",
+              "required": [
+                "object",
+                "reference",
+                "displacement"
+              ],
+              "properties": {
+                "object": {
+                  "type": "string",
+                  "minLength": 1,
+                  "pattern": "^\\S(.*\\S)?$"
+                },
+                "reference": {
+                  "type": "string",
+                  "minLength": 1,
+                  "pattern": "^\\S(.*\\S)?$"
+                },
+                "displacement": {
+                  "type": "array",
+                  "items": {
+                    "type": "number"
+                  },
+                  "minItems": 3,
+                  "maxItems": 3
+                },
+                "position_tolerance": {
+                  "type": "number",
+                  "exclusiveMinimum": 0
+                }
+              },
+              "additionalProperties": false
+            }
+          },
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "required": [
+            "kind",
+            "object"
+          ],
+          "properties": {
+            "kind": {
+              "const": "object_lifted"
+            },
+            "object": {
+              "type": "string",
+              "minLength": 1,
+              "pattern": "^\\S(.*\\S)?$"
+            },
+            "minimum_lift": {
+              "type": "number",
+              "exclusiveMinimum": 0
+            }
+          },
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "required": [
+            "object_lifted"
+          ],
+          "properties": {
+            "object_lifted": {
+              "type": "object",
+              "required": [
+                "object"
+              ],
+              "properties": {
+                "object": {
+                  "type": "string",
+                  "minLength": 1,
+                  "pattern": "^\\S(.*\\S)?$"
+                },
+                "minimum_lift": {
+                  "type": "number",
+                  "exclusiveMinimum": 0
+                }
+              },
+              "additionalProperties": false
+            }
+          },
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "required": [
+            "kind",
+            "object",
+            "reference"
+          ],
+          "properties": {
+            "kind": {
+              "const": "object_relative_position"
+            },
+            "object": {
+              "type": "string",
+              "minLength": 1,
+              "pattern": "^\\S(.*\\S)?$"
+            },
+            "reference": {
+              "type": "string",
+              "minLength": 1,
+              "pattern": "^\\S(.*\\S)?$"
+            },
+            "position_offset": {
+              "type": "array",
+              "items": {
+                "type": "number"
+              },
+              "minItems": 3,
+              "maxItems": 3
+            },
+            "position_tolerance": {
+              "anyOf": [
+                {
+                  "type": "number",
+                  "exclusiveMinimum": 0
+                },
+                {
+                  "type": "array",
+                  "items": {
+                    "anyOf": [
+                      {
+                        "type": "number",
+                        "exclusiveMinimum": 0
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "minItems": 3,
+                  "maxItems": 3
+                }
+              ]
+            },
+            "reference_frame": {
+              "enum": [
+                "world_axes",
+                "parent"
+              ]
+            }
+          },
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "required": [
+            "object_relative_position"
+          ],
+          "properties": {
+            "object_relative_position": {
+              "type": "object",
+              "required": [
+                "object",
+                "reference"
+              ],
+              "properties": {
+                "object": {
+                  "type": "string",
+                  "minLength": 1,
+                  "pattern": "^\\S(.*\\S)?$"
+                },
+                "reference": {
+                  "type": "string",
+                  "minLength": 1,
+                  "pattern": "^\\S(.*\\S)?$"
+                },
+                "position_offset": {
+                  "type": "array",
+                  "items": {
+                    "type": "number"
+                  },
+                  "minItems": 3,
+                  "maxItems": 3
+                },
+                "position_tolerance": {
+                  "anyOf": [
+                    {
+                      "type": "number",
+                      "exclusiveMinimum": 0
+                    },
+                    {
+                      "type": "array",
+                      "items": {
+                        "anyOf": [
+                          {
+                            "type": "number",
+                            "exclusiveMinimum": 0
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ]
+                      },
+                      "minItems": 3,
+                      "maxItems": 3
+                    }
+                  ]
+                },
+                "reference_frame": {
+                  "enum": [
+                    "world_axes",
+                    "parent"
+                  ]
+                }
+              },
+              "additionalProperties": false
+            }
+          },
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "required": [
+            "kind",
+            "object"
+          ],
+          "properties": {
+            "kind": {
+              "const": "object_upright"
+            },
+            "object": {
+              "type": "string",
+              "minLength": 1,
+              "pattern": "^\\S(.*\\S)?$"
+            },
+            "maximum_tilt_degrees": {
+              "type": "number",
+              "minimum": 0,
+              "maximum": 180
+            }
+          },
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "required": [
+            "object_upright"
+          ],
+          "properties": {
+            "object_upright": {
+              "type": "object",
+              "required": [
+                "object"
+              ],
+              "properties": {
+                "object": {
+                  "type": "string",
+                  "minLength": 1,
+                  "pattern": "^\\S(.*\\S)?$"
+                },
+                "maximum_tilt_degrees": {
+                  "type": "number",
+                  "minimum": 0,
+                  "maximum": 180
+                }
+              },
+              "additionalProperties": false
+            }
+          },
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "required": [
+            "kind",
+            "articulation",
+            "joint"
+          ],
+          "properties": {
+            "kind": {
+              "const": "articulation_joint_position"
+            },
+            "articulation": {
+              "type": "string",
+              "minLength": 1,
+              "pattern": "^\\S(.*\\S)?$"
+            },
+            "joint": {
+              "type": "string",
+              "minLength": 1,
+              "pattern": "^\\S(.*\\S)?$"
+            },
+            "minimum_position": {
+              "type": "number"
+            },
+            "maximum_position": {
+              "type": "number"
+            }
+          },
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "required": [
+            "articulation_joint_position"
+          ],
+          "properties": {
+            "articulation_joint_position": {
+              "type": "object",
+              "required": [
+                "articulation",
+                "joint"
+              ],
+              "properties": {
+                "articulation": {
+                  "type": "string",
+                  "minLength": 1,
+                  "pattern": "^\\S(.*\\S)?$"
+                },
+                "joint": {
+                  "type": "string",
+                  "minLength": 1,
+                  "pattern": "^\\S(.*\\S)?$"
+                },
+                "minimum_position": {
+                  "type": "number"
+                },
+                "maximum_position": {
+                  "type": "number"
+                }
+              },
+              "additionalProperties": false
+            }
+          },
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "required": [
+            "kind",
+            "ref"
+          ],
+          "properties": {
+            "kind": {
+              "const": "condition"
+            },
+            "ref": {
+              "type": "string",
+              "minLength": 1,
+              "pattern": "^\\S(.*\\S)?$",
+              "description": "Exported rule name from evaluation.component."
+            }
+          },
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "required": [
+            "condition"
+          ],
+          "properties": {
+            "condition": {
+              "type": "object",
+              "required": [
+                "ref"
+              ],
+              "properties": {
+                "ref": {
+                  "type": "string",
+                  "minLength": 1,
+                  "pattern": "^\\S(.*\\S)?$",
+                  "description": "Exported rule name from evaluation.component."
+                }
+              },
+              "additionalProperties": false
+            }
+          },
+          "additionalProperties": false
+        }
+      ]
+    },
+    "explicit_call": {
+      "anyOf": [
+        {
+          "type": "object",
+          "required": [
+            "kind",
+            "object"
+          ],
+          "properties": {
+            "kind": {
+              "const": "pick"
+            },
+            "object": {
+              "type": "string",
+              "minLength": 1,
+              "pattern": "^\\S(.*\\S)?$",
+              "description": "Semantic entity_id of the object to pick."
+            },
+            "grasp": {
+              "type": "string",
+              "minLength": 1,
+              "pattern": "^\\S(.*\\S)?$",
+              "description": "Optional grasp affordance entity_id."
+            },
+            "resources": {
+              "type": "object",
+              "additionalProperties": {
+                "type": "string",
+                "minLength": 1,
+                "pattern": "^\\S(.*\\S)?$"
+              },
+              "description": "Optional slot-to-resource overrides (e.g. {primary: right})."
+            }
+          },
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "required": [
+            "kind",
+            "object"
+          ],
+          "properties": {
+            "kind": {
+              "const": "place"
+            },
+            "object": {
+              "type": "string",
+              "minLength": 1,
+              "pattern": "^\\S(.*\\S)?$",
+              "description": "Semantic entity_id of the held object."
+            },
+            "at": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "minLength": 1,
+                  "pattern": "^\\S(.*\\S)?$",
+                  "description": "Shorthand name of a target declared under top-level targets."
+                },
+                {
+                  "type": "object",
+                  "required": [
+                    "kind",
+                    "target"
+                  ],
+                  "properties": {
+                    "kind": {
+                      "const": "target_ref"
+                    },
+                    "target": {
+                      "type": "string",
+                      "minLength": 1,
+                      "pattern": "^\\S(.*\\S)?$"
+                    }
+                  },
+                  "additionalProperties": false
+                }
+              ],
+              "description": "Named pose target for placement."
+            },
+            "on": {
+              "type": "string",
+              "minLength": 1,
+              "pattern": "^\\S(.*\\S)?$",
+              "description": "Support surface entity_id or affordance."
+            },
+            "inside": {
+              "type": "string",
+              "minLength": 1,
+              "pattern": "^\\S(.*\\S)?$",
+              "description": "Container entity_id or affordance."
+            },
+            "resources": {
+              "type": "object",
+              "additionalProperties": {
+                "type": "string",
+                "minLength": 1,
+                "pattern": "^\\S(.*\\S)?$"
+              },
+              "description": "Optional slot-to-resource overrides (e.g. {primary: right})."
+            }
+          },
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "required": [
+            "kind",
+            "object"
+          ],
+          "properties": {
+            "kind": {
+              "const": "hand_over"
+            },
+            "object": {
+              "type": "string",
+              "minLength": 1,
+              "pattern": "^\\S(.*\\S)?$",
+              "description": "Semantic entity_id to transfer between arms."
+            },
+            "final_target": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "minLength": 1,
+                  "pattern": "^\\S(.*\\S)?$",
+                  "description": "Shorthand name of a target declared under top-level targets."
+                },
+                {
+                  "type": "object",
+                  "required": [
+                    "kind",
+                    "target"
+                  ],
+                  "properties": {
+                    "kind": {
+                      "const": "target_ref"
+                    },
+                    "target": {
+                      "type": "string",
+                      "minLength": 1,
+                      "pattern": "^\\S(.*\\S)?$"
+                    }
+                  },
+                  "additionalProperties": false
+                }
+              ],
+              "description": "Optional delivery pose target."
+            },
+            "resources": {
+              "type": "object",
+              "additionalProperties": {
+                "type": "string",
+                "minLength": 1,
+                "pattern": "^\\S(.*\\S)?$"
+              },
+              "description": "Optional slot-to-resource overrides (e.g. {primary: right})."
+            }
+          },
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "required": [
+            "kind",
+            "object",
+            "at"
+          ],
+          "properties": {
+            "kind": {
+              "const": "move_held_object"
+            },
+            "object": {
+              "type": "string",
+              "minLength": 1,
+              "pattern": "^\\S(.*\\S)?$",
+              "description": "Semantic entity_id of the held object."
+            },
+            "at": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "minLength": 1,
+                  "pattern": "^\\S(.*\\S)?$",
+                  "description": "Shorthand name of a target declared under top-level targets."
+                },
+                {
+                  "type": "object",
+                  "required": [
+                    "kind",
+                    "target"
+                  ],
+                  "properties": {
+                    "kind": {
+                      "const": "target_ref"
+                    },
+                    "target": {
+                      "type": "string",
+                      "minLength": 1,
+                      "pattern": "^\\S(.*\\S)?$"
+                    }
+                  },
+                  "additionalProperties": false
+                }
+              ],
+              "description": "Named pose target for verified retained transport."
+            },
+            "resources": {
+              "type": "object",
+              "additionalProperties": {
+                "type": "string",
+                "minLength": 1,
+                "pattern": "^\\S(.*\\S)?$"
+              },
+              "description": "Optional slot-to-resource overrides (e.g. {primary: right})."
+            }
+          },
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "required": [
+            "kind",
+            "call_id"
+          ],
+          "properties": {
+            "kind": {
+              "const": "registered"
+            },
+            "call_id": {
+              "type": "string",
+              "minLength": 1,
+              "pattern": "^\\S(.*\\S)?$",
+              "description": "Allowlisted registered call identifier (e.g. simulation.park)."
+            },
+            "arguments": {
+              "type": "object",
+              "description": "Declarative call arguments matching the registered lowerer."
+            },
+            "resources": {
+              "type": "object",
+              "additionalProperties": {
+                "type": "string",
+                "minLength": 1,
+                "pattern": "^\\S(.*\\S)?$"
+              },
+              "description": "Optional slot-to-resource overrides (e.g. {primary: right})."
+            }
+          },
+          "additionalProperties": false
+        }
+      ]
+    },
+    "node": {
+      "anyOf": [
+        {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "$ref": "#/$defs/node"
+          },
+          "description": "Shorthand sequence of steps or segments."
+        },
+        {
+          "type": "object",
+          "required": [
+            "segment",
+            "steps"
+          ],
+          "properties": {
+            "segment": {
+              "type": "string",
+              "minLength": 1,
+              "pattern": "^\\S(.*\\S)?$"
+            },
+            "instruction": {
+              "type": "string",
+              "minLength": 1,
+              "pattern": "^\\S(.*\\S)?$"
+            },
+            "steps": {
+              "$ref": "#/$defs/node"
+            },
+            "contract": {
+              "$ref": "#/$defs/segment_contract"
+            },
+            "post": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/post_policy"
+              }
+            },
+            "validators": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/validator"
+              }
+            }
+          },
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "required": [
+            "repeat"
+          ],
+          "properties": {
+            "repeat": {
+              "type": "object",
+              "required": [
+                "count",
+                "body"
+              ],
+              "properties": {
+                "count": {
+                  "type": "integer",
+                  "minimum": 1,
+                  "maximum": 1000
+                },
+                "body": {
+                  "$ref": "#/$defs/node"
+                }
+              },
+              "additionalProperties": false
+            }
+          },
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "required": [
+            "sequence"
+          ],
+          "properties": {
+            "sequence": {
+              "type": "object",
+              "required": [
+                "items"
+              ],
+              "properties": {
+                "items": {
+                  "type": "array",
+                  "minItems": 1,
+                  "items": {
+                    "$ref": "#/$defs/node"
+                  }
+                }
+              },
+              "additionalProperties": false
+            }
+          },
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "required": [
+            "parallel"
+          ],
+          "properties": {
+            "parallel": {
+              "type": "object",
+              "required": [
+                "branches",
+                "barrier"
+              ],
+              "properties": {
+                "branches": {
+                  "type": "array",
+                  "minItems": 2,
+                  "items": {
+                    "$ref": "#/$defs/node"
+                  }
+                },
+                "barrier": {
+                  "$ref": "#/$defs/barrier"
+                }
+              },
+              "additionalProperties": false
+            }
+          },
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "required": [
+            "pick"
+          ],
+          "properties": {
+            "pick": {
+              "type": "object",
+              "required": [
+                "object"
+              ],
+              "properties": {
+                "object": {
+                  "type": "string",
+                  "minLength": 1,
+                  "pattern": "^\\S(.*\\S)?$",
+                  "description": "Semantic entity_id of the object to pick."
+                },
+                "grasp": {
+                  "type": "string",
+                  "minLength": 1,
+                  "pattern": "^\\S(.*\\S)?$",
+                  "description": "Optional grasp affordance entity_id."
+                },
+                "resources": {
+                  "type": "object",
+                  "additionalProperties": {
+                    "type": "string",
+                    "minLength": 1,
+                    "pattern": "^\\S(.*\\S)?$"
+                  },
+                  "description": "Optional slot-to-resource overrides (e.g. {primary: right})."
+                }
+              },
+              "additionalProperties": false
+            }
+          },
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "required": [
+            "place"
+          ],
+          "properties": {
+            "place": {
+              "type": "object",
+              "required": [
+                "object"
+              ],
+              "properties": {
+                "object": {
+                  "type": "string",
+                  "minLength": 1,
+                  "pattern": "^\\S(.*\\S)?$",
+                  "description": "Semantic entity_id of the held object."
+                },
+                "at": {
+                  "anyOf": [
+                    {
+                      "type": "string",
+                      "minLength": 1,
+                      "pattern": "^\\S(.*\\S)?$",
+                      "description": "Shorthand name of a target declared under top-level targets."
+                    },
+                    {
+                      "type": "object",
+                      "required": [
+                        "kind",
+                        "target"
+                      ],
+                      "properties": {
+                        "kind": {
+                          "const": "target_ref"
+                        },
+                        "target": {
+                          "type": "string",
+                          "minLength": 1,
+                          "pattern": "^\\S(.*\\S)?$"
+                        }
+                      },
+                      "additionalProperties": false
+                    }
+                  ],
+                  "description": "Named pose target for placement."
+                },
+                "on": {
+                  "type": "string",
+                  "minLength": 1,
+                  "pattern": "^\\S(.*\\S)?$",
+                  "description": "Support surface entity_id or affordance."
+                },
+                "inside": {
+                  "type": "string",
+                  "minLength": 1,
+                  "pattern": "^\\S(.*\\S)?$",
+                  "description": "Container entity_id or affordance."
+                },
+                "resources": {
+                  "type": "object",
+                  "additionalProperties": {
+                    "type": "string",
+                    "minLength": 1,
+                    "pattern": "^\\S(.*\\S)?$"
+                  },
+                  "description": "Optional slot-to-resource overrides (e.g. {primary: right})."
+                }
+              },
+              "additionalProperties": false
+            }
+          },
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "required": [
+            "hand_over"
+          ],
+          "properties": {
+            "hand_over": {
+              "type": "object",
+              "required": [
+                "object"
+              ],
+              "properties": {
+                "object": {
+                  "type": "string",
+                  "minLength": 1,
+                  "pattern": "^\\S(.*\\S)?$",
+                  "description": "Semantic entity_id to transfer between arms."
+                },
+                "final_target": {
+                  "anyOf": [
+                    {
+                      "type": "string",
+                      "minLength": 1,
+                      "pattern": "^\\S(.*\\S)?$",
+                      "description": "Shorthand name of a target declared under top-level targets."
+                    },
+                    {
+                      "type": "object",
+                      "required": [
+                        "kind",
+                        "target"
+                      ],
+                      "properties": {
+                        "kind": {
+                          "const": "target_ref"
+                        },
+                        "target": {
+                          "type": "string",
+                          "minLength": 1,
+                          "pattern": "^\\S(.*\\S)?$"
+                        }
+                      },
+                      "additionalProperties": false
+                    }
+                  ],
+                  "description": "Optional delivery pose target."
+                },
+                "resources": {
+                  "type": "object",
+                  "additionalProperties": {
+                    "type": "string",
+                    "minLength": 1,
+                    "pattern": "^\\S(.*\\S)?$"
+                  },
+                  "description": "Optional slot-to-resource overrides (e.g. {primary: right})."
+                }
+              },
+              "additionalProperties": false
+            }
+          },
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "required": [
+            "move_held_object"
+          ],
+          "properties": {
+            "move_held_object": {
+              "type": "object",
+              "required": [
+                "object",
+                "at"
+              ],
+              "properties": {
+                "object": {
+                  "type": "string",
+                  "minLength": 1,
+                  "pattern": "^\\S(.*\\S)?$",
+                  "description": "Semantic entity_id of the held object."
+                },
+                "at": {
+                  "anyOf": [
+                    {
+                      "type": "string",
+                      "minLength": 1,
+                      "pattern": "^\\S(.*\\S)?$",
+                      "description": "Shorthand name of a target declared under top-level targets."
+                    },
+                    {
+                      "type": "object",
+                      "required": [
+                        "kind",
+                        "target"
+                      ],
+                      "properties": {
+                        "kind": {
+                          "const": "target_ref"
+                        },
+                        "target": {
+                          "type": "string",
+                          "minLength": 1,
+                          "pattern": "^\\S(.*\\S)?$"
+                        }
+                      },
+                      "additionalProperties": false
+                    }
+                  ],
+                  "description": "Named pose target for verified retained transport."
+                },
+                "resources": {
+                  "type": "object",
+                  "additionalProperties": {
+                    "type": "string",
+                    "minLength": 1,
+                    "pattern": "^\\S(.*\\S)?$"
+                  },
+                  "description": "Optional slot-to-resource overrides (e.g. {primary: right})."
+                }
+              },
+              "additionalProperties": false
+            }
+          },
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "required": [
+            "demo_skill"
+          ],
+          "properties": {
+            "demo_skill": {
+              "type": "object",
+              "required": [
+                "skill"
+              ],
+              "properties": {
+                "skill": {
+                  "type": "string",
+                  "minLength": 1,
+                  "pattern": "^\\S(.*\\S)?$",
+                  "description": "Registered Demo Skill alias declared in integration.yaml."
+                },
+                "roles": {
+                  "type": "object",
+                  "additionalProperties": {
+                    "type": "string",
+                    "minLength": 1,
+                    "pattern": "^\\S(.*\\S)?$"
+                  },
+                  "description": "Mapping from Demo Skill roles to semantic scene entity_ids."
+                },
+                "resources": {
+                  "type": "object",
+                  "additionalProperties": {
+                    "type": "string",
+                    "minLength": 1,
+                    "pattern": "^\\S(.*\\S)?$"
+                  },
+                  "description": "Optional slot-to-resource overrides (e.g. {primary: right})."
+                }
+              },
+              "additionalProperties": false
+            }
+          },
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "required": [
+            "registered"
+          ],
+          "properties": {
+            "registered": {
+              "type": "object",
+              "required": [
+                "call_id"
+              ],
+              "properties": {
+                "call_id": {
+                  "type": "string",
+                  "minLength": 1,
+                  "pattern": "^\\S(.*\\S)?$",
+                  "description": "Allowlisted registered call identifier (e.g. simulation.park)."
+                },
+                "arguments": {
+                  "type": "object",
+                  "description": "Declarative call arguments matching the registered lowerer."
+                },
+                "resources": {
+                  "type": "object",
+                  "additionalProperties": {
+                    "type": "string",
+                    "minLength": 1,
+                    "pattern": "^\\S(.*\\S)?$"
+                  },
+                  "description": "Optional slot-to-resource overrides (e.g. {primary: right})."
+                }
+              },
+              "additionalProperties": false
+            }
+          },
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "required": [
+            "axis_align"
+          ],
+          "properties": {
+            "axis_align": {
+              "type": "object",
+              "description": "Shorthand for registered call 'simulation.axis_align'.",
+              "properties": {
+                "resources": {
+                  "type": "object",
+                  "additionalProperties": {
+                    "type": "string",
+                    "minLength": 1,
+                    "pattern": "^\\S(.*\\S)?$"
+                  },
+                  "description": "Optional slot-to-resource overrides (e.g. {primary: right})."
+                }
+              },
+              "additionalProperties": true
+            }
+          },
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "required": [
+            "coordinated_transport"
+          ],
+          "properties": {
+            "coordinated_transport": {
+              "type": "object",
+              "description": "Shorthand for registered call 'simulation.coordinated_transport'.",
+              "properties": {
+                "resources": {
+                  "type": "object",
+                  "additionalProperties": {
+                    "type": "string",
+                    "minLength": 1,
+                    "pattern": "^\\S(.*\\S)?$"
+                  },
+                  "description": "Optional slot-to-resource overrides (e.g. {primary: right})."
+                }
+              },
+              "additionalProperties": true
+            }
+          },
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "required": [
+            "move_end_effector"
+          ],
+          "properties": {
+            "move_end_effector": {
+              "type": "object",
+              "description": "Shorthand for registered call 'simulation.move_end_effector'.",
+              "properties": {
+                "resources": {
+                  "type": "object",
+                  "additionalProperties": {
+                    "type": "string",
+                    "minLength": 1,
+                    "pattern": "^\\S(.*\\S)?$"
+                  },
+                  "description": "Optional slot-to-resource overrides (e.g. {primary: right})."
+                }
+              },
+              "additionalProperties": true
+            }
+          },
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "required": [
+            "open_door"
+          ],
+          "properties": {
+            "open_door": {
+              "type": "object",
+              "description": "Shorthand for registered call 'simulation.open_door'.",
+              "properties": {
+                "resources": {
+                  "type": "object",
+                  "additionalProperties": {
+                    "type": "string",
+                    "minLength": 1,
+                    "pattern": "^\\S(.*\\S)?$"
+                  },
+                  "description": "Optional slot-to-resource overrides (e.g. {primary: right})."
+                }
+              },
+              "additionalProperties": true
+            }
+          },
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "required": [
+            "park"
+          ],
+          "properties": {
+            "park": {
+              "type": "object",
+              "description": "Shorthand for registered call 'simulation.park'.",
+              "properties": {
+                "resources": {
+                  "type": "object",
+                  "additionalProperties": {
+                    "type": "string",
+                    "minLength": 1,
+                    "pattern": "^\\S(.*\\S)?$"
+                  },
+                  "description": "Optional slot-to-resource overrides (e.g. {primary: right})."
+                }
+              },
+              "additionalProperties": true
+            }
+          },
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "required": [
+            "place_relative"
+          ],
+          "properties": {
+            "place_relative": {
+              "type": "object",
+              "description": "Shorthand for registered call 'simulation.place_relative'.",
+              "properties": {
+                "resources": {
+                  "type": "object",
+                  "additionalProperties": {
+                    "type": "string",
+                    "minLength": 1,
+                    "pattern": "^\\S(.*\\S)?$"
+                  },
+                  "description": "Optional slot-to-resource overrides (e.g. {primary: right})."
+                }
+              },
+              "additionalProperties": true
+            }
+          },
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "required": [
+            "pour"
+          ],
+          "properties": {
+            "pour": {
+              "type": "object",
+              "description": "Shorthand for registered call 'simulation.pour'.",
+              "properties": {
+                "resources": {
+                  "type": "object",
+                  "additionalProperties": {
+                    "type": "string",
+                    "minLength": 1,
+                    "pattern": "^\\S(.*\\S)?$"
+                  },
+                  "description": "Optional slot-to-resource overrides (e.g. {primary: right})."
+                }
+              },
+              "additionalProperties": true
+            }
+          },
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "required": [
+            "press"
+          ],
+          "properties": {
+            "press": {
+              "type": "object",
+              "description": "Shorthand for registered call 'simulation.press'.",
+              "properties": {
+                "resources": {
+                  "type": "object",
+                  "additionalProperties": {
+                    "type": "string",
+                    "minLength": 1,
+                    "pattern": "^\\S(.*\\S)?$"
+                  },
+                  "description": "Optional slot-to-resource overrides (e.g. {primary: right})."
+                }
+              },
+              "additionalProperties": true
+            }
+          },
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "required": [
+            "push_object"
+          ],
+          "properties": {
+            "push_object": {
+              "type": "object",
+              "description": "Shorthand for registered call 'simulation.push_object'.",
+              "properties": {
+                "resources": {
+                  "type": "object",
+                  "additionalProperties": {
+                    "type": "string",
+                    "minLength": 1,
+                    "pattern": "^\\S(.*\\S)?$"
+                  },
+                  "description": "Optional slot-to-resource overrides (e.g. {primary: right})."
+                }
+              },
+              "additionalProperties": true
+            }
+          },
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "required": [
+            "slide"
+          ],
+          "properties": {
+            "slide": {
+              "type": "object",
+              "description": "Shorthand for registered call 'simulation.articulation_link_slide'.",
+              "properties": {
+                "resources": {
+                  "type": "object",
+                  "additionalProperties": {
+                    "type": "string",
+                    "minLength": 1,
+                    "pattern": "^\\S(.*\\S)?$"
+                  },
+                  "description": "Optional slot-to-resource overrides (e.g. {primary: right})."
+                }
+              },
+              "additionalProperties": true
+            }
+          },
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "required": [
+            "twist"
+          ],
+          "properties": {
+            "twist": {
+              "type": "object",
+              "description": "Shorthand for registered call 'simulation.twist'.",
+              "properties": {
+                "resources": {
+                  "type": "object",
+                  "additionalProperties": {
+                    "type": "string",
+                    "minLength": 1,
+                    "pattern": "^\\S(.*\\S)?$"
+                  },
+                  "description": "Optional slot-to-resource overrides (e.g. {primary: right})."
+                }
+              },
+              "additionalProperties": true
+            }
+          },
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "required": [
+            "kind",
+            "items"
+          ],
+          "properties": {
+            "kind": {
+              "const": "sequence"
+            },
+            "items": {
+              "type": "array",
+              "minItems": 1,
+              "items": {
+                "$ref": "#/$defs/node"
+              }
+            }
+          },
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "required": [
+            "kind",
+            "count",
+            "body"
+          ],
+          "properties": {
+            "kind": {
+              "const": "repeat"
+            },
+            "count": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 1000
+            },
+            "body": {
+              "$ref": "#/$defs/node"
+            }
+          },
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "required": [
+            "kind",
+            "name",
+            "steps"
+          ],
+          "properties": {
+            "kind": {
+              "const": "segment"
+            },
+            "name": {
+              "type": "string",
+              "minLength": 1,
+              "pattern": "^\\S(.*\\S)?$"
+            },
+            "instruction": {
+              "type": "string",
+              "minLength": 1,
+              "pattern": "^\\S(.*\\S)?$"
+            },
+            "steps": {
+              "$ref": "#/$defs/node"
+            },
+            "contract": {
+              "$ref": "#/$defs/segment_contract"
+            },
+            "post": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/post_policy"
+              }
+            },
+            "validators": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/validator"
+              }
+            }
+          },
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "required": [
+            "kind",
+            "call"
+          ],
+          "properties": {
+            "kind": {
+              "const": "invoke"
+            },
+            "call": {
+              "$ref": "#/$defs/explicit_call"
+            }
+          },
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "required": [
+            "kind",
+            "branches",
+            "barrier"
+          ],
+          "properties": {
+            "kind": {
+              "const": "parallel"
+            },
+            "branches": {
+              "type": "array",
+              "minItems": 2,
+              "items": {
+                "$ref": "#/$defs/node"
+              }
+            },
+            "barrier": {
+              "$ref": "#/$defs/barrier"
+            }
+          },
+          "additionalProperties": false
+        }
+      ]
+    }
+  }
+}

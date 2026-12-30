@@ -238,5 +238,4 @@ def test_default_boxes_preserve_native_support_witness_and_clock_domains():
     finally:
         if registry is not None:
             registry.close()
-        sim.destroy(exit_process=False)
-        SimulationManager.flush_cleanup_queue()
+        sim.close()

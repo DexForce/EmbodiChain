@@ -121,7 +121,6 @@ def test_gravity_settler_uses_shared_settling_and_cleans_up(
     from embodichain.lab.sim.scene.validation import SettlingCfg
 
     simulations = []
-    cleanup = []
 
     class Simulation:
         num_envs = 1
@@ -131,7 +130,7 @@ def test_gravity_settler_uses_shared_settling_and_cleans_up(
         def __init__(self, cfg):
             self.rigid = {}
             self.steps = 0
-            self.destroyed = False
+            self.closed = False
             simulations.append(self)
 
         def get_rigid_object_uid_list(self):
@@ -152,12 +151,8 @@ def test_gravity_settler_uses_shared_settling_and_cleans_up(
         def update(self, *, step):
             self.steps += step
 
-        def destroy(self, *, exit_process):
-            self.destroyed = True
-
-        @staticmethod
-        def flush_cleanup_queue():
-            cleanup.append(True)
+        def close(self):
+            self.closed = True
 
     def add_body(self, *, sim, object_id, body_info, physics, body_type):
         pose = torch.eye(4).unsqueeze(0)
@@ -207,4 +202,4 @@ def test_gravity_settler_uses_shared_settling_and_cleans_up(
         assert result[_ASSET_ID]["pos"] == pytest.approx([0.0, 0.0, 0.0])
         assert settler.last_report.passed is (mode == "converged")
         assert simulations[0].steps == (2 if mode == "converged" else 7)
-    assert simulations[0].destroyed and cleanup == [True]
+    assert simulations[0].closed

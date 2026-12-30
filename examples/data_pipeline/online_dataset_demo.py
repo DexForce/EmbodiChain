@@ -85,7 +85,7 @@ def _build_engine(args: argparse.Namespace) -> OnlineDataEngine:
     # The engine passes a dictionary to a fresh worker, without a source path.
     # Resolve this deployment's component references before crossing that boundary.
     gym_config["environment"] = {
-        "component": str(config_path.parent / gym_config["environment"]["default"])
+        "component": str(config_path.parent / gym_config["environment"]["newton"])
     }
     embodiment = gym_config["embodiment"]
     embodiment["component"] = str(

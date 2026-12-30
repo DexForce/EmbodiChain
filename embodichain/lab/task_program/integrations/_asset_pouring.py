@@ -150,11 +150,16 @@ def prepare_pour_adaptation(
     program: dict[str, Any],
 ) -> _PreparedPour:
     """Validate selected evidence and remove only the calibration being replaced."""
+    from ._configured_composition import _normalize_call_keyed_mapping
     from .configured import _normalize_skill_options_key
 
     cfg.validate()
     integration["profile"] = _normalize_skill_options_key(
-        integration["profile"], path="task integration.profile"
+        integration.get("profile", {}), path="task integration.profile"
+    )
+    integration["profile"]["skill_options"] = _normalize_call_keyed_mapping(
+        integration["profile"].get("skill_options", {}),
+        path="task integration.profile.skill_options",
     )
     for value in (
         cfg.bottle_role,
@@ -245,7 +250,7 @@ def prepare_pour_adaptation(
     if len(grasps) != 1:
         raise ValueError("Pour bottle needs exactly one antipodal grasp")
     options = integration["profile"]["skill_options"]
-    pick_options = options.get("pick", {})
+    pick_options = options.setdefault("pick", {"kind": "pick_up"})
     pour_options = options.get("simulation.pour", {})
     angle = pour_options.get("rotate_angle")
     if (

@@ -39,7 +39,7 @@ python -m embodichain expansion preview \
   --port 0 --open
 ```
 
-- 回放通过原生 WebRTC 视频呈现。连接要求见[预览说明](../../../../examples/expansion/engine/ghost-preview.md#webrtc-视频回放)。
+- 回放通过原生 WebRTC 视频呈现。请使用支持 WebRTC 的浏览器并确保能连接到运行预览的主机。
 - 页眉的 **语言**可以在简体中文和 English 之间切换。播放进度和当前筛选会保留。
 - **空格**播放或暂停，播放结束后再按空格从头开始。拖动进度条可定位到某一帧。使用下拉框或复选框时，空格操作当前控件，点击回放画面即可继续用空格控制播放。
 - 原始轨迹始终以实体显示。右侧每个轨迹按钮独立切换一条半透明虚影。按上述命令加载时，前两个参数组来自 `scene_first`，后两个来自 `robot_first`。

@@ -1854,6 +1854,64 @@ class Articulation(BatchEntity):
             link_pose[:, :3, :3] = mat
         return link_pose
 
+    def _sleep_snapshot(
+        self,
+        field: str,
+        env_ids: Sequence[int] | torch.Tensor | None,
+        dtype: torch.dtype,
+    ) -> torch.Tensor:
+        from embodichain.lab.sim.common import _validated_env_ids
+
+        data = self.body_data
+        if data is None or not data.is_ready:
+            raise RuntimeError("Prepare the articulation before querying sleeping.")
+        view = data.articulation_view
+        if not isinstance(view, SceneArticulationView):
+            raise NotImplementedError(
+                "Sleep queries require a Scene-backed articulation."
+            )
+        batch = view.batch
+        if env_ids is not None:
+            rows = _validated_env_ids(env_ids, self.num_instances)
+            if not rows:
+                return torch.empty(0, dtype=dtype, device=self.device)
+            batch = batch.select(rows)
+        result = torch.empty(len(batch), dtype=dtype, device=self.device)
+        if getattr(batch, field)(result) < 0:
+            raise RuntimeError(f"Articulation batch {field} failed.")
+        return result
+
+    def is_sleeping(
+        self, env_ids: Sequence[int] | torch.Tensor | None = None
+    ) -> torch.Tensor:
+        """Query current sleep state in environment order.
+
+        Args:
+            env_ids: Unique environment indices, or all instances.
+
+        Returns:
+            A boolean per selected instance. On Newton, all movable trees must
+            sleep. Static articulations and disabled sleeping return false.
+        """
+        return self._sleep_snapshot("fetch_sleeping", env_ids, torch.bool)
+
+    def get_constraint_island(
+        self, env_ids: Sequence[int] | torch.Tensor | None = None
+    ) -> torch.Tensor:
+        """Read current Newton MuJoCo constraint islands with sleeping enabled.
+
+        Args:
+            env_ids: Unique environment indices, or all instances.
+
+        Returns:
+            One int64 key per instance, valid only for this step and scene.
+            A fully sleeping or static instance yields -1.
+
+        Raises:
+            RuntimeError: Sleeping is disabled or awake trees span multiple islands.
+        """
+        return self._sleep_snapshot("fetch_constraint_island", env_ids, torch.int64)
+
     def get_qpos(self, target: bool = False) -> torch.Tensor:
         """Get the current positions (qpos) or target positions (target_qpos) of the articulation.
 
@@ -3131,6 +3189,22 @@ class Articulation(BatchEntity):
     def _pose_vector(pose: torch.Tensor) -> torch.Tensor:
         return torch.cat((pose[:, :3, 3], quat_from_matrix(pose[:, :3, :3])), dim=-1)
 
+    def _initial_joint_positions(self) -> torch.Tensor:
+        """Return initial positions in state order without resetting any properties."""
+        source = torch.as_tensor(
+            self.cfg.init_qpos, dtype=torch.float32, device=self.device
+        )
+        return self._project_reset_positions(self._source_qpos_to_state_order(source))
+
+    def _project_reset_positions(self, qpos: torch.Tensor) -> torch.Tensor:
+        """Keep rigid Newton followers on their constraint after any parent offset."""
+        if (
+            self.body_data.is_newton_backend
+            and not self._newton_mimic_compliance_configured
+        ):
+            return self._project_mimic_qpos(qpos)
+        return qpos
+
     def _reset_values(
         self, local_env_ids: Sequence[int] | torch.Tensor
     ) -> tuple[torch.Tensor, torch.Tensor]:
@@ -3176,18 +3250,7 @@ class Articulation(BatchEntity):
             pose[:, :3, 3] = pos
             pose[:, :3, :3] = matrix_from_euler(rot, "XYZ")
 
-        qpos = torch.as_tensor(
-            self.cfg.init_qpos, dtype=torch.float32, device=self.device
-        )
-        qpos = qpos.unsqueeze(0).repeat(num_instances, 1)
-        qpos = self._source_qpos_to_state_order(qpos)
-        if (
-            self.body_data.is_newton_backend
-            and not self._newton_mimic_compliance_configured
-        ):
-            # Native Newton mimic constraints can generate a large corrective
-            # impulse when initialized away from their equality manifold.
-            qpos = self._project_mimic_qpos(qpos)
+        qpos = self._initial_joint_positions().unsqueeze(0).repeat(num_instances, 1)
         return pose, qpos
 
         if not default_clear:

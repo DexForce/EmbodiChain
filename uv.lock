@@ -837,7 +837,7 @@ wheels = [
 
 [[package]]
 name = "dexsim-engine"
-version = "0.7.0"
+version = "0.7.1rc1"
 source = { registry = "http://pyp.open3dv.site:2345/simple/" }
 dependencies = [
     { name = "coacd" },
@@ -886,8 +886,8 @@ dependencies = [
     { name = "zstandard" },
 ]
 wheels = [
-    { url = "http://pyp.open3dv.site:2345/packages/dexsim_engine-0.7.0-cp311-cp311-manylinux_2_31_x86_64.whl", hash = "sha256:17b1929cb86d3b1595b5c6811896202b4052ee286b778679e4825270f4b9ef45" },
-    { url = "http://pyp.open3dv.site:2345/packages/dexsim_engine-0.7.0-cp312-cp312-manylinux_2_31_x86_64.whl", hash = "sha256:41973b06be73e5ea09ea1a48b6d62b01a3a396f72b151a73be20dbda79bc5956" },
+    { url = "http://pyp.open3dv.site:2345/packages/dexsim_engine-0.7.1rc1-cp311-cp311-manylinux_2_31_x86_64.whl", hash = "sha256:a84463f339b347eec20bfc3d1f9089c6c7030d05f7885c3bd4bf41c0e299113b" },
+    { url = "http://pyp.open3dv.site:2345/packages/dexsim_engine-0.7.1rc1-cp312-cp312-manylinux_2_31_x86_64.whl", hash = "sha256:28e40ba044b1f7994dbce1ffac2cdf86760987b8b4f8e859a175b5812c4fe769" },
 ]
 
 [[package]]
@@ -1038,7 +1038,6 @@ all = [
     { name = "colorama" },
     { name = "datasets", version = "5.2.0", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version == '3.12.*'" },
     { name = "einops" },
-    { name = "embodichain-extensions" },
     { name = "gradio", version = "6.17.3", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version != '3.12.*'" },
     { name = "gradio", version = "6.33.1", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version == '3.12.*'" },
     { name = "langchain" },
@@ -1073,9 +1072,6 @@ dex-grasp = [
     { name = "rtree" },
     { name = "trimesh" },
 ]
-extensions = [
-    { name = "embodichain-extensions" },
-]
 gensim = [
     { name = "gradio", version = "6.17.3", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version != '3.12.*'" },
     { name = "gradio", version = "6.33.1", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version == '3.12.*'" },
@@ -1105,12 +1101,10 @@ mcp = [
 ]
 policy-deploy = [
     { name = "colorama" },
-    { name = "embodichain-extensions" },
     { name = "onnxruntime-gpu" },
 ]
 rigidformer = [
     { name = "einops" },
-    { name = "embodichain-extensions" },
     { name = "roma" },
     { name = "trimesh" },
 ]
@@ -1129,12 +1123,9 @@ requires-dist = [
     { name = "coal", marker = "extra == 'dex-grasp'", specifier = ">=3.0" },
     { name = "colorama", marker = "extra == 'policy-deploy'", specifier = ">=0.4.6" },
     { name = "datasets", marker = "python_full_version >= '3.12' and extra == 'learning'", specifier = ">=5.0.1" },
-    { name = "dexsim-engine", specifier = "==0.7.0", index = "http://pyp.open3dv.site:2345/simple/" },
+    { name = "dexsim-engine", specifier = "==0.7.1rc1", index = "http://pyp.open3dv.site:2345/simple/" },
     { name = "einops", marker = "extra == 'rigidformer'", specifier = ">=0.8.1" },
-    { name = "embodichain", extras = ["dex-grasp", "extensions", "gensim", "geometry", "learning", "mcp", "policy-deploy", "rigidformer"], marker = "extra == 'all'", editable = "." },
-    { name = "embodichain-extensions", marker = "extra == 'extensions'", editable = "extensions" },
-    { name = "embodichain-extensions", marker = "extra == 'policy-deploy'", editable = "extensions" },
-    { name = "embodichain-extensions", marker = "extra == 'rigidformer'", editable = "extensions" },
+    { name = "embodichain", extras = ["dex-grasp", "gensim", "geometry", "learning", "mcp", "policy-deploy", "rigidformer"], marker = "extra == 'all'", editable = "." },
     { name = "fsspec", marker = "python_full_version >= '3.12'", specifier = ">=2026.6.0" },
     { name = "fvcore" },
     { name = "gradio", marker = "python_full_version >= '3.12' and extra == 'gensim'", specifier = ">=6.33.1,<6.34" },
@@ -1191,7 +1182,7 @@ requires-dist = [
     { name = "viser", specifier = "==1.0.21" },
     { name = "wandb", marker = "extra == 'learning'", specifier = ">=0.21.0" },
 ]
-provides-extras = ["dev", "all", "learning", "extensions", "mcp", "geometry", "dex-grasp", "rigidformer", "policy-deploy", "gensim"]
+provides-extras = ["dev", "all", "learning", "mcp", "geometry", "dex-grasp", "rigidformer", "policy-deploy", "gensim"]
 
 [package.metadata.requires-dev]
 dev = [{ name = "embodichain", extras = ["dev"], editable = "." }]

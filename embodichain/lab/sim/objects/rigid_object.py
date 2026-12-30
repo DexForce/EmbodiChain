@@ -108,15 +108,17 @@ class CollisionShapeDesc:
     :attr:`RigidObjectCfg.body_scale` again to either already-scaled description.
     Capsule snapshots use local Z as the longitudinal axis.
     Cylinder descriptors use a circumscribed 128-sided convex proxy for
-    planning; their simulation shape remains analytic.
+    planning. Newton cylinder snapshots also retain the analytic radius
+    and half-height along local Z.
 
     Attributes:
         name: Stable shape name within the owning rigid object.
         shape_type: DexSim collision-shape type.
         local_pose: Shape pose relative to the rigid object's frame, as ``(4, 4)``.
         half_extents: Box half-extents, when applicable.
-        radius: Sphere or capsule radius, when applicable.
-        half_height: Capsule cylinder half-height, when applicable.
+        radius: Sphere, capsule or native Newton cylinder radius.
+        half_height: Half-length of a capsule's cylindrical section or a
+            native Newton cylinder.
         vertices: Scaled collision-mesh vertices, when applicable.
         triangles: Collision-mesh triangle indices, when applicable.
     """
@@ -686,6 +688,15 @@ class RigidObject(BatchEntity):
             return
 
         index = torch.as_tensor(env_ids, dtype=torch.long, device=self.device)
+        view = self._data.body_view
+        if isinstance(view, SceneRigidBodyView) and view.is_newton_backend:
+            view._restore_newton_properties(
+                self._data.body_ids_for(index),
+                self._data.default_mass,
+                self._data.default_inertia,
+                self._data.default_com_pose,
+            )
+            return
         self.set_mass(self._data.default_mass[index], env_ids=env_ids)
         self.set_inertia(self._data.default_inertia[index], env_ids=env_ids)
         self.set_com_pose(self._data.default_com_pose[index], env_ids=env_ids)

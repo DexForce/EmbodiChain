@@ -12,6 +12,8 @@ their recipes live in the optional `embodichain.extensions.models` extension.
 See [Integrated models](#integrated-models) to choose a model and find its data
 preparation and training workflow.
 
+For a feedback expert and asynchronous collection, try the {doc}`Streaming DAgger tutorial </tutorial/advanced/streaming>`.
+
 ## Components and data flow
 
 | Component | Responsibility |
@@ -72,7 +74,7 @@ conditional VAE. Training uses demonstrated action chunks with a masked L1 loss
 and a KL term; inference predicts an action chunk from current RGB and robot
 state without requiring future observations.
 
-The ACT example uses LeRobot 0.6.1's official dataset loader, processors and
+The ACT example uses LeRobot 0.7.1's official dataset loader, processors and
 training workflow on Python 3.12. EmbodiChain collects demonstrations and
 performs checkpoint selection and GPU simulator evaluation. Training uses a
 training-only dataset; a separately recorded validation corpus and independent
@@ -297,7 +299,7 @@ the model family.
 - {doc}`Neural dynamics workflows </resources/models/neural_dynamics/index>` describe model-specific training and qualification.
 - {doc}`Official model library </api_reference/model_catalogs>` documents concrete models and recipes.
 - {doc}`Differentiable Kinematics <differentiable_kinematics>` supplies reusable FK/IK layers for networks and losses.
-- {doc}`Expert Data Expansion </tutorial/data_expansion>` and {doc}`ODS </features/online_data>` cover collecting and supplying demonstrations.
+- {doc}`Expert Data Expansion </guides/data_expansion>` and {doc}`ODS </features/online_data>` cover collecting and supplying demonstrations.
 
 Offline validation loss and physical policy success are separate measurements;
 task execution and physical evaluation remain with their host application.

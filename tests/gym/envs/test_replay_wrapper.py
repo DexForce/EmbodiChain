@@ -660,6 +660,25 @@ def test_trajectory_replays_without_sealed_observations(
     assert trajectory["meta"]["num_envs"] == 1
 
 
+@pytest.mark.parametrize("enabled", [True, False])
+def test_failed_dynamic_restore_preserves_physics(
+    monkeypatch: pytest.MonkeyPatch, enabled: bool
+) -> None:
+    env = _FakeEnv()
+    env.sim = SimpleNamespace(physics_enabled=enabled)
+    env.sim.enable_physics = lambda value: setattr(env.sim, "physics_enabled", value)
+
+    def fail(*args: object) -> None:
+        assert not env.sim.physics_enabled
+        raise RuntimeError("restore failed")
+
+    monkeypatch.setattr(replay_module, "restore_trajectory_state", fail)
+    replay = ReplayWrapper(env, _trajectory(), mode="dynamic")
+    with pytest.raises(RuntimeError, match="restore failed"):
+        replay.reset()
+    assert env.sim.physics_enabled is enabled
+
+
 def test_dynamic_replay_decodes_position_velocity_expert_action(fake_restore):
     env = _FakeEnv()
     trajectory = _trajectory(

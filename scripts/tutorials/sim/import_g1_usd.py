@@ -59,6 +59,7 @@ def main() -> None:
             headless=True,
             device="cpu",
             num_envs=1,
+            # The four spherical closures in G1_120s require native constraints.
             physics_cfg=DefaultPhysicsCfg(device="cpu", physics_dt=0.001),
             render_cfg=RenderCfg(renderer="no-render"),
             visualization=visualization_cfg_from_args(args),

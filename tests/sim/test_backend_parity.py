@@ -56,7 +56,7 @@ BACKEND_CAPABILITIES: dict[str, dict[str, bool]] = {
     "volume_deformables": {"default": False, "newton": True},
     "surface_deformables": {"default": False, "newton": True},
     "rigid_object_group": {"default": True, "newton": True},
-    "rigid_constraints": {"default": True, "newton": False},
+    "rigid_constraints": {"default": True, "newton": True},
     "contact_sensor": {"default": True, "newton": True},
 }
 
@@ -104,7 +104,8 @@ def test_supports_flags_match_matrix(backend_name: str, feature: str) -> None:
 
 def test_rigid_constraint_guard_uses_backend_capability() -> None:
     """Rigid constraints fail at the capability boundary before world access."""
-    backend = _make_backend("newton")
+    backend = NewtonPhysicsBackend(SimpleNamespace())
+    backend._configured_solver_type = "xpbd"
     sim = _make_sim_with_backend(backend)
 
     with pytest.raises(NotImplementedError, match="rigid constraints"):

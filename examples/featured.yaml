@@ -1,0 +1,126 @@
+# The first workflow leads the gallery. Only these eight entries are curated.
+lead:
+  id: streaming
+  link_text: Open the Streaming DAgger replay
+  body: to compare policies and step through a measured Panda reach. No installation required.
+more_experiments:
+  - ref: demo-handover
+    label: Dual-arm handover
+  - ref: demo-prediction
+    label: Learned and simulated dynamics
+examples:
+  - id: streaming
+    section: workflow
+    title: Learn while simulating
+    category: Streaming DAgger
+    summary: Watch a Panda learn from expert corrections while the simulator supplies new trajectories. Compare three policies on the same eight goals.
+    entry: learning/dagger/streaming
+    requirements: Linux, official extensions and CPU physics
+    arguments: [--output, outputs/panda-stream, --open]
+    preview: docs/source/_static/examples/featured/streaming.jpg
+    embed:
+      src: ../_static/streaming/index.html
+      title: Panda learning replay
+      link_text: Open the interactive replay in a new tab ↗
+      height: 920
+    readme: learning/dagger/streaming/README.md
+    tutorial: tutorial/advanced/streaming
+    result: Choose an arena and move the policy selector from update 48 to update 240. Check the flange error, then compare the number of archived labels with the number used by the learner.
+    explore: Run again with --mode ods in a fresh directory. The worker stays online but now only the expert controls the arm.
+  - id: embodiments
+    section: workflow
+    title: One task, multiple robots
+    category: Atomic Skills
+    summary: Keep the PickUp and Place calls fixed. Swap the arm, hand and tool calibration, then measure the outcome.
+    entry: sim/atomic_skill/embodiment_switching
+    requirements: Official extensions and CPU physics
+    arguments: [--robot, franka, --n_sample, "64", --headless, --renderer, no-render]
+    preview: docs/source/_static/atomic_actions/embodiment_switching/single-arm-comparison.png
+    video: true
+    readme: sim/atomic_skill/README.md
+    tutorial: tutorial/atomic_skills
+    result: Look for Measured result in the log. Compare lift, final placement error and settled drift. The first grasp preparation may take several minutes. The video above shows previously recorded runs.
+    explore: Select UR5 or ARX5 with the commands below. Inspect the binding and the TCP transformation before changing the object goal.
+  - id: instruction
+    section: workflow
+    title: From instruction to execution
+    category: Generative simulation
+    summary: Turn a scripted tabletop instruction into a semantic graph, bind it to a dual UR5 and inspect measured execution.
+    entry: gensim/scripted_pick_place
+    requirements: Extensions and GenSim, CPU physics
+    arguments: [--output, outputs/generated]
+    preview: docs/source/_static/examples/featured/instruction.jpg
+    video: true
+    readme: gensim/scripted_pick_place/README.md
+    tutorial: guides/gensim_scripted_deployment
+    result: Open run/task/semantic_task_graph.html for the plan and run/execution_report.json for measured outcomes. Frozen responses and a procedural scene isolate binding and execution. No live recognition is involved. Initial grasp preparation may take minutes.
+    explore: Inspect the binding report for the cube and support, then follow the live-service route using your own photograph.
+  - id: expansion
+    section: workflow
+    title: One demonstration, many experiences
+    category: Data expansion
+    summary: Vary a planned UR5 task and a demonstration-driven Franka trajectory. Inspect aligned motion, RGB-D and physical checks.
+    entry: expansion/engine/showcase
+    requirements: Source checkout, extensions, CUDA, LeRobot and FFmpeg
+    prepare: [embodichain, affordance, precompute-grasp-cache, --gym-config, examples/expansion/engine/task.default.yaml]
+    arguments: [--demo, --output, outputs/expansion]
+    preview: docs/source/_static/examples/featured/expansion.jpg
+    readme: expansion/engine/showcase/README.md
+    tutorial: tutorial/data/expansion
+    result: Open index.html and compare measured trajectories and RGB-D frames. The demo checks the four selected cases and their replays. In acceptance.json check that ur5-baseline, carton-baseline, default-combined and carton-combined each passed. Any failed or unqualified case needs investigation.
+    explore: Select default-combined or carton-combined. Scrub the paired timelines to distinguish changed motion from a change in appearance.
+  - id: cloth
+    section: highlight
+    title: Multiphysics in one world
+    category: Multiphysics
+    summary: Watch a sewn panel drape over a beam as a gel cube compresses on impact.
+    entry: sim/dexunicha/cloth_and_gel
+    requirements: CUDA, DexUniCHA, OfflineRT and FFmpeg
+    arguments: [--video, outputs/cloth.mp4]
+    preview: docs/source/_static/examples/featured/cloth.jpg
+    video: true
+    readme: sim/dexunicha/README.md
+    tutorial: tutorial/advanced/multiphysics
+    result: Compare the seam gap and minimum gel height with the rest geometry. The default 180 steps also exercise reset. Use --headless instead of --video and its path to skip capture.
+    explore: Reduce the step budget to 100 and compare the seam and compression checks with the default run.
+  - id: gaussian
+    section: highlight
+    title: Grasp inside a 3D scan
+    category: Rendering and perception
+    summary: See the same physical grasp from a fixed camera and a wrist camera inside a Gaussian scene.
+    entry: gym/gaussian_pick_place/run
+    requirements: Extensions, Gaussian rendering GPU and FFmpeg
+    arguments: [--scene, office, --output, outputs/office]
+    preview: docs/source/_static/examples/featured/gaussian.jpg
+    video: true
+    readme: gym/gaussian_pick_place/README.md
+    tutorial: tutorial/data/camera
+    result: Open sensor_full.mp4 at the printed path. Check lift and placement error in the physical report. The scan provides appearance and a separate support provides contact. Try discoverse for another background.
+    explore: Compare the office and discoverse scenes. Track the same cube across both cameras during release.
+  - id: recovery
+    section: highlight
+    title: Recover after a disturbance
+    category: Task Programs
+    summary: Move the cube 8.5 cm before contact. See a Task Program replan the push toward its original goal.
+    entry: sim/task_program/recovery
+    requirements: Extensions, CUDA and video encoding
+    arguments: [push, --mode, recover, --output, outputs/push]
+    preview: docs/source/_static/examples/featured/recovery.jpg
+    video: true
+    readme: sim/task_program/recovery/README.md
+    tutorial: tutorial/task_program
+    result: Watch native.mp4 and inspect episode_accepted in report.json. Repeat in another directory with --mode disabled. A successful check of a safe stop can still mean the episode was rejected.
+    explore: Compare the disabled run with the recovering run. Which commands still execute after the cube moves?
+  - id: retiming
+    section: highlight
+    title: Differentiate a robot trajectory
+    category: Differentiable robotics
+    summary: Compare two Franka trajectories before and after optimizing free path nodes through a duration gradient.
+    entry: learning/differentiable_toppra/view_path_optimization
+    requirements: CPU and browser with Plotly, Matplotlib, Trimesh and yourdfpy
+    arguments: []
+    preview: examples/learning/differentiable_toppra/assets/showcase.png
+    readme: learning/differentiable_toppra/README.md
+    tutorial: tutorial/trajectory_planning
+    result: Open the printed local URL. Compare blue and green path durations, then edit a free node. Fixed target nodes should stay in place. Stop the server with Ctrl+C.
+    explore: Inspect the duration gradient and change a free node. Compare the execution clock with the fixed endpoint constraints.

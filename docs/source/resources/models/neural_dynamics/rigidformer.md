@@ -107,14 +107,13 @@ using the [MOVi examples](https://github.com/DexForce/EmbodiChain/tree/main/exam
 
 ### Install the optional dependencies
 
-Use Python 3.11 and a CUDA-capable PyTorch installation:
+Run from the repository root with Python 3.11 and CUDA-capable PyTorch.
 
 ```bash
-python -m pip install 'embodichain[rigidformer]'
+python -m pip install -e '.[rigidformer]' -e ./extensions
 embodichain run-example learning/rigidformer --help
 ```
 
-For a source checkout, install with `python -m pip install -e '.[rigidformer]' -e ./extensions`.
 The default attention backend is Torch SDPA. The optional `flash` backend needs
 a compatible Flash-Attention build. The external community `rigidformer`
 package is not used by this implementation.

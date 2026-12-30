@@ -34,7 +34,6 @@ from embodichain.lab.sim.atomic_skills import (
 from embodichain.lab.sim.cfg import RigidObjectCfg
 from embodichain.lab.sim.objects import RigidObject, Robot
 from embodichain.lab.sim.shapes import CubeCfg
-from embodichain.utils import logger
 from examples.sim.atomic_skill.defaults import _add_gripper_args, _validate_gripper
 from examples.sim.atomic_skill.support import (
     DEFAULT_GRIPPER_CLOSE_QPOS,
@@ -58,7 +57,6 @@ from examples.sim.atomic_skill.support import (
     _compile_demo,
 )
 from examples.sim.atomic_skill.support import (
-    compute_pick_close_end_step,
     initialize_benchmark_simulation,
 )
 
@@ -82,7 +80,7 @@ def parse_arguments() -> argparse.Namespace:
         features=("affordance_sampling", "grasp_sampling", "visualize_axes"),
     )
     _add_gripper_args(parser)
-    parser.set_defaults(skill="pickup")
+    parser.set_defaults(skill="pickup", n_sample=64)
     parser.add_argument(
         "--approach", choices=[*APPROACH_DIRECTIONS, "custom"], default="top"
     )
@@ -335,8 +333,7 @@ def _simulate(sim: SimulationManager, args: argparse.Namespace) -> None:
             raise RuntimeError(
                 f"Atomic planning failed: {compiled.plan_success.tolist()}"
             )
-        logger.log_warning("Failed to plan PickUp demo trajectory.")
-        return
+        raise RuntimeError("Failed to plan PickUp demo trajectory.")
 
     if wait_for_user:
         sim.wait_for_input("Press Enter to replay the PickUp demo...")

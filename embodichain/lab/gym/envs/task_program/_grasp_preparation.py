@@ -70,16 +70,18 @@ def prepare_deployment_grasps(
     output_dir: Path | None = None,
 ) -> Iterator[tuple[str, str, Path]]:
     """Prepare the deployment's sampled grasps and report their hands, targets and paths."""
-    with _deployment_program(gym_config_path, physics) as (assembly, program, recorded):
+    with _deployment_program(gym_config_path, physics) as (assembly, program, sources):
         yield from _prepare_program_grasps(
-            assembly, program, output_dir=output_dir, recorded_refinements=recorded
+            assembly, program, output_dir=output_dir, nominal_sources=sources
         )
 
 
 @contextmanager
 def _deployment_program(
     gym_config_path: str, physics: str | None
-) -> Iterator[tuple[TaskProgramRuntimeAssembly, CompiledTaskProgram, frozenset[int]]]:
+) -> Iterator[
+    tuple[TaskProgramRuntimeAssembly, CompiledTaskProgram, tuple[object, ...]]
+]:
     import gymnasium
     from embodichain.lab.gym.envs.managers.record import (
         record_camera_data,
@@ -124,16 +126,7 @@ def _deployment_program(
         adapter = env.unwrapped.task_program_adapter
         program = adapter.compile(cfg.task_program)
         assembly = adapter.assemble_runtime(program.integration)
-        # Recorded fingers cannot adopt a width-derived command during
-        # refinement. Select the same fixed label job as the runtime provider.
-        # Configured prototypes are restricted to sequential programs.
-        recorded = frozenset(
-            source.call_index
-            for source in adapter.configured_nominal_sources
-            if getattr(source, "refinement", None) is not None
-            and getattr(source, "gripper_mode", None) == "recorded"
-        )
-        yield assembly, program, recorded
+        yield assembly, program, adapter.configured_nominal_sources
 
 
 def _prepare_program_grasps(
@@ -141,11 +134,11 @@ def _prepare_program_grasps(
     program: CompiledTaskProgram,
     *,
     output_dir: Path | None = None,
-    recorded_refinements: frozenset[int] = frozenset(),
+    nominal_sources: tuple[object, ...] = (),
 ) -> Iterator[tuple[str, str, Path]]:
     reported = set()
     for source in _program_grasp_inputs(
-        assembly, program, recorded_refinements=recorded_refinements
+        assembly, program, nominal_sources=nominal_sources
     ):
         for path in source.prepare(output_dir):
             item = source.hand, source.target, path
@@ -161,8 +154,11 @@ def _program_grasp_inputs(
     program: CompiledTaskProgram,
     *,
     for_visualization: bool = False,
-    recorded_refinements: frozenset[int] = frozenset(),
+    nominal_sources: tuple[object, ...] = (),
 ) -> Iterator[_GraspLabelInput]:
+    # Configured sources are restricted to sequential programs, so these
+    # indices refer to the same full workflow as the runtime provider.
+    sources = {item.call_index: item for item in nominal_sources}
     engine = assembly.engine
     context = assembly.observation_provider.observe(assembly.runtime.task_state)
     eligible = torch.ones_like(context.env_ids, dtype=torch.bool)
@@ -171,7 +167,17 @@ def _program_grasp_inputs(
             analysis.calls, workflow_id=analysis.analysis_id, path=analysis.source_path
         )
         for index, call in enumerate(workflow.calls):
-            if call.bound.linked.descriptor.skill_id not in SAMPLED_GRASP_SKILLS:
+            skill = call.bound.linked.descriptor.skill_id
+            if skill not in SAMPLED_GRASP_SKILLS:
+                continue
+            source = sources.get(index)
+            # Only refined external Picks consult the label cache. Recorded
+            # fingers then need the same fixed closing command as at runtime.
+            if (
+                skill == "pick_up"
+                and source is not None
+                and getattr(source, "refinement", None) is None
+            ):
                 continue
             invocation, _ = assembly.compiler.lower_invocation(
                 call,
@@ -186,7 +192,7 @@ def _program_grasp_inputs(
                 engine.grasp_pose_generators,
                 context,
                 require_all_hands=True,
-                recorded_hand=index in recorded_refinements,
+                recorded_hand=getattr(source, "gripper_mode", None) == "recorded",
                 handover_from_held=call.handover_from_held,
                 preview_skill=(
                     engine.skill_implementations[request.skill_id]

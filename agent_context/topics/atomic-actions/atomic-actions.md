@@ -126,6 +126,11 @@ Core code imports no examples. See the
 [example guide](../../../examples/sim/atomic_skill/README.md) for commands and
 calibrated embodiments, and the
 [switching walkthrough](../../../scripts/tutorials/atomic_skill/README.md).
+The gallery and the source tutorials own separate entry points, scene
+setup and playback. Both use the official robot extension's
+[`_manipulation`](../../../extensions/src/embodichain/extensions/robots/_manipulation/)
+for calibrated arms, TCPs, embodiment settings and contact geometry.
+Keep tutorial imports independent of the installed demo catalog.
 
 For `--gripper revo1`, `examples/sim/atomic_skill/revo1_gripper.py` owns the
 mount, palm TCP and named hand commands. Before building the arm world,

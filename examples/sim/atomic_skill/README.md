@@ -19,9 +19,18 @@ The twelve scenes are `pickup`, `place`, `pour`, `press`, `slide`, `twist`,
 `handover`, `move_joint`, `axis_align`, `open_door`, `move_held_object`, and
 `push_object`. The default robot is `ur10` for `--gripper revo1` and `ur5`
 otherwise. The default planner is `trapezoidal`.
-`move_joint` and `--gripper revo1` default to `--physics newton` (DexUni). The other
-samples default to `--physics default`.
-For sampled grasps, `--tcp-symmetry z_roll_180` (default) lets the planner select
+The launcher and standalone samples default to Newton with
+DexUni. Use `--physics default` to select the Default backend explicitly.
+
+For standalone UR5 scenes with parallel jaws, use these sampling budgets.
+PickUp, Place and Rubik's cube use 64 samples, the cup and Pour use 128,
+assembly uses 160, HandOver uses 256, and OpenDoor uses 1600. The horizontal
+HandOver on `--physics default` uses 10,000 to cover both ends of the stick.
+Override these counts with `--n_sample`. A small candidate set can miss the
+approach direction required by a handle or the receiving hand. Changing the
+hand, its drives or the validation physics can trigger first-run grasp
+labeling. Planning failures return a nonzero exit status.
+For parallel jaws, `--tcp-symmetry z_roll_180` (default) lets the planner select
 either physically validated jaw orientation. `--tcp-symmetry none` selects only
 validated original orientations. Both settings use the same label file.
 Pickup, Place, MoveJoint, and Handover also accept `franka` and `ur10`; other
@@ -37,6 +46,7 @@ python -m examples.sim.atomic_skill.pickup --robot ur5 --headless --renderer no-
 
 ### Pick up a mesh with the Revo1 hand
 
+Run from the project root with the `dex-grasp` extra and the official extensions.
 The right Revo1 hand mounts on a UR10 by default. Pass `--robot ur5`
 to use a UR5 with the same palm mount, hand commands and motion settings.
 Both arms and the standalone validator use Newton with DexUni on CUDA.
@@ -159,16 +169,18 @@ or run the check directly from the repository root.
 
 ```bash
 S=.agents/skills/tune-dexuni/scripts
+T=examples/sim/atomic_skill/tuning
 A=examples/sim/atomic_skill/assets
 D=$(mktemp -d)
-python "$S/run_trials.py" --adapter "$S/revo1_trial.py" \
+python "$S/run_trials.py" --adapter "$T/revo1_trial.py" \
     --case "$A/grasp134.npz" --holdout "$A/grasp155.npz" \
     --preflight-only --output "$D/check"
 ```
 
-Read `$D/check/preflight.md`. Resolve any flagged models before changing
-parameters. Both recordings informed this profile. Use a new recording to
-check generalization. See the [tuning guide](../../../.agents/skills/tune-dexuni/references/examples.md#revo1-cylinder-transport)
+Read `$D/check/preflight.md`. Gaps and small exterior COM offsets are warnings.
+Resolve blocking findings before changing parameters. Both recordings
+informed this profile. Use a new recording to check generalization.
+See the [tuning guide](../../../.agents/skills/tune-dexuni/references/examples.md#revo1-cylinder-transport)
 for candidate sweeps and repeat counts.
 
 The default `assets/grasp155.npz` contains 547 commands from the upright
@@ -331,6 +343,14 @@ speed and lateral travel during closure and settling before lift.
 
 ### Dual-arm handover
 
+To reproduce the gallery, run the upright can with the gallery sampling
+budget. The first run validates grasps for both hands and can take several
+minutes. Open the video and compare pickup, transfer and placement.
+
+```bash
+embodichain run-example sim/atomic_skill/handover --n_sample 256 --headless --auto_play --auto_play_video_path outputs/handover.mp4
+```
+
 The HandOver can scene uses Robotiq 2F-140. The standalone horizontal-stick
 variant selects two DH PGC-140-50 grippers, their short-pad TCPs and a 50 mm
 grasp model. The stick rests with its local +Z face on the table. Its
@@ -357,6 +377,25 @@ MoveJoint and PushObject support trajectory expansion only; explicitly selecting
 `affordance` for either is an error. `--num-envs` remains a compatibility check
 and must equal N; `--no-expansion` requires N = 1. The old fixed-bank
 `--recipe-indices` selector has been removed.
+
+## One task, multiple robots
+
+The same two invocations move a cube using interchangeable motion and grasp
+bindings. Use the measured task outcome and final placement error in the log.
+The UR5 with Pika and the Panda use object-relative grasps calibrated for the
+40 mm cube. Other combinations prepare grasp labels on the first run.
+The independent source walkthroughs in
+`scripts/tutorials/atomic_skill/` use the same calibrated robot presets.
+
+```bash
+embodichain run-example sim/atomic_skill/embodiment_switching --robot franka --n_sample 64 --headless --renderer no-render
+embodichain run-example sim/atomic_skill/embodiment_switching --robot ur5 --n_sample 64 --headless --renderer no-render
+embodichain run-example sim/atomic_skill/embodiment_switching --robot arx5 --headless --renderer no-render
+```
+
+Use `--task handover --robot cobotmagic` to exercise the two-role transfer.
+See the [binding and calibration guide](https://dexforce.github.io/EmbodiChain/main/guides/atomic_skill_recipes.html)
+for recorded trials and device-specific settings.
 
 ## Standalone demonstrations
 
@@ -387,10 +426,13 @@ than passing fixed-scene expansion options such as `--variants`. Their
 `--auto_play` option skips prompts and records a native video. `--headless`
 alone skips the viewer and prompts without enabling recording.
 
-The two teaching scripts in `scripts/tutorials/atomic_skill/single_arm.py` and
+The single-arm and dual-arm teaching scripts in `scripts/tutorials/atomic_skill/single_arm.py` and
 `dual_arm.py` explain PickUp→Place and HandOver using the typed engine API.
-They reuse this directory's physical setup and calibration. The tutorial
-chapter at `docs/source/tutorial/atomic_skills.rst` walks through their code;
+They reuse this directory's physical setup and calibration. The
+[Atomic Skills tutorial](https://dexforce.github.io/EmbodiChain/main/tutorial/atomic_skills.html)
+introduces single-arm composition, and the
+[Atomic Skill recipes guide](https://dexforce.github.io/EmbodiChain/main/guides/atomic_skill_recipes.html)
+walks through dual-arm, embodiment-switching, and recovery patterns;
 per-skill commands, additional scenes, recovery and shared helpers belong here.
 
 ## Fixed-scene expansion
@@ -457,6 +499,7 @@ Status `executed` means planning, expansion, and simulation playback completed.
 SO101 PickUp sets `measured_task_success` from the retained cube height.
 For Revo1, read `measured_task_success` in the manifest or `success` in
 `result.json` to decide whether the physical task succeeded.
+Other scenes leave `measured_task_success` null.
 Failures and interruptions persist their reason and release simulation/recording
 resources.
 
@@ -503,10 +546,11 @@ floor gap to be between 0 and 12 mm.
 
 ## Fixture TCP calibration
 
-Parallel-jaw TCP poses are maintained in `tcp_presets.py`, independently for
-each mounted robot/gripper combination. The full 4x4 matrix maps the arm's
-configured end link to the selected tool point. Translation is in meters in
-the end link's local frame. The upper-left 3x3 block is rotation.
+The [shared TCP presets](../../../extensions/src/embodichain/extensions/robots/_manipulation/tcp_presets.py)
+define the parallel-jaw poses for each mounted robot/gripper combination.
+The full 4x4 matrix maps the arm's configured end link to the selected tool
+point. Translation is in meters in the end link's local frame. The upper-left
+3x3 block is rotation.
 
 | Mounted fixture / tool point | Pose to edit | Existing local-Z offset |
 | --- | --- | --- |

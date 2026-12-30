@@ -1,0 +1,155 @@
+# Shared collection and APG settings. Typed method and execution defaults live
+# in tracking/_training/components.py, including components unused by a preset.
+defaults:
+  trainer:
+    num_envs: 4096
+  policy:
+    name: motion_tracking
+    cfg:
+      latent_dim: 128
+      encoder_hidden: [2048, 1024, 512, 256]
+      decoder_hidden: [2048, 1024, 512, 256]
+      critic_hidden: [256, 128]
+      normalization_epsilon: 0.01
+      amp_bfloat16: true
+  algorithm:
+    name: apg_actor_critic
+    cfg:
+      gamma: 0.99
+      gae_lambda: 0.95
+      max_grad_norm: 1.0
+      optimizer:
+        name: adam
+        learning_rate: 0.0002
+        kwargs:
+          betas: [0.9, 0.95]
+          eps: 1.0e-8
+          weight_decay: 0.0
+          fused: true
+      critic_optimizer:
+        name: adam
+        learning_rate: 0.0002
+        kwargs:
+          betas: [0.9, 0.999]
+          eps: 1.0e-8
+          weight_decay: 0.0
+          fused: true
+      critic_epochs: 5
+      critic_minibatches: 4
+      actor_grad_value_clip: 0.1
+      update_critic_normalization: true
+  workflow:
+    kind: convergence
+    seed: 0
+    paired_ablation: false
+    horizon: 32
+    buffer_steps: 1000
+    prefill_steps: 64
+    warmup_updates: 0
+    collections: 60000
+    wm_batch: 2048
+    wm_horizon: 8
+    wm_batches: 10
+    learning_batch: 4096
+    updates_per_collect: 0.4
+    action_noise: 0.1
+    deterministic_fraction: 0.25
+    eval_every: 0
+    log_every: 50
+    checkpoint_every: 0
+    snapshot_every: 0
+    evaluate_final: true
+    tf32: false
+    episode_context_in_info: false
+    task_options:
+      adaptive_sampling: true
+      reset_noise: true
+      domain_randomization: true
+
+methods:
+  supermimic: {}
+
+  blinkmimic:
+    policy:
+      cfg: &compact_policy
+        latent_dim: 32
+    algorithm:
+      cfg:
+        optimizer: &compact_optimizer
+          learning_rate: 0.0016
+        critic_optimizer:
+          learning_rate: 0.0004
+    workflow:
+      <<: &compact_schedule
+        learning_batch: 2048
+        wm_batches: 5
+        snapshot_every: 500
+        checkpoint_every: 500
+        evaluate_final: false
+        execution:
+          fit_cuda_graph: true
+          replay_cuda_graph: true
+          optimizer_cuda_graph: true
+        task_options:
+          reference_orientation_history: true
+          full_reference_residual: true
+          xy_feedback: false
+          randomize_com_once: true
+      method:
+        world_model:
+          <<: &structured
+            kind: structured
+            hidden_dims: [1024, 1024, 1024]
+          hidden_norm: layer
+          optimizer:
+            learning_rate: 0.0004
+            kwargs: &compact_adam
+              betas: [0.9, 0.95]
+        muon: &hidden_muon
+          actor_encoder: true
+          actor_decoder: true
+          world_model: true
+        augmentation: &mirror
+          mirror_fraction: 0.5
+        ema:
+          enabled: true
+          decay: 0.995
+        lr_schedule:
+          counter: policy_updates
+          actor_multiplier: {start: 1400, length: 300, final_fraction: 0.25}
+
+  xmimic_v2:
+    policy:
+      cfg:
+        <<: *compact_policy
+        encoder_hidden: [1024, 512, 256]
+    algorithm:
+      cfg:
+        optimizer: *compact_optimizer
+        critic_optimizer:
+          learning_rate: 0.0008
+    workflow:
+      <<: *compact_schedule
+      updates_per_collect: 0.3
+      method:
+        world_model:
+          <<: *structured
+          hidden_norm: rms
+          optimizer:
+            learning_rate: 0.0008
+            kwargs: *compact_adam
+        muon: *hidden_muon
+        augmentation: *mirror
+        sampling:
+          kind: tilted_reference
+          priority_fraction: 0.25
+          lookahead: 50
+          tilt_threshold: 0.3
+        symmetry:
+          tie_actor: true
+        ema:
+          enabled: true
+          decay: 0.99
+        lr_schedule:
+          counter: policy_updates
+          actor_multiplier: {start: 700, length: 200, final_fraction: 0.25}

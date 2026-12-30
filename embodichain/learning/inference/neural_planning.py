@@ -55,6 +55,8 @@ class NeuralModelSpec:
     batch_size_range: tuple[int, int | None] | None = None
     velocity_limit_rad_s: tuple[float, ...] | None = None
     acceleration_limit_rad_s2: tuple[float, ...] | None = None
+    supports_policy_limits: bool = False
+    """Whether the provider accepts joint limits during the rollout."""
 
     def __post_init__(self) -> None:
         import math
@@ -172,6 +174,8 @@ class NeuralPlanRequest:
     Groups partition packed rows for synchronized goal boundaries. The FK
     callable returns [B,4,4] TCP transforms in each row's policy reference frame.
     Goal masks have [B,K,3] columns position, orientation, controlled joints.
+    Optional policy limits are positive magnitudes in model joint order,
+    shaped [B,J] in rad/s and rad/s², with the same row map as initial_q.
     """
 
     initial_q: torch.Tensor
@@ -183,6 +187,8 @@ class NeuralPlanRequest:
     row_map: tuple[tuple[str, int], ...]
     groups: tuple[tuple[int, ...], ...]
     forward_kinematics: Callable[[torch.Tensor], torch.Tensor]
+    velocity_limit: torch.Tensor | None = None
+    acceleration_limit: torch.Tensor | None = None
 
 
 @dataclass(frozen=True)

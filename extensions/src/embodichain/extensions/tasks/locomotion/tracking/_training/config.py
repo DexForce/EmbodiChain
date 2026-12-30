@@ -14,118 +14,317 @@
 # limitations under the License.
 # ----------------------------------------------------------------------------
 
-"""Normalize the online recipe and its saved pre-configuration checkpoints."""
+"""Validate active motion workflows and resolve their training schedules."""
 
 from __future__ import annotations
 
 from copy import deepcopy
+from dataclasses import asdict
+import math
+from pathlib import Path
 from typing import Any
+
+from embodichain.lab.gym.utils.composition import resolve_gym_components
+from embodichain.utils.config_paths import resolve_config_path
+from embodichain.utils.utility import load_config
+from .._deployment import TrackingOptions, deployment_options
+from .components import ExecutionCfg, MethodCfg, sampling_defaults, window_counts
+from .evaluation.protocol import resolve_evaluation
 
 __all__: list[str] = []
 
 
-def normalize_recipe(config: dict[str, Any]) -> dict[str, Any]:
-    """Return trainer/policy/algorithm blocks and task-owned workflow settings."""
-    result = deepcopy(config)
-    if "trainer" in result:
-        if "workflow" not in result and "workflow" in result["trainer"]:
-            result["workflow"] = result["trainer"].pop("workflow")
-        if set(result) != {"trainer", "policy", "algorithm", "workflow"}:
-            raise ValueError(
-                "Motion recipes require trainer, policy, algorithm and workflow."
-            )
-        return result
-    workflow = result
-    collection = workflow.pop("gym_config")
-    trainer = {
-        "learning_env": {
-            "name": "MotionTrackingModelRL",
-            "cfg": {"horizon": workflow.pop("horizon")},
-        },
-        "num_envs": workflow.pop("pi_batch"),
-        "rollout_mode": "complete",
-        "deterministic_actions": True,
-    }
-    actor_hidden = workflow.pop("actor_hidden")
-    policy = {
-        "name": "motion_tracking",
-        "cfg": {
-            "latent_dim": workflow.pop("latent"),
-            "encoder_hidden": actor_hidden,
-            "decoder_hidden": list(actor_hidden),
-            "critic_hidden": workflow.pop("critic_hidden"),
-            "amp_bfloat16": workflow["amp"],
-        },
-    }
-    algorithm = {
-        "name": "apg_actor_critic",
-        "cfg": {
-            "gamma": workflow.pop("gamma"),
-            "gae_lambda": workflow.pop("lambda"),
-            "max_grad_norm": 1.0,
-            "optimizer": {
-                "learning_rate": workflow["lr"],
-                "kwargs": {"betas": [0.9, 0.95], "fused": True},
-            },
-            "critic_optimizer": {
-                "learning_rate": workflow["lr"],
-                "kwargs": {"fused": True},
-            },
-            "critic_epochs": workflow.pop("critic_epochs"),
-            "critic_minibatches": workflow.pop("critic_minibatches"),
-            "actor_grad_value_clip": 0.1,
-            "update_critic_normalization": True,
-        },
-    }
-    workflow["collection_env"] = collection
-    workflow["evaluation_env"] = collection
-    return dict(trainer=trainer, policy=policy, algorithm=algorithm, workflow=workflow)
+_ROOT = "embodichain/extensions/tasks/configs/tasks/locomotion/tracking/motion_tracking"
 
 
-def validate_wm_cuda_graph(workflow: dict[str, Any]) -> None:
-    """Reject ambiguous graph switches before allocating the physical scene."""
-    if not isinstance(workflow.get("wm_cuda_graph", False), bool):
-        raise ValueError("wm_cuda_graph must be a boolean")
+def preset_names() -> tuple[str, ...]:
+    """Keep CLI selection and recipe validation on the same packaged method list."""
+    return tuple(load_config(f"{_ROOT}/presets.yaml")["methods"])
 
 
-def validate_recipe(config: dict[str, Any]) -> None:
-    """Check the G1/SuperMimic composition before allocating its environment."""
-    validate_wm_cuda_graph(config["workflow"])
-    for path, block, expected in (
-        (
-            "trainer.learning_env",
-            config["trainer"].get("learning_env"),
-            "MotionTrackingModelRL",
-        ),
-        ("policy", config["policy"], "motion_tracking"),
-        ("algorithm", config["algorithm"], "apg_actor_critic"),
+# Optional launch fields have no value until supplied by a recipe or the CLI.
+_OPTIONAL = {
+    "clips": [],
+    "motion_path": "",
+    "quaternion_order": "",
+    "action_adjoint_max_norm": 0.0,
+    "learning_mode": "online",
+    "wm_checkpoint": "",
+    "first_eval": 0,
+    "eval_cap": 0,
+}
+
+
+def _merge_defaults(target: dict, defaults: dict) -> None:
+    """Fill missing leaves without replacing explicit deployment values."""
+    for key, value in defaults.items():
+        if key not in target:
+            target[key] = deepcopy(value)
+        elif isinstance(target[key], dict) and isinstance(value, dict):
+            _merge_defaults(target[key], value)
+
+
+def _select_variant(base: dict, values: dict, path: str) -> None:
+    """Change variant defaults before applying explicit siblings, regardless of key order."""
+    if (
+        path == "workflow.method.sampling"
+        and values.get("kind", base["kind"]) != base["kind"]
     ):
-        name = block.get("name") if isinstance(block, dict) else None
-        if not isinstance(name, str) or name.lower() != expected.lower():
-            raise ValueError(
-                f"G1 motion training requires {path}.name={expected!r}; got {name!r}."
-            )
-
-
-def recipe_identity(config: dict[str, Any]) -> dict[str, Any]:
-    """Select learning settings that must match before restoring any live state."""
-    result = normalize_recipe(config)
-    workflow = result["workflow"]
-    for key in (
-        "iterations",
-        "eval_every",
-        "evaluate_final",
-        "save_every",
-        "log_every",
-        "compile_mode",
-        "wm_cuda_graph",
-        "episode_context_in_info",
-        "wm_checkpoint",
-        "collection_env",
-        "evaluation_env",
+        kind = values["kind"]
+        base.clear()
+        base.update(asdict(sampling_defaults(kind)))
+    elif (
+        path == "workflow.method.world_model"
+        and values.get("kind", base["kind"]) != base["kind"]
     ):
-        workflow.pop(key, None)
-    result["trainer"]["learning_env"].get("cfg", {}).pop("compile_mode", None)
-    # The policy's resolved dimensions and numerical settings have their own identity.
-    result.pop("policy")
-    return result
+        base["hidden_norm"] = "layer" if values["kind"] == "structured" else None
+    elif (
+        path == "workflow.method.ema"
+        and values.get("enabled", base["enabled"]) != base["enabled"]
+    ):
+        base["evaluation"] = "ema" if values["enabled"] else "live"
+
+
+def _override(
+    base: dict, values: dict, path: str = "", *, schema: dict | None = None
+) -> None:
+    """Merge a partial block against the typed defaults, reporting the full YAML path."""
+    if not isinstance(values, dict):
+        raise ValueError(f"Expected a mapping for {path}")
+    _select_variant(base, values, path)
+    if path == "workflow.task_options":
+        # Keep these defaults sparse. Deployment files independently own their leaves.
+        schema = asdict(TrackingOptions())
+        for name in (
+            "motion_path",
+            "quaternion_order",
+            "clips",
+            "compile_mode",
+            "gamma",
+        ):
+            del schema[name]
+    fields = base if schema is None else schema
+    for key, value in values.items():
+        field = f"{path}.{key}" if path else str(key)
+        if key in fields:
+            default = fields[key]
+        elif path == "workflow" and key in _OPTIONAL:
+            default = _OPTIONAL[key]
+        else:
+            raise ValueError(f"Unknown motion recipe field {field}")
+        if isinstance(default, dict):
+            _override(
+                base.setdefault(key, {}),
+                value,
+                field,
+                schema=default if schema is not None else None,
+            )
+            continue
+        if field in (
+            "workflow.execution.compile_mode",
+            "workflow.method.world_model.hidden_norm",
+        ):
+            if value is not None and not isinstance(value, str):
+                raise ValueError(f"{field} must be a string or null")
+        elif isinstance(default, float):
+            if type(value) not in (float, int) or not math.isfinite(value):
+                raise ValueError(f"{field} must be a finite number")
+            value = float(value)
+        elif isinstance(default, (tuple, list)):
+            if not isinstance(value, (list, tuple)):
+                raise ValueError(f"{field} must be a sequence")
+            value = list(value)
+            if field.endswith(".kwargs.betas"):
+                if len(value) != 2 or any(
+                    type(v) not in (float, int) or not 0 <= v < 1 for v in value
+                ):
+                    raise ValueError(f"{field} must contain two values in [0, 1)")
+                value = list(map(float, value))
+        elif default is not None and type(value) is not type(default):
+            raise ValueError(f"{field} must be {type(default).__name__}")
+        base[key] = value
+
+
+def compose(recipe: dict[str, Any], directory: Path) -> dict[str, Any]:
+    """Resolve relative paths once and expand compact selectors to the common schema."""
+    unknown = set(recipe) - {"trainer", "workflow", "policy", "algorithm"}
+    if unknown:
+        raise ValueError(f"Unknown top-level motion recipe fields: {sorted(unknown)}")
+    data = deepcopy(recipe)
+    trainer = data.get("trainer")
+    if (
+        not isinstance(trainer, dict)
+        or not isinstance(data.get("workflow"), dict)
+        or "gym_config" not in trainer
+    ):
+        raise ValueError(
+            "Expected top-level workflow and trainer.gym_config with optional num_envs"
+        )
+    path = trainer.pop("gym_config")
+    if not isinstance(path, str) or not path:
+        raise ValueError(
+            "Bind this agent to a deployment with train-rl --gym-config or train.py --env and --agent"
+        )
+    if not path.startswith("embodichain/"):
+        resolved = resolve_config_path(path, base_dir=directory).absolute()
+        packaged = resolve_config_path(f"{_ROOT}/catalog.yaml").absolute().parent
+        path = (
+            f"{_ROOT}/{resolved.name}" if resolved.parent == packaged else str(resolved)
+        )
+    workflow = data["workflow"]
+    if "preset" in workflow and "source_preset" in workflow:
+        raise ValueError(
+            "workflow.preset and workflow.source_preset are mutually exclusive"
+        )
+    preset = workflow.pop("preset", None)
+    if preset is None and not {"policy", "algorithm"} <= data.keys():
+        raise ValueError("Full recipes require policy and algorithm")
+    presets = load_config(f"{_ROOT}/presets.yaml")
+    defaults = presets["defaults"]
+    defaults["workflow"].update(
+        method=asdict(MethodCfg()), execution=asdict(ExecutionCfg())
+    )
+    if preset is not None:
+        if not isinstance(preset, str) or preset not in presets["methods"]:
+            raise ValueError("workflow.preset must name a known motion tracking preset")
+        _override(defaults, presets["methods"][preset])
+    source = workflow.pop("source_preset", preset)
+    if source is not None and (not isinstance(source, str) or not source.strip()):
+        raise ValueError("workflow.source_preset must be a nonempty name or null")
+    _override(defaults, data)
+    flow = defaults["workflow"]
+    flow["method"] = asdict(MethodCfg.resolve(flow["method"]))
+    flow["execution"] = asdict(ExecutionCfg(**flow["execution"]))
+    flow["source_preset"] = source
+    defaults["trainer"]["gym_config"] = path
+    return defaults
+
+
+def deployment(recipe: dict) -> dict:
+    """Resolve the deployment and record the effective batch before saving the recipe."""
+    trainer = recipe["trainer"]
+    path = resolve_config_path(trainer["gym_config"]).absolute()
+    components = resolve_gym_components(load_config(path), base_dir=path.parent)
+    gym = components.config
+    gym["num_envs"] = trainer["num_envs"]
+    options = deployment_options(gym)
+    resolve_evaluation(gym["env"]["extensions"], components.env_owner_dir)
+    flow = recipe["workflow"]
+    _merge_defaults(options, flow["task_options"])
+    for key in ("clips", "motion_path", "quaternion_order"):
+        if flow.get(key) is not None:
+            options[key] = flow[key]
+    options.setdefault("gamma", recipe["algorithm"]["cfg"]["gamma"])
+    return gym
+
+
+def _validate_optimizer(block: dict, path: str, *, muon: bool = False) -> None:
+    name = block["name"].lower()
+    if name not in ("adam", "adamw") or (muon and name != "adam"):
+        raise ValueError(
+            f"{path}.name requires Adam with Muon, otherwise Adam or AdamW"
+        )
+    kwargs = block["kwargs"]
+    if block["learning_rate"] <= 0 or kwargs["eps"] <= 0 or kwargs["weight_decay"] < 0:
+        raise ValueError(
+            f"{path} needs positive learning_rate and eps and nonnegative weight_decay"
+        )
+
+
+def _validate_components(config: dict) -> None:
+    flow = config["workflow"]
+    method = flow["method"]
+    wm = method["world_model"]
+    policy = config["policy"]["cfg"]
+    algorithm = config["algorithm"]["cfg"]
+    muon = method["muon"]
+    _validate_optimizer(
+        wm["optimizer"],
+        "workflow.method.world_model.optimizer",
+        muon=muon["world_model"],
+    )
+    _validate_optimizer(
+        algorithm["optimizer"],
+        "algorithm.cfg.optimizer",
+        muon=muon["actor_encoder"] or muon["actor_decoder"],
+    )
+    _validate_optimizer(algorithm["critic_optimizer"], "algorithm.cfg.critic_optimizer")
+    for component, path, widths in (
+        ("world_model", "workflow.method.world_model.hidden_dims", wm["hidden_dims"]),
+        ("actor_encoder", "policy.cfg.encoder_hidden", policy["encoder_hidden"]),
+        ("actor_decoder", "policy.cfg.decoder_hidden", policy["decoder_hidden"]),
+        (None, "policy.cfg.critic_hidden", policy["critic_hidden"]),
+    ):
+        if not widths or any(type(n) is not int or n <= 0 for n in widths):
+            raise ValueError(f"{path} requires positive integer widths")
+        if muon.get(component) and len(widths) < 2:
+            raise ValueError(
+                f"workflow.method.muon.{component} requires an interior weight in {path}"
+            )
+    if policy["latent_dim"] < 1 or policy["normalization_epsilon"] <= 0:
+        raise ValueError(
+            "policy.cfg.latent_dim and normalization_epsilon must be positive"
+        )
+    if method["symmetry"]["tie_actor"] and any(
+        width % 2
+        for width in [
+            policy["latent_dim"],
+            *policy["encoder_hidden"],
+            *policy["decoder_hidden"],
+        ]
+    ):
+        raise ValueError(
+            "workflow.method.symmetry.tie_actor requires even latent_dim and actor widths"
+        )
+
+
+def validate_recipe(config: dict, gym: dict) -> None:
+    """Validate all learning settings before allocating simulation or replay state."""
+    for path, expected in (
+        ("policy", "motion_tracking"),
+        ("algorithm", "apg_actor_critic"),
+    ):
+        name = config[path].get("name")
+        if not isinstance(name, str) or name.lower() != expected:
+            raise ValueError(
+                f"Motion training requires {path}.name={expected!r}, got {name!r}"
+            )
+    from .._task import MotionTrackingCfg
+
+    task = MotionTrackingCfg(**deployment_options(gym).get("task", {}))
+    w = config["workflow"]
+    _validate_components(config)
+    window_counts(w["method"], w["wm_batch"])
+    clip = w.get("action_adjoint_max_norm", 0.0)
+    if type(clip) not in (int, float) or not math.isfinite(clip) or clip < 0:
+        raise ValueError("action_adjoint_max_norm must be finite and nonnegative")
+    fixed = w.get("learning_mode") == "fixed_world_model"
+    if (
+        w["kind"] not in ("test", "convergence")
+        or w.get("learning_mode", "online") not in ("online", "fixed_world_model")
+        or not 0 < config["algorithm"]["cfg"]["gamma"] < 1
+        or not 0 < w["updates_per_collect"] <= 1
+        or not w["buffer_steps"]
+        >= w["prefill_steps"]
+        >= max(task.history_steps, w["wm_horizon"])
+        or (fixed and (w["wm_batches"] or w["warmup_updates"]))
+        or (not fixed and w["wm_batches"] < 1)
+        or min(
+            w["snapshot_every"],
+            w["checkpoint_every"],
+            w["warmup_updates"],
+            w["eval_every"],
+        )
+        < 0
+        or min(
+            config["trainer"]["num_envs"],
+            w["collections"],
+            w["learning_batch"],
+            w["horizon"],
+            w["wm_horizon"],
+            w["wm_batch"],
+            w["log_every"],
+        )
+        < 1
+    ):
+        raise ValueError("Invalid training budget or replay window")

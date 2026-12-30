@@ -45,12 +45,33 @@ _WRAP_SKILLS = {
 }
 
 
+def _resolve_selector(selector: Any, *, category: str | None = None) -> Path:
+    ref = selector["component"] if isinstance(selector, dict) else selector
+    candidate = _TASK / ref
+    if candidate.is_file():
+        return candidate.resolve()
+    if category is not None:
+        comp_dir = _CONFIGS / "components" / category
+        for name in (ref, f"{ref}.yaml", f"{ref}.yml"):
+            named = comp_dir / name
+            if named.is_file():
+                return named.resolve()
+    marker = "embodichain/extensions/tasks/configs/"
+    if isinstance(ref, str) and marker in ref:
+        pkg_candidate = _CONFIGS / ref.split(marker, 1)[1]
+        if pkg_candidate.is_file():
+            return pkg_candidate.resolve()
+    raise FileNotFoundError(
+        f"Could not resolve selector {selector!r} (category={category!r}) from {_TASK}"
+    )
+
+
 def _scene_paths() -> tuple[Path, Path, Path]:
     task = yaml.safe_load(TASK_CONFIG.read_text())
     return (
         _TASK / "config.json",
-        _TASK / task["environment"]["component"],
-        _TASK / task["embodiment"]["component"],
+        _resolve_selector(task["environment"]),
+        _resolve_selector(task["embodiment"], category="embodiments"),
     )
 
 
@@ -85,10 +106,12 @@ def input_metadata(recording: Path, robot_urdf: Path) -> dict[str, dict[str, str
             "environment": env_path,
             "embodiment": robot_path,
             "deployment": TASK_CONFIG,
-            "program": _TASK / program["program"],
-            "integration": _TASK / program["integration"],
-            "execution_policy": _TASK / program["execution_policy"],
-            "evaluation": _TASK / deployment["evaluation"]["component"],
+            "program": _resolve_selector(program["program"]),
+            "integration": _resolve_selector(program["integration"]),
+            "execution_policy": _resolve_selector(
+                program["execution_policy"], category="execution_policies"
+            ),
+            "evaluation": _resolve_selector(deployment["evaluation"]),
         }.items()
     }
 

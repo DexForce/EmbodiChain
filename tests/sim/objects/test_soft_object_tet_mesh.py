@@ -113,8 +113,7 @@ class TestExplicitTetSoftBodyCUDA:
             self.block.set_nodal_state(self.block.data.nodal_pos_w)
 
     def teardown_method(self) -> None:
-        self.sim.destroy()
-        SimulationManager.flush_cleanup_queue()
+        self.sim.close()
         self.__dict__.clear()
         import gc
 

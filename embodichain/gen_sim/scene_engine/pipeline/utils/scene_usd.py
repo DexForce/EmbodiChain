@@ -247,8 +247,7 @@ def build_scene_usd(
     finally:
         temporary_scene_usd_path.unlink(missing_ok=True)
         shutil.rmtree(runtime_assets_root, ignore_errors=True)
-        sim.destroy(exit_process=False)
-        SimulationManager.flush_cleanup_queue()
+        sim.close()
     _export_scene_package(
         scene_usd_path=scene_usd_path,
         destination=resolved_output_root / "scene_package.zip",

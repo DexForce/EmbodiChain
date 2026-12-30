@@ -14,7 +14,7 @@
 # limitations under the License.
 # ----------------------------------------------------------------------------
 
-"""Compare fixed DexUni inputs, then resample grasps for affordance-based tasks."""
+"""Compare fixed DexUni inputs and verify selected settings on adapter-defined cases."""
 
 from __future__ import annotations
 
@@ -30,6 +30,39 @@ import time
 
 import yaml
 
+from _grasp_evidence import _check_distinct, _check_frozen_grasps
+
+# Allow float32 pose noise at surfaces. The ratio screens for possible model errors.
+_COM_TOLERANCE_M = 1e-6
+_HULL_BLOCK_RATIO = 0.10
+_RESERVED_METRICS = {
+    "trial",
+    "case",
+    "name",
+    "overrides",
+    "wall_s",
+    "trial_error",
+    "grasp",
+    "fingerprint",
+    "parameters",
+    "report_columns",
+}
+
+
+def _finite_number(value: object) -> bool:
+    """JSON booleans are not numeric solver or geometry evidence."""
+    return type(value) in (int, float) and math.isfinite(value)
+
+
+def _solver_ownership(path: str, feedback: bool) -> tuple[str, bool]:
+    if (
+        path not in ("pure_mujoco", "coupled", "pure_vbd")
+        or type(feedback) is not bool
+        or (feedback and path != "coupled")
+    ):
+        raise ValueError("Unknown solver path or invalid two-way coupling flag")
+    return path, feedback
+
 
 def _solver_path(diagnostics: dict) -> tuple[str, bool]:
     features = (diagnostics or {}).get("features") or {}
@@ -44,113 +77,78 @@ def _solver_path(diagnostics: dict) -> tuple[str, bool]:
         or features.get("particle_solve_enabled")
         or features.get("particle_count", 0)
         or (diagnostics.get("model") or {}).get("particle_count", 0)
-        or path not in ("pure_mujoco", "coupled", "pure_vbd")
-        or type(feedback) is not bool
-        or (feedback and path != "coupled")
     ):
         raise ValueError("Expected a prepared rigid DexUni scene with known ownership")
-    return path, feedback
+    return _solver_ownership(path, feedback)
 
 
-def _write(path: Path, data: dict) -> None:
+def _write(path: Path, data: dict | list) -> None:
     path.write_text(json.dumps(data, indent=2, allow_nan=False) + "\n")
 
 
-def _validated_grasp(sample: dict) -> dict:
-    """Recover the actual physical label, side and target in the object's frame."""
-    import torch
-    from examples.sim.atomic_skill.host import _sample_geometry
-
-    if (
-        sample["success"] is not True
-        or sample["reused"] is not False
-        or not sample["label_keys"]
-        or sample["label_ids"] < 0
-        or sample["reference_poses"] is None
-        or not sample["close_qpos"]
-    ):
-        raise ValueError("Expected an independently selected physical grasp")
-    pose = _sample_geometry(sample)["pose"]
-    if not torch.isfinite(pose).all() or not all(
-        map(math.isfinite, sample["close_qpos"])
-    ):
-        raise ValueError("Nonfinite grasp pose or closing target")
-    return {
-        "label": f"{sample['label_keys']}:{sample['label_ids']}:{sample.get('candidate_sides')}",
-        "pose": pose.tolist(),
-        "close_qpos": sample["close_qpos"],
-    }
+def _matches_readback(params: dict, expected: dict) -> bool:
+    """Match the requested keys at the precision accepted for solver readback."""
+    return all(math.isclose(params[k], v, rel_tol=1e-5) for k, v in expected.items())
 
 
-def _same_poses(first: list[dict], second: list[dict]) -> bool:
-    """Use the Atomic host's pose tolerances, including for closed-loop replanning."""
-    import numpy as np
-
-    if not first or len(first) != len(second):
-        return False
-    a, b = (np.asarray([g["pose"] for g in items]) for items in (first, second))
-    return np.allclose(a[:, :3, 3], b[:, :3, 3], atol=1e-4, rtol=0) and np.allclose(
-        a[:, :3, :3], b[:, :3, :3], atol=1e-3, rtol=0
-    )
-
-
-def _check_distinct(
-    result: dict, previous: list[dict], program: list[dict] | None
+def _validate(
+    result: dict,
+    reference: dict | None,
+    overrides: dict,
+    inspected: tuple[str, bool, str],
 ) -> None:
-    """Check used inputs independently of the sampled label file and seed."""
-    poses = result.get("program_grasps")
-    if program:
-        if not poses or [(g["skill"], g["endpoint"]) for g in poses] != [
-            (g["skill"], g["endpoint"]) for g in program
-        ]:
-            raise ValueError("Missing or changed sequence of sampled grasp calls")
-    for other in previous:
-        if result["fingerprint"] == other["fingerprint"] or (
-            result.get("grasp") is not None and result["grasp"] == other.get("grasp")
-        ):
-            raise ValueError("Repeated holdout inputs or grasp")
-        if (
-            result.get("affordance")
-            and other.get("affordance")
-            and _same_poses([result["affordance"]], [other["affordance"]])
-        ):
-            raise ValueError("Repeated object-relative holdout grasp")
-        if (
-            program
-            and other.get("program_grasps")
-            and _same_poses(poses, other["program_grasps"])
-        ):
-            raise ValueError("Repeated Task Program grasp geometry")
-
-
-def _validate(result: dict, reference: dict | None, overrides: dict) -> None:
     diag = result["solver_diagnostics"]
     path = _solver_path(diag)
+    if (*path, result.get("dexsim")) != inspected:
+        raise ValueError(
+            "Solver path, coupling or DexSim version differs from preflight"
+        )
     if (
-        diag["num_substeps"] <= 0
+        type(diag["num_substeps"]) is not int
+        or diag["num_substeps"] <= 0
+        or not _finite_number(diag["dt"])
+        or not _finite_number(diag["last_substep_dt"])
         or diag["dt"] <= 0
+        or diag["last_substep_dt"] <= 0
         or not math.isclose(
             diag["last_substep_dt"] * diag["num_substeps"], diag["dt"], rel_tol=1e-5
         )
     ):
         raise ValueError("Native timestep disagrees with the reported outer interval")
     metrics = result["metrics"]
+    if not isinstance(metrics, dict):
+        raise ValueError("Expected a metrics object")
+    if reserved := _RESERVED_METRICS.intersection(metrics):
+        raise ValueError(f"Reserved trial fields in metrics: {sorted(reserved)}")
     if (
         type(metrics["success"]) is not bool
-        or type(metrics["loss"]) not in (float, int)
+        or not _finite_number(metrics["loss"])
         or metrics["loss"] < 0
-        or not math.isfinite(metrics["loss"])
     ):
         raise ValueError("Missing physical verdict or invalid loss")
     if not isinstance(result["fingerprint"], str) or not result["fingerprint"]:
         raise ValueError("Missing input fingerprint")
     params = result["parameters"]
-    if not isinstance(params, dict) or not all(
-        type(v) in (int, float) and math.isfinite(v) for v in params.values()
-    ):
+    if not isinstance(params, dict) or not all(map(_finite_number, params.values())):
         raise ValueError("Invalid effective parameter readback")
     if params.get("num_substeps", diag["num_substeps"]) != diag["num_substeps"]:
         raise ValueError("Substeps disagree with solver diagnostics")
+    if type(result.get("resample", False)) is not bool:
+        raise ValueError("Expected a boolean resample flag")
+    if not isinstance(result.get("frozen_inputs", {}), dict):
+        raise ValueError("Expected an object of frozen inputs")
+    report = result.get("report", {})
+    if not isinstance(report, dict) or not isinstance(
+        report.get("description", ""), str
+    ):
+        raise ValueError("Expected a report with an optional description")
+    columns = report.get("columns", {})
+    if not isinstance(columns, dict) or not all(
+        isinstance(value, str) and not {"|", "\n", "\r"}.intersection(value)
+        for pair in columns.items()
+        for value in pair
+    ):
+        raise ValueError("Report column names and values must be single Markdown cells")
     if reference is None:
         return
     base = reference["solver_diagnostics"]
@@ -159,26 +157,17 @@ def _validate(result: dict, reference: dict | None, overrides: dict) -> None:
         or diag["dt"] != base["dt"]
         or diag.get("device") != base.get("device")
         or result.get("dexsim") != reference.get("dexsim")
-        or result.get("grasp") != reference.get("grasp")
-        or result.get("affordance") != reference.get("affordance")
+        or result.get("frozen_inputs") != reference.get("frozen_inputs")
+        or result.get("resample", False) != reference.get("resample", False)
         or result["fingerprint"] != reference["fingerprint"]
     ):
         raise ValueError("Solver path, control clock or frozen inputs changed")
-    planned, frozen = result.get("program_grasps"), reference.get("program_grasps")
-    if planned or frozen:
-        if (
-            not planned
-            or not frozen
-            or not _same_poses(planned, frozen)
-            or [g["close_qpos"] for g in planned] != [g["close_qpos"] for g in frozen]
-        ):
-            raise ValueError("Task Program grasp pose or closing command changed")
+    _check_frozen_grasps(result, reference)
     expected = {**reference["parameters"], **overrides}
     if expected.keys() != params.keys():
         raise ValueError("Parameter set changed")
-    for key, value in expected.items():
-        if not math.isclose(params[key], value, rel_tol=1e-5):
-            raise ValueError(f"Unexpected effective {key}: {params[key]} vs {value}")
+    if not _matches_readback(params, expected):
+        raise ValueError(f"Unexpected effective parameters: {params} vs {expected}")
 
 
 def _candidate(raw: str) -> dict:
@@ -186,7 +175,7 @@ def _candidate(raw: str) -> dict:
     if (
         not isinstance(value, dict)
         or not value
-        or not all(type(v) in (int, float) and math.isfinite(v) for v in value.values())
+        or not all(map(_finite_number, value.values()))
     ):
         raise argparse.ArgumentTypeError(
             "Expected a flat JSON object of finite numeric overrides"
@@ -195,15 +184,11 @@ def _candidate(raw: str) -> dict:
 
 
 def _table(path: Path, rows: list[dict]) -> None:
-    keys = dict.fromkeys(key for row in rows for key in row)
+    keys = dict.fromkeys(key for row in rows for key in row if key != "report_columns")
     with path.open("w", newline="") as stream:
-        writer = csv.DictWriter(stream, fieldnames=list(keys))
+        writer = csv.DictWriter(stream, fieldnames=list(keys), extrasaction="ignore")
         writer.writeheader()
         writer.writerows(rows)
-
-
-def _qualified(metrics: dict) -> bool:
-    return metrics["success"] and not metrics.get("severe_overlap", False)
 
 
 def _check_change(params: dict, overrides: dict) -> None:
@@ -212,19 +197,56 @@ def _check_change(params: dict, overrides: dict) -> None:
         raise ValueError(
             f"Unsupported parameters for this adapter and solver path: {sorted(unknown)}"
         )
-    if all(math.isclose(v, params[k], rel_tol=1e-5) for k, v in overrides.items()):
+    if _matches_readback(params, overrides):
         raise ValueError("Overrides repeat the baseline")
+
+
+def _collision_severity(row: dict) -> str:
+    """Keep cavities visible and grade exterior COMs by the body's own size."""
+    if row["status"] not in ("gap", "outside_hull"):
+        return "block"
+    tolerance_mm = 1000 * _COM_TOLERANCE_M
+    if not (
+        row["nearest_shape"]
+        and _finite_number(row["distance_mm"])
+        and row["distance_mm"] > tolerance_mm
+    ):
+        raise ValueError("Missing nearest collision surface or distance.")
+    offset = row["hull_distance_mm"]
+    if not _finite_number(offset):
+        raise ValueError("Expected a finite hull distance.")
+    if row["status"] == "gap":
+        if not 0 <= offset <= tolerance_mm:
+            raise ValueError(
+                "Gap COM lies outside the combined hull or lacks a finite distance."
+            )
+        return "warning"
+    diagonal = row["bbox_diagonal_mm"]
+    ratio = row["hull_offset_ratio"]
+    if not (
+        tolerance_mm < offset
+        and _finite_number(diagonal)
+        and diagonal > 0
+        and _finite_number(ratio)
+        and ratio > 0
+        and math.isclose(ratio, offset / diagonal)
+    ):
+        raise ValueError("Invalid COM offset or collision bounding box.")
+    # Subtracting the nearest point can round an exact boundary just below 10%.
+    if ratio >= _HULL_BLOCK_RATIO or math.isclose(ratio, _HULL_BLOCK_RATIO):
+        return "block"
+    return "warning"
 
 
 def _collision_findings(issues: list[dict]) -> list[str]:
     lines = [
-        "**Stopped before tuning.** A cavity or deliberate opening can be physically valid. This finding alone does not establish the cause of a slip.",
+        "A cavity or deliberate opening can be physically valid. A COM finding alone does not establish the cause of a slip.",
         "",
     ]
     assets = {}
     for row in issues:
         name = "/".join(filter(None, [row["uid"], row.get("link")]))
-        lines += [f"### `{name}` · {row['status']}", ""]
+        lines += [f"### `{name}` · {row['status']} · {row['severity']}", ""]
         if row["status"] in ("gap", "outside_hull"):
             detail = (
                 "inside the combined hull but outside every piece"
@@ -238,15 +260,24 @@ def _collision_findings(issues: list[dict]) -> list[str]:
                 f"at {row['distance_mm']:.3f} mm ({row['pieces']} pieces).",
                 "",
             ]
+            if row["status"] == "outside_hull":
+                lines += [
+                    f"Hull offset {row['hull_distance_mm']:.3f} mm / local bounding box diagonal "
+                    f"{row['bbox_diagonal_mm']:.3f} mm = {row['hull_offset_ratio']:.2%}. "
+                    f"Tuning stops at {_HULL_BLOCK_RATIO:.0%} or above.",
+                    "",
+                ]
         else:
-            lines += [row.get("error", "Unresolved collision geometry."), ""]
+            lines += [str(row.get("error", "Unresolved collision geometry.")), ""]
         if row.get("source_error"):
             lines += [f"Verify source paths manually. {row['source_error']}", ""]
         for file in row.get("files", []):
-            folders = Path(file).parts
+            path = Path(file)
+            folders = path.parts
             label = (
                 "Generated file"
                 if {"assembled", "derived"}.intersection(folders)
+                or path.parent.name.startswith("embodichain-urdf-")
                 else "Extracted asset" if "extract" in folders else "Input"
             )
             lines.append(f"- {label} `{file}`")
@@ -257,7 +288,7 @@ def _collision_findings(issues: list[dict]) -> list[str]:
         "Check units, scale, collision transforms and the inertial origin against the real part. "
         "Review missing or separated solids in a working copy of the source model. "
         "For a solid finger, test one closed convex proxy per physical link. "
-        "Preserve joints and functional openings. Rebuild and rerun preflight before tuning. "
+        "Preserve joints and functional openings. After any model change, rebuild and rerun preflight. "
         "Leave generated files and shared caches intact.",
         "",
     ]
@@ -298,44 +329,76 @@ def _run_script(log_path: Path, *args: str | Path) -> None:
             env=env,
             check=True,
         )
+    # Newton and VBD can drop contacts before the query's own drop counter.
+    capacity_warnings = (
+        "overflow - please increase",
+        "buffer overflowed",
+        "cache overflowed",
+        "hashtable insert failures",
+    )
     with log_path.open(errors="replace") as output:
-        if any("overflow - please increase" in line for line in output):
-            raise ValueError(f"Solver capacity overflow. Inspect {log_path}")
+        for line in output:
+            message = line.lower()
+            if any(marker in message for marker in capacity_warnings):
+                raise ValueError(
+                    f"Solver capacity overflow in {log_path}: {line.strip()}"
+                )
 
 
 def _run_adapter(adapter: Path, directory: Path) -> None:
     _run_script(directory / "run.log", adapter, directory)
 
 
-def _resample_pickup(
-    root: Path, ref: dict, best: dict, used: list[dict]
+def _resample(
+    root: Path,
+    adapter: Path,
+    case: str,
+    overrides: dict,
+    references: dict[str, tuple[str, dict]],
 ) -> dict[str, dict]:
-    """Plan only after selection, keeping the search case and settings fixed."""
-    request = root / "resample.json"
-    output = root / "resampled"
+    """Ask the same adapter for fresh cases only after locking the settings."""
+    directory = root / "resample"
+    directory.mkdir()
     _write(
-        request,
-        dict(recording=str(Path(ref["source"]).parent), overrides=best, used=used),
+        directory / "request.json",
+        dict(
+            resample=True,
+            case=case,
+            overrides=overrides,
+            reference=references[case][0],
+            history=[path for path, _ in references.values()],
+        ),
     )
-    print("Resampling PickUp grasps with the selected settings", best, flush=True)
-    _run_script(
-        root / "resample.log",
-        Path(__file__).resolve().with_name("prepare_pickup.py"),
-        "--output",
-        output,
-        "--recheck",
-        request,
-    )
-    fresh = json.loads((output / "fresh_grasps.json").read_text())
-    if len(fresh) < 2:
-        raise ValueError("Need at least two fresh grasps after tuning")
-    return {f"{output}#{int(index)}": item for index, item in fresh.items()}
+    _run_adapter(adapter, directory)
+    entries = json.loads((directory / "holdouts.json").read_text())
+    if not isinstance(entries, list) or len(entries) < 2:
+        raise ValueError("Expected at least two fresh cases after selection")
+    planned = {}
+    for entry in entries:
+        if not isinstance(entry, dict) or entry.keys() - {"case", "expected"}:
+            raise ValueError("Expected a case and optional expected evidence")
+        key = entry["case"]
+        expected = entry.get("expected", {})
+        if (
+            not isinstance(key, str)
+            or not key.strip()
+            or not isinstance(expected, dict)
+        ):
+            raise ValueError("Invalid case or expected evidence")
+        if key in references or key in planned:
+            raise ValueError(f"Repeated resampled case {key!r}")
+        planned[key] = expected
+    return planned
 
 
-def _preflight(root: Path, cases: list[str], adapter: Path) -> None:
+def _preflight(
+    root: Path, cases: list[str], adapter: Path
+) -> dict[str, tuple[str, bool, str]]:
     """Inspect each actual scene, including holdouts, before scheduling any trial."""
     report = root / "preflight.md"
     lines = ["# DexUni collision preflight", ""]
+    warnings = 0
+    inspected = {}
     for index, case in enumerate(cases):
         directory = root / f"preflight-{index:03d}"
         directory.mkdir()
@@ -359,17 +422,27 @@ def _preflight(root: Path, cases: list[str], adapter: Path) -> None:
                     "Adapter must inspect the prepared scene and write collision.json without replay."
                 )
             data = json.loads(evidence.read_text())
+            ownership = _solver_ownership(data["solver"], data["two_way"])
+            version = data["dexsim"]
+            if not isinstance(version, str) or version.strip().lower() in (
+                "",
+                "unknown",
+            ):
+                raise ValueError("Missing DexSim version")
+            inspected[case] = (*ownership, version)
             bodies = data["bodies"]
             if not isinstance(bodies, list) or not any(
                 row["status"] != "helper_frame" for row in bodies
             ):
                 raise ValueError("No physical bodies were checked.")
             if any(
-                row["status"] == "inside"
+                row["status"] in ("inside", "gap", "outside_hull")
                 and not (
-                    row["pieces"] > 0
+                    type(row["pieces"]) is int
+                    and row["pieces"] > 0
+                    and isinstance(row["com_mm"], list)
                     and len(row["com_mm"]) == 3
-                    and all(map(math.isfinite, row["com_mm"]))
+                    and all(map(_finite_number, row["com_mm"]))
                 )
                 for row in bodies
             ):
@@ -377,9 +450,14 @@ def _preflight(root: Path, cases: list[str], adapter: Path) -> None:
             issues = [
                 row for row in bodies if row["status"] not in ("inside", "helper_frame")
             ]
+            for row in issues:
+                # Recheck the evidence even for custom adapters.
+                row["severity"] = _collision_severity(row)
+            findings = _collision_findings(issues) if issues else []
         except (
             subprocess.CalledProcessError,
             OSError,
+            OverflowError,
             KeyError,
             TypeError,
             ValueError,
@@ -390,19 +468,29 @@ def _preflight(root: Path, cases: list[str], adapter: Path) -> None:
             report.write_text("\n".join(lines) + "\n")
             raise SystemExit(f"{lines[-1]} See {report}") from exc
         checked = sum(b["status"] != "helper_frame" for b in bodies)
+        blocked = sum(row["severity"] == "block" for row in issues)
+        warned = len(issues) - blocked
+        warnings += warned
         lines += [
-            f"Checked {checked} bodies. Found {len(issues)} requiring review.",
+            f"Checked {checked} bodies (warnings {warned}, blockers {blocked}).",
             "",
         ]
-        if issues:
-            lines.extend(_collision_findings(issues))
+        lines.extend(findings)
+        if warned:
+            print(f"Collision warnings for {case} ({warned}). See {report}", flush=True)
+        if blocked:
+            lines += [
+                "**Stopped before tuning.** Resolve blocking findings and rerun preflight."
+            ]
             report.write_text("\n".join(lines) + "\n")
             raise SystemExit(
-                f"Stopped before tuning. Review {len(issues)} collision findings in {report}"
+                f"Stopped before tuning. Review blocking collision findings in {report}"
             )
-    lines += ["Collision preflight passed."]
+    suffix = f" (warnings {warnings})" if warnings else ""
+    lines.append(f"Collision preflight passed{suffix}.")
     report.write_text("\n".join(lines) + "\n")
     print(lines[-1], report, flush=True)
+    return inspected
 
 
 def _main() -> None:
@@ -411,19 +499,17 @@ def _main() -> None:
         "--output", type=Path, required=True, help="New experiment directory"
     )
     parser.add_argument(
-        "--adapter", type=Path, default=Path(__file__).with_name("pickup_trial.py")
+        "--adapter", type=Path, required=True, help="Trial adapter script"
     )
     parser.add_argument(
-        "--case",
-        required=True,
-        help="Prepared PickUp directory or adapter case. For a fresh PickUp check use --preflight-only with pickup:so101, pickup:default or pickup:ur10.",
+        "--case", required=True, help="Input path or case identifier for the adapter"
     )
     parser.add_argument("--candidate", type=_candidate, action="append", default=[])
     parser.add_argument(
         "--holdout",
         action="append",
         default=[],
-        help="Additional verification case after selection. Sampled grasps also receive automatic checks.",
+        help="Additional verification case after selection, alongside any adapter-generated cases.",
     )
     parser.add_argument("--repeats", type=int, default=2)
     parser.add_argument(
@@ -449,13 +535,12 @@ def _main() -> None:
     root = args.output.resolve()
     root.mkdir(parents=True, exist_ok=False)
     adapter = args.adapter.resolve()
-    _preflight(root, [args.case, *args.holdout], adapter)
+    inspected = _preflight(root, [args.case, *args.holdout], adapter)
     if args.preflight_only:
         return
     rows = []
     references = {}
     fresh = {}
-    branches = {}
 
     def evaluate(case: str, name: str, overrides: dict) -> list[dict]:
         samples = []
@@ -468,8 +553,6 @@ def _main() -> None:
                 "overrides": overrides,
                 "reference": ref and ref[0],
             }
-            if case in branches:
-                request.update(case=args.case, affordance_branch=branches[case])
             _write(directory / "request.json", request)
             print(directory.name, case, name, overrides, flush=True)
             row = {
@@ -484,20 +567,27 @@ def _main() -> None:
                     _check_change(ref[1]["parameters"], overrides)
                 _run_adapter(adapter, directory)
                 result = json.loads((directory / "result.json").read_text())
-                _validate(result, ref and ref[1], overrides)
-                if case in fresh and result.get("affordance") != fresh[case]:
-                    raise ValueError("Replay disagrees with the freshly sampled grasp")
+                _validate(result, ref and ref[1], overrides, inspected[case])
+                if any(
+                    result[key] != value for key, value in fresh.get(case, {}).items()
+                ):
+                    raise ValueError(
+                        "Replay disagrees with the planned holdout evidence"
+                    )
+                columns = result.get("report", {}).get("columns", {})
+                if references:
+                    original = references[args.case][1].get("report", {})
+                    if columns.keys() != original.get("columns", {}).keys():
+                        raise ValueError("Report columns changed during the experiment")
+                if columns:
+                    row["report_columns"] = columns
                 if result.get("grasp") is not None:
                     row.update(grasp=result["grasp"], fingerprint=result["fingerprint"])
                 if not ref:
                     _check_distinct(
                         result,
                         [r for _, r in references.values()],
-                        (
-                            references[args.case][1]["program_grasps"]
-                            if case in branches
-                            else None
-                        ),
+                        resampled=case in fresh,
                     )
                     references[case] = (str(directory), result)
                 metrics = result["metrics"]
@@ -506,11 +596,12 @@ def _main() -> None:
             except (
                 subprocess.CalledProcessError,
                 OSError,
+                OverflowError,
                 ValueError,
                 KeyError,
                 TypeError,
             ) as exc:
-                row["error"] = str(exc)
+                row["trial_error"] = str(exc)
                 with (directory / "run.log").open("a") as log:
                     print(f"\nTrial rejected: {exc}", file=log)
                 print(
@@ -520,7 +611,7 @@ def _main() -> None:
             row["wall_s"] = round(time.monotonic() - start, 3)
             rows.append(row)
             _table(root / "trials.csv", rows)
-            if "error" in row:
+            if "trial_error" in row:
                 break
         return samples
 
@@ -539,26 +630,26 @@ def _main() -> None:
         if all(m["success"] for m in baseline)
         else math.inf
     )
-    # A failed batch may have no readback. Match it to other runs of the
-    # same request before grouping aliases that produce identical physics.
     batches = []
-    readbacks = {}
     for i, candidate in enumerate(args.candidate, 1):
         samples = evaluate(args.case, f"candidate-{i}", candidate)
-        requested = frozenset((ref["parameters"] | candidate).items())
-        if samples:
-            readbacks[requested] = frozenset(samples[0]["parameters"].items())
+        if len(samples) != args.repeats:
+            continue
         worst = math.inf
-        if len(samples) == args.repeats and all(_qualified(m) for m in samples):
+        if all(m["success"] for m in samples):
             worst = max(m["loss"] for m in samples)
-        batches.append((requested, candidate, worst))
+        batches.append((samples[0]["parameters"], candidate, worst))
 
-    scores = {}
-    for requested, candidate, worst in batches:
-        key = readbacks.get(requested, requested)
-        first, previous = scores.get(key, (candidate, 0.0))
-        scores[key] = first, max(previous, worst)
-    for candidate, worst in scores.values():
+    # An invalid run may have no readback and alias a successful setting after
+    # solver rounding. Keep diagnostics, but never validate or export a winner.
+    if len(batches) != len(args.candidate):
+        _report(root, ref, rows, {}, "Invalid trials", args.repeats, args.tolerance, [])
+        raise SystemExit("Invalid trials. Inspect trials.csv and the numbered logs.")
+
+    for params, candidate, _ in batches:
+        worst = max(
+            loss for other, _, loss in batches if _matches_readback(params, other)
+        )
         if worst < bound:
             bound, best = worst, candidate
     verdict = "Baseline only" if not args.candidate else "No qualifying improvement"
@@ -572,7 +663,7 @@ def _main() -> None:
             rejected.append(f"`{name}` has an incomplete baseline.")
             return
         test = evaluate(case, "holdout-candidate", best)
-        if len(test) != args.repeats or not all(_qualified(m) for m in test):
+        if len(test) != args.repeats or not all(m["success"] for m in test):
             rejected.append(
                 f"`{name}` failed its physical checks or has incomplete trials."
             )
@@ -590,11 +681,15 @@ def _main() -> None:
         before = len(rows)
         for case in args.holdout:
             check_holdout(case)
-        if ref.get("affordance"):
+        if ref.get("resample") and not rejected:
             try:
-                used = [r["affordance"] for _, r in references.values()]
-                fresh = _resample_pickup(root, ref, best, used)
+                planned = _resample(root, adapter, args.case, best, references)
+                fresh_root = root / "fresh-preflight"
+                fresh_root.mkdir()
+                inspected.update(_preflight(fresh_root, list(planned), adapter))
+                fresh = planned
             except (
+                SystemExit,
                 subprocess.CalledProcessError,
                 OSError,
                 ValueError,
@@ -602,17 +697,11 @@ def _main() -> None:
                 TypeError,
             ) as exc:
                 rejected.append(
-                    "Fresh planning or grasp validation failed. See [resampling log](resample.log)."
+                    f"Fresh case preparation failed. {exc} See [resampling log](resample/run.log)."
                 )
-                with (root / "resample.log").open("a") as log:
-                    print(f"Rejected resampling: {exc}", file=log)
             for case in fresh:
                 check_holdout(case)
-        if ref.get("program_grasps"):
-            branches = {f"{args.case}#branch-{i}": i for i in (1, 2)}
-            for case in branches:
-                check_holdout(case)
-        if args.holdout or ref.get("affordance") or branches:
+        if args.holdout or ref.get("resample"):
             _table(root / "regression.csv", rows[before:])
             verdict = "Holdout failed or incomplete" if rejected else "Holdout passed"
     _report(root, ref, rows, best, verdict, args.repeats, args.tolerance, rejected)
@@ -620,8 +709,6 @@ def _main() -> None:
         raise SystemExit(
             "Holdout failed or incomplete. No overrides retained. See report.md."
         )
-    if any("error" in row for row in rows):
-        raise SystemExit("Invalid trials. Inspect trials.csv and the numbered logs.")
 
 
 def _report(
@@ -647,14 +734,8 @@ def _report(
             }
         )
     )
-    pickup = "peak_ground_overlap_m" in ref["metrics"]
-    transport = {
-        "carry_frames",
-        "contact_frames",
-        "lift_m",
-        "drift_060_m",
-        "peak_rotation_rad",
-    } <= ref["metrics"].keys()
+    report = ref.get("report", {})
+    headers = list(report.get("columns", {})) or ["Loss"]
     lines = [
         "# DexUni tuning",
         "",
@@ -664,76 +745,45 @@ def _report(
         f"Search case `{rows[0]['case']}` on `{_solver_path(ref['solver_diagnostics'])[0]}`. "
         f"The requested repeat count per setting was {repeats}. Loss tolerance is {tolerance:g}.",
         "",
-        f"Search selection `{json.dumps(diff)}`. No files in the target were updated.",
+        f"Search selection `{json.dumps(diff)}`. See [baseline inputs and measurements](baseline.json).",
         "",
     ]
-    if ref.get("program_grasps"):
+    if report.get("description"):
+        lines += [report["description"], ""]
+    if (root / "resample/run.log").is_file():
         lines += [
-            "See [the fixed Task Program grasp sequence](baseline.json). After selection, branches 1 and 2 each require distinct poses and paired replays.",
+            "See [post-selection planning](resample/run.log) and [paired trials](regression.csv).",
             "",
         ]
-    if ref.get("affordance"):
-        lines += [
-            f"Frozen grasp `{ref['grasp']}`. See [pose, closing targets and command fingerprint](baseline.json).",
-            "",
-        ]
-        if (root / "resample.log").is_file():
+        if (root / "resample/holdouts.json").is_file():
             lines += [
-                "See [post-selection planning](resample.log) and [paired replays](regression.csv).",
+                "[Planned holdouts and expected evidence](resample/holdouts.json)",
                 "",
             ]
-            with (root / "resample.log").open(errors="replace") as log:
-                if any("solver iterations limit reached" in line for line in log):
-                    lines += [
-                        "The solver reached its iteration limit during resampling. Check [the log](resample.log) separately from the individual replays.",
-                        "",
-                    ]
-            if (root / "resampled/fresh_grasps.json").is_file():
+        with (root / "resample/run.log").open(errors="replace") as log:
+            if any("solver iterations limit reached" in line for line in log):
                 lines += [
-                    "[Fresh object-relative grasps](resampled/fresh_grasps.json) exclude the search and manual holdout poses.",
+                    "The solver reached its iteration limit during resampling. Review the planning log.",
                     "",
                 ]
-    if pickup:
-        lines += [
-            "Loss is peak wrist-relative displacement after closure. Success requires final lift above 100 mm and robot contact.",
-            "",
-            "| Trial | Case | Setting | Success | Slip (mm) | Final lift (mm) | Rotation (rad) | Ground overlap (mm) | Replay (s) |",
-            "|---|---|---|---|---:|---:|---:|---:|---:|",
-        ]
-    elif transport:
-        lines += [
-            "The supplied qpos recording fixes the grasp. Affordance resampling was skipped.",
-            "",
-            "Success requires lift above 50 mm, continuous robot contact from the end of lift and peak palm-relative drift below 50 mm until release. Loss is peak drift in metres.",
-            "",
-            "| Trial | Case | Setting | Result | Lift (mm) | Drift at 0.60 s (mm) | Peak drift (mm) | Rotation (deg) | Contact frames | Wall (s) |",
-            "|---|---|---|---|---:|---:|---:|---:|---:|---:|",
-        ]
-    else:
-        lines += [
-            "| Trial | Case | Setting | Success | Loss | Wall (s) |",
-            "|---|---|---|---|---:|---:|",
-        ]
-    if any(row.get("severe_overlap") for row in rows):
-        lines[4:4] = [
-            "**Ground overlap detected.** Runs with overlap greater than a quarter of the cube edge are excluded from candidate selection even when lift succeeds.",
-            "",
-        ]
+    lines += [
+        "| Trial | Case | Setting | Result | " + " | ".join(headers) + " | Wall (s) |",
+        "|---|---|---|---|" + "---:|" * (len(headers) + 1),
+    ]
     for row in rows:
         trial = row["trial"]
         case = Path(row["case"]).name
         result = row.get("failure") or row.get("success", "invalid")
-        line = f"| [{trial}]({trial}/run.log) | {case} | {row['name']} `{row['overrides']}` | {result} |"
-        if "error" in row:
-            line += " — |" * (6 if transport else 5 if pickup else 2)
-        elif pickup:
-            line += f" {1000*row['loss']:.3f} | {1000*row['final_lift_m']:.2f} | {row['max_rotation_rad']:.4f} | {1000*row['peak_ground_overlap_m']:.2f} | {row['replay_s']:.2f} |"
-        elif transport:
-            angle = math.degrees(row["peak_rotation_rad"])
-            line += f" {1000*row['lift_m']:.2f} | {1000*row['drift_060_m']:.2f} | {1000*row['loss']:.2f} | {angle:.1f} | {row['contact_frames']}/{row['carry_frames']} | {row['wall_s']} |"
+        if "trial_error" in row:
+            cells = ["—"] * len(headers)
+        elif "report_columns" in row:
+            cells = [row["report_columns"][header] for header in headers]
         else:
-            line += f" {row['loss']:.6g} | {row['wall_s']} |"
-        lines.append(line)
+            cells = [f"{row['loss']:.6g}"]
+        lines.append(
+            f"| [{trial}]({trial}/run.log) | {case} | {row['name']} `{row['overrides']}` | "
+            f"{result} | {' | '.join(cells)} | {row['wall_s']} |"
+        )
     lines += [
         "",
         "See [all metrics](trials.csv) and [baseline diagnostics](solver_diagnostics.json). Replay time includes observation. Wall time includes process startup and any planning.",
