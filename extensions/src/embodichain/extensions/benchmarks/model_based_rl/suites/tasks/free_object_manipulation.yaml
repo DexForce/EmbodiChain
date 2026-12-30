@@ -1,0 +1,62 @@
+# Free-object manipulation tasks for the Model-Based RL benchmark (`dynamics` track).
+tasks:
+  force_slide:
+    env_id: ForceSlide-v1
+    family: free_object_manipulation
+    track: dynamics
+    ownership: official_task
+    config_dir: embodichain/extensions/tasks/configs/tasks/manipulation/force_slide
+    algorithms: [shac, ahac, grad_advdr, ppo]
+    primary_criterion:
+      name: force_controlled_slide
+      kind: final_step
+      metric_key: success
+      threshold: 0.5
+      comparator: ">="
+      description: Box reaches randomized 2D goal while regulating ~6 N normal contact force.
+    specialist_metrics: [box_dist, force_err, fn_tip]
+    supports_ood_corners: true
+    sim_prerequisites: [rigid_only, diff_contact_forces, diff_physics_params]
+    grad_tags: [contact_reward, per_env_dr]
+    notes: Official force-controlled box sliding and Grad-AdvDR demonstration task referenced from embodichain.extensions.tasks.
+
+  diff_inhand_cube:
+    env_id: DiffDexInHandCube-v1
+    family: free_object_manipulation
+    track: dynamics
+    ownership: benchmark
+    config_dir: tasks/configs/free_object_manipulation/diff_inhand_cube
+    algorithms: [shac, ahac, ppo]
+    primary_criterion:
+      name: continuous_z_rotation
+      kind: cumulative_count
+      metric_key: success
+      threshold: 0.5
+      comparator: ">="
+      description: Cumulative +Z cube rotation reaches at least 1.57 rad without dropping the cube.
+    specialist_metrics: [omega_z, cum_rot_z, cube_dist]
+    supports_ood_corners: false
+    sim_prerequisites: [rigid_only, static_mocap]
+    grad_tags: [120_steps, early_termination, multi_finger_contact]
+    isaac_reference_id: Isaac-Reorient-Cube-Allegro-Direct
+    notes: 16-DOF palm-up four-finger dexterous hand continuous +Z cube rotation task.
+
+  diff_bimanual_flip:
+    env_id: DiffBimanualFlip-v1
+    family: free_object_manipulation
+    track: dynamics
+    ownership: benchmark
+    config_dir: tasks/configs/free_object_manipulation/diff_bimanual_flip
+    algorithms: [shac, ahac, ppo]
+    primary_criterion:
+      name: parcel_flip_and_outfeed
+      kind: final_step
+      metric_key: success
+      threshold: 0.5
+      comparator: ">="
+      description: Flat parcel flipped upright (r22 > 0.75) and transported into the +y outfeed zone (parcel_y >= 0.10 m) without out-of-bounds termination.
+    specialist_metrics: [ldot, parcel_y, flipped]
+    supports_ood_corners: false
+    sim_prerequisites: [rigid_only, static_mocap]
+    grad_tags: [120_steps, continuous_gripper, bimanual_contact]
+    notes: 14-DOF dual 6-DOF Piper arms + parallel grippers bimanual parcel flip task.

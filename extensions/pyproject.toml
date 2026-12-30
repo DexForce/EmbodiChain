@@ -23,6 +23,9 @@ worldparticle = "embodichain.extensions.solvers.physics.worldparticle.provider:W
 [project.entry-points."embodichain.tasks"]
 official_tasks = "embodichain.extensions.tasks"
 
+[project.entry-points."embodichain.init"]
+model_based_rl_benchmark = "embodichain.extensions.benchmarks.model_based_rl.tasks:register_tasks"
+
 [project.entry-points."embodichain.neural_providers"]
 nmg = "embodichain.extensions.models.policy.nmg._provider:create_provider"
 

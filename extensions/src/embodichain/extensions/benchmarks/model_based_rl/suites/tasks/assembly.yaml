@@ -1,0 +1,29 @@
+# Precision assembly tasks for the Model-Based RL benchmark (`dynamics` track).
+tasks:
+  diff_peg_insert:
+    env_id: DiffPegInsert-v1
+    family: assembly
+    track: dynamics
+    ownership: benchmark
+    config_dir: tasks/configs/assembly/diff_peg_insert
+    algorithms: [shac, ahac, ppo]
+    primary_criterion:
+      name: square_peg_seated
+      kind: final_step
+      metric_key: success
+      threshold: 0.5
+      comparator: ">="
+      description: Square peg seated within 20 mm depth, 6 mm XY clearance, and r22 > 0.96 upright alignment.
+    strict_criterion:
+      name: square_peg_seated_without_jam
+      kind: peak_constraint
+      metric_key: jam_rate
+      threshold: 0.0
+      comparator: "<="
+      description: Peg seated without exceeding the 12 N contact jam-force limit.
+    specialist_metrics: [tip_z, d_xy, fn_tot, jam_rate]
+    supports_ood_corners: false
+    sim_prerequisites: [rigid_only, static_mocap]
+    grad_tags: [100_steps, tight_clearance_contact, contact_reward]
+    isaac_reference_id: IsaacContrib-Forge-PegInsert-Direct
+    notes: 6-DOF compliant impedance wrist square peg-in-hole insertion with 4 mm clearance and contact jam penalty.
