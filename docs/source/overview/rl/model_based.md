@@ -95,6 +95,46 @@ the action gradient. Zero disables the bound in all three presets.
 collections separately, with prefill excluded from the collection target.
 Use the same deployment, dataset and scoring protocol for comparisons.
 
+(motion-recipe-components)=
+### Motion recipe components
+
+`train-rl` resolves the shared defaults, `workflow.preset`, YAML overrides
+and supported CLI overrides in that order. The resolved recipe in
+`configs/train.json` and each checkpoint replaces the selector with
+`workflow.source_preset`. This label records provenance. Reloading the
+expanded recipe uses its saved values. Explicit deployment settings
+take precedence over `workflow.task_options`. Keep the robot's joint order,
+signed reflection and calibration in its profile.
+
+`policy.cfg` owns actor and critic networks. `algorithm.cfg.optimizer` and
+`algorithm.cfg.critic_optimizer` own their base updates. Keep collection,
+replay size, horizon and update budgets under `workflow`. Override these
+components under `workflow.method`.
+
+| Block | Settings and effect |
+| --- | --- |
+| `world_model` | `kind` selects `kinematic` or `structured`. Set `hidden_dims`, `amp_bfloat16`, input `normalization_epsilon` and `norm_update_every`. Structured models use `hidden_norm: layer` or `rms`. Set `optimizer.learning_rate` and `optimizer.kwargs.betas` independently of the actor. |
+| `muon` | `actor_encoder`, `actor_decoder` and `world_model` select interior linear weights. Each selected network needs at least two hidden layers and Adam as its base optimizer. The first and last linear weights, biases and normalization parameters keep Adam. Unselected networks can use Adam or AdamW. |
+| `sampling` | `kind: uniform` clears priority options. For `tilted_reference`, `priority_fraction` reserves slots for frames with reference rotation entry Rzz below `tilt_threshold` within `lookahead` frames, including the current frame and stopping at clip end. |
+| `augmentation` | `mirror_fraction` reflects complete measured windows, including controls and context, before updating model normalization. |
+| `symmetry` | `tie_actor` projects gradients before the optimizer step and weights after it, and pools mirrored observation statistics. Tying needs even hidden and latent widths. Mirroring or tying requires compatible profile reflection data. |
+| `ema` | `enabled` turns on averaging after successful projected actor updates. `decay` controls smoothing. `use_buffers: true` averages buffers and `false` copies them on each successful update. `evaluation` defaults to `ema` when enabled and can be set to `live`. Collection always uses the live actor. |
+| `lr_schedule` | Set `counter` to `collections` or `policy_updates`. Cosine decay reaches `final_fraction` at `decay_steps`. The optional linear `actor_multiplier` uses `start`, `length` and its own `final_fraction` on the same counter. A final multiplier of 1 leaves the cosine unchanged. |
+
+See the {ref}`runnable ablations <tracking-ablations>`. For example,
+`workflow.method.sampling: {kind: uniform}` removes XMimic v2's priority
+sampling while preserving augmentation, actor symmetry and learning rates.
+Positive priority and mirror fractions must each round to at least one
+window at the selected `workflow.wm_batch`.
+
+For paired experiments, set `workflow.paired_ablation: true` and the same
+`workflow.seed` on both sides. The policy initializes independently of
+world-model construction. Policy starts and exploration noise use separate
+random generators. These draws match for identical inputs and replay data.
+Differences in learned actions can change subsequent trajectories.
+The default is false to preserve the official presets' random draw order.
+Keep the pairing setting fixed when resuming a run.
+
 (rl-motion-preview)=
 ### Reference preview and body velocity rewards
 
@@ -111,7 +151,10 @@ align_body_velocity_heading: true
 
 Use strictly increasing nonnegative integer offsets. Each clip holds its
 last frame when an offset extends past the end. The number of offsets determines the preview width. Control still targets the next frame.
-Deployment settings take precedence over method defaults from `presets.yaml`.
+Explicit deployment fields take precedence over `workflow.task_options`
+at each level, including nested task and sampler settings. Set training
+compilation under `workflow.execution.compile_mode`. A deployment can set
+its own `env.extensions.motion_tracking.compile_mode` for collection.
 The trainer saves the resolved configuration and observation settings.
 
 Heading alignment rotates reference body linear and angular velocities by
@@ -185,13 +228,19 @@ The resolved challenge set forms part of the resume identity.
 
 ### CUDA Graph replay for online world-model fitting
 
-BlinkMimic and XMimic v2 enable `workflow.wm_cuda_graph` for model fitting
-and `workflow.mimic_cuda_graph` for replay gathers and eligible optimizer
-steps. The switches are independent. SuperMimic uses its original compilation
-settings.
-With `wm_cuda_graph` enabled on CUDA,
-the world-model loss bypasses `compile_mode`. Other compiled stages keep
-their settings. Recipes without the flag retain their previous behavior.
+Under `workflow.execution`, `compile_mode` selects the PyTorch compilation
+mode or `null`. BlinkMimic and XMimic v2 enable `fit_cuda_graph`,
+`replay_cuda_graph` and `optimizer_cuda_graph` independently. SuperMimic
+leaves all three off. Fitting graphs bypass compilation of the model loss.
+Replay graphs cover selection, gather and any reflection. Optimizer graphs
+require hidden Muon with fused Adam and complete gradients. The actor
+projection hooks and EMA update stay outside the captured optimizer work.
+The `execution` report in `result.json` and checkpoints shows the actual
+path per stage, including unavailable or warming-up graphs. A stage that
+has not run in this process reports `not_run`, including model fitting
+and window sampling during fixed-model training. For uncaptured fitting,
+`torch.compile requested` records compiler intent. A globally disabled
+compiler reports `eager (torch.compile disabled)`.
 
 The first two world-model updates warm up the model. The third captures
 and replays the forward loss and parameter gradients for complete windows
@@ -200,7 +249,7 @@ once. Sampling, normalization, gradient clipping, finite checks and Adam
 run outside the graph. Policy updates still differentiate through the
 frozen model. CPU fitting and incomplete windows use the ordinary path.
 
-The flag can change on resume. A checkpoint stores model parameters,
+Execution settings can change on resume. A checkpoint stores model parameters,
 normalization statistics and optimizer state. The next training process
 warms up and captures its own graph. When comparing throughput, exclude
 the initial warmup and capture after each launch or resume.
@@ -211,16 +260,25 @@ error propagates and the previous best policy stays available. To continue
 training, resume from `latest.pt` with a higher target. Recovery discards an
 incomplete final metrics record before appending new events.
 
-Training and evaluation use schema 7 checkpoints with a resolved physical
-deployment. A curve must use one run ID, method, training seed and recipe digest.
-Resume keeps the run ID and evaluation cap. The evaluator rejects incomplete EMA state.
+Training and evaluation use schema 8 checkpoints with a resolved deployment,
+learning components and ordered parameter groups. Changing the optimizer
+layout, static optimizer hyperparameters or LR counter requires a fresh run. Use the producing revision for
+schema 7 policies and training checkpoints. Their implicit component
+settings cannot validate an ablation resume. A curve must use one run ID,
+training seed and recipe digest. The digest normalizes Adam beta values and
+ignores the timing of an inactive actor multiplier. Resume keeps the original
+preset label. Both evaluators validate the recorded learning identity and
+load the selected policy with its buffers. Physical scoring uses FP32.
+Frozen prediction uses checkpoint precision and a fresh buffer sized by
+`--collect-steps`, independent of the training sampler and fit horizon. A rejected
+actor update never advances EMA. The CLI stops on unhealthy updates and
+retains the most recent healthy training checkpoint.
 All deployments check the ordered joint targets, scales, drives
 and link calibration before restoring training or replaying local policies.
 Changing the robot profile under the same name can invalidate a checkpoint. Use `latest.pt` to resume, including the live actor, optimizers
-and sampler state. For compact methods the evaluator selects the EMA actor
-after the first policy update. Numbered snapshots and `last.pt` contain the
-same evaluation actor. Earlier checkpoint formats require the producing
-revision. The trainer restores random streams and refills measured replay.
+and sampler state. The evaluator uses the selected actor and its normalization
+buffers. It falls back to the live actor until the first successful update.
+Numbered snapshots and `last.pt` contain the same evaluation weights. The trainer restores random streams and refills measured replay.
 
 The two solver configurations use `update_data_interval: 1`. Use the same interval
 on resume. Set it under

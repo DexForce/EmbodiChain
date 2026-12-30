@@ -38,7 +38,7 @@ from embodichain.lab.gym.utils.registration import build_env
 from ..._deployment import deployment_options, resolve_options
 from .rollout import load_policy, record_trajectory, rollout
 from .metrics import clip_metrics
-from ..storage.identity import identity, verify_deployment
+from ..storage.identity import identity, motion_identity, verify_deployment
 from .protocol import (
     contact_protocol,
     contact_reference_task,
@@ -149,16 +149,14 @@ def evaluate(
                 "amp": False,
             },
             gym_config=gym,
-            motion={
-                "names": env.motion.names,
-                "lengths": env.motion.lengths.cpu().tolist(),
-                "fps": env.motion.fps,
-            },
+            motion=motion_identity(env.motion),
             motion_path=Path(get_data_path(options["motion_path"])),
             device=env.device,
             resume_checkpoint=checkpoint.resolve(),
         )
         policy = load_policy(env, state["policy"])
+        # Physical scoring uses FP32 regardless of the checkpoint precision.
+        policy.cfg.amp_bfloat16 = False
         result = score(env, policy, max_steps=max_steps, record=trajectories, seed=seed)
         return {
             **result,

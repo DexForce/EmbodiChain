@@ -15,7 +15,8 @@ workflow:
   checkpoint_every: 500
   snapshot_every: 500
   log_every: 100
-  compile_mode: null
+  execution:
+    compile_mode: null
   preset: supermimic
 policy:
   name: motion_tracking

@@ -190,7 +190,16 @@ def write_run_metadata(
         "hardware": _hardware(device),
         "software": _software(),
         "precision": {
-            "network_autocast": "bfloat16" if config["amp"] else "float32",
+            "policy_autocast": "bfloat16" if config["amp"] else "float32",
+            "world_model_autocast": (
+                (
+                    "bfloat16"
+                    if config["method"]["world_model"]["amp_bfloat16"]
+                    else "float32"
+                )
+                if "method" in config
+                else None
+            ),
             "state": "float32",
             "matmul_tf32": torch.backends.cuda.matmul.allow_tf32,
             "cudnn_tf32": torch.backends.cudnn.allow_tf32,

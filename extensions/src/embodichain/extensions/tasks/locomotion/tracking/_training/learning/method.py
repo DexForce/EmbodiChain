@@ -1,7 +1,7 @@
 # Copyright (c) 2026 The EmbodiChain Project Developers
 # SPDX-License-Identifier: Apache-2.0
 
-"""Build the tracking model, sampling and optimization rules from a resolved recipe."""
+"""Bind tracking samplers, symmetry, averaging and optimizer settings."""
 
 from __future__ import annotations
 
@@ -10,62 +10,42 @@ from typing import Any
 
 import torch
 
-from embodichain.extensions.models.dynamics.rwm import (
-    KinematicWorldModel,
-    KinematicWorldModelCfg,
-    TransitionReplay,
-)
+from embodichain.extensions.models.dynamics.rwm import TransitionReplay
 from embodichain.learning.dynamics import OnlineModelBasedSchedule
 from embodichain.learning.sl import SupervisedLearner
+from ..components import window_counts
+from .ema import build_ema
+from .optimizers import HiddenMuon, bind_parameters, install
+from .sampling import WindowGraph, tilted_frames
+from .symmetry import Mirror, TiedActor
 
 __all__: list[str] = []
 
 
-def model_error_weights(
-    joint_weights: tuple[float, ...], device: torch.device
-) -> tuple[float, ...] | None:
-    """Normalize joint penalties for position and velocity after the root channels."""
-    if not joint_weights:
-        return None
-    w = torch.tensor(joint_weights, device=device).clamp(0.25, 4)
-    w = w / w.mean()
-    return tuple(torch.cat((w.new_ones(12), w, w)).cpu().tolist())
-
-
-def build_model(env: Any, flow: dict, amp: bool) -> KinematicWorldModel:
-    """Keep the kinematic baseline and compact dynamics on the same state layout."""
-    model_type, config_type = KinematicWorldModel, KinematicWorldModelCfg
-    options = {}
-    if flow.get("mimic"):
-        from embodichain.extensions.models.dynamics.rwm._structured import (
-            StructuredCfg,
-            StructuredModel,
-        )
-
-        model_type, config_type = StructuredModel, StructuredCfg
-        options.update(
-            hidden_norm=flow["mimic"]["hidden_norm"], substeps=env.solver_steps
-        )
-    options["step_dt"] = env.step_dt
-    return model_type(
-        env.urdf,
-        config_type(
-            **options,
-            joint_names=env.names,
-            resting_position=tuple(env.rest.tolist()),
-            action_dim=env.task.dof,
-            context_dim=env.context_dim,
-            hidden_dims=tuple(flow["wm_hidden"]),
-            amp_bfloat16=amp,
-        ),
-    ).to(env.device)
+def learning_rate_scales(
+    cfg: dict, *, collections: int, policy_updates: int
+) -> tuple[float, float]:
+    """Return the base and actor scales at the requested schedule boundary."""
+    index = policy_updates if cfg["counter"] == "policy_updates" else collections
+    frac = cfg["final_fraction"]
+    ratio = min(1.0, index / cfg["decay_steps"])
+    scale = frac + (1 - frac) * 0.5 * (1 + math.cos(math.pi * ratio))
+    actor = cfg["actor_multiplier"]
+    progress = (index - actor["start"]) / actor["length"]
+    return scale, scale * (
+        1.0 - (1.0 - actor["final_fraction"]) * min(max(progress, 0.0), 1.0)
+    )
 
 
 class TrackingMethod:
     """Own the optimizer, symmetry and sampling choices outside the training loop."""
 
     def __init__(self, config: dict) -> None:
-        self.workflow = config
+        self.cfg = config["method"]
+        self.execution = config["execution"]
+        self.batch = config["wm_batch"]
+        self.horizon = config["wm_horizon"]
+        self.hard, self.flip = window_counts(self.cfg, self.batch)
 
     def bind(
         self,
@@ -75,78 +55,79 @@ class TrackingMethod:
         learner: SupervisedLearner,
         replay: TransitionReplay,
     ) -> None:
-        """Bind optimizers and sampling once both seeded networks exist."""
-        config = self.workflow
-        self.replay = replay
-        device = env.device
-        mimic = config.get("mimic")
-        self.hard = (
-            round(config["wm_batch"] * mimic.get("hard_fraction", 0.0)) if mimic else 0
-        )
-        self.flip = round(config["wm_batch"] * mimic["mirror_fraction"]) if mimic else 0
-        self.reflection = self.mirror = None
-        self.ema = None
-        self.tied = None
-        self._windows = self.priority = None
-        if mimic:
-            from .optimizers import HiddenMuon
-            from .symmetry import Mirror
+        """Install projection on the final optimizer before averaging its actor."""
+        self._bind_optimizers(actor, algorithm, learner)
+        self._bind_symmetry(env, actor, algorithm.optimizer)
+        self.ema = build_ema(actor, self.cfg["ema"])
+        self._bind_sampling(env, replay)
+        if env.device.type == "cuda" and self.execution["optimizer_cuda_graph"]:
+            install(learner.optimizer)
+            install(algorithm.optimizer)
 
-            if self.flip or mimic["tie_actor"]:
-                self.reflection = env.profile.reflection()
-                self.mirror = Mirror(self.reflection, device)
+    def _bind_optimizers(
+        self, actor: torch.nn.Module, algorithm: Any, learner: SupervisedLearner
+    ) -> None:
+        muon = self.cfg["muon"]
+        if muon["world_model"]:
             learner.optimizer = HiddenMuon([learner.model.net], learner.optimizer)
-            algorithm.optimizer = HiddenMuon(
-                [actor.encoder, actor.decoder], algorithm.optimizer
+        networks = [
+            getattr(actor, name)
+            for name in ("encoder", "decoder")
+            if muon["actor_" + name]
+        ]
+        if networks:
+            algorithm.optimizer = HiddenMuon(networks, algorithm.optimizer)
+        bind_parameters(learner.model, learner.optimizer)
+        bind_parameters(actor, algorithm.optimizer)
+        bind_parameters(algorithm.policy.critic, algorithm.critic_optimizer)
+
+    def _bind_symmetry(
+        self, env: Any, actor: torch.nn.Module, optimizer: torch.optim.Optimizer
+    ) -> None:
+        self.reflection = self.mirror = self.tied = None
+        tie = self.cfg["symmetry"]["tie_actor"]
+        if self.flip or tie:
+            self.reflection = env.profile.reflection()
+            self.mirror = Mirror(self.reflection, env.device)
+        if tie:
+            self.tied = TiedActor(actor, self.mirror, env.task)
+            optimizer.register_step_pre_hook(
+                lambda *_: self.tied.project(gradients=True)
             )
-            if self.hard:
-                from .sampling import tilted_frames
+            optimizer.register_step_post_hook(lambda *_: self.tied.project())
 
-                self.priority = tilted_frames(env.motion)
-            if mimic["tie_actor"]:
-                from .symmetry import TiedActor
-
-                self.tied = TiedActor(actor, self.mirror, env.task)
-                algorithm.optimizer.register_step_pre_hook(
-                    lambda *_: self.tied.project(gradients=True)
-                )
-                algorithm.optimizer.register_step_post_hook(
-                    lambda *_: self.tied.project()
-                )
-            self.ema = torch.optim.swa_utils.AveragedModel(
-                actor,
-                use_buffers=True,
-                multi_avg_fn=torch.optim.swa_utils.get_ema_multi_avg_fn(mimic["ema"]),
+    def _bind_sampling(self, env: Any, replay: TransitionReplay) -> None:
+        self.replay = replay
+        sampling = self.cfg["sampling"]
+        self.priority = None
+        if self.hard:
+            self.priority = tilted_frames(
+                env.motion, sampling["lookahead"], sampling["tilt_threshold"]
             )
-        # Reuse only fixed-shape indexing and optimizer launches. Keep the native
-        # model loss, rollout, actor gradients and critic reduction order.
-        if (
-            mimic is not None
-            and device.type == "cuda"
-            and config.get("mimic_cuda_graph", False)
-        ):
-            from .sampling import WindowGraph
-            from .optimizers import install
-
+        self._windows = None
+        if env.device.type == "cuda" and self.execution["replay_cuda_graph"]:
             self._windows = WindowGraph(
                 replay,
-                config["wm_batch"],
-                config["wm_horizon"],
+                self.batch,
+                self.horizon,
                 mirror=self.mirror,
                 priority=self.priority,
                 hard=self.hard,
                 flip=self.flip,
             )
-            install(learner.optimizer)
-            install(algorithm.optimizer)
 
-    def windows(self, batch: int, horizon: int) -> dict[str, torch.Tensor]:
-        """Select intact rows before updating measured-data statistics."""
+    @property
+    def replay_status(self) -> str:
+        """Report graph coverage for the complete-window sampler."""
+        return self._windows.graph_status if self._windows is not None else "eager"
+
+    def windows(self) -> dict[str, torch.Tensor]:
+        """Select intact rows before augmentation and measured-data statistics."""
         if self._windows is not None:
-            return self._windows(batch, horizon)
+            return self._windows()
         windows = self.replay.sample_complete_windows(
-            batch,
-            horizon,
+            self.batch,
+            self.horizon,
             preferred_frames=self.priority,
             preferred_count=self.hard,
         )
@@ -160,21 +141,13 @@ class TrackingMethod:
         groups: list[tuple[torch.optim.Optimizer, list[float]]],
         actor_optimizer: torch.optim.Optimizer,
     ) -> None:
-        """Decay by policy update for compact methods and by collection for the baseline."""
-        cfg = self.workflow
-        frac = cfg["lr_final_fraction"]
-        mimic = cfg.get("mimic")
-        index = schedule.policy_updates if mimic else schedule.iterations
-        ratio = min(1.0, index / cfg["lr_decay_steps"])
-        scale = frac + (1 - frac) * 0.5 * (1 + math.cos(math.pi * ratio))
+        """Use one explicit time base for the cosine and optional actor multiplier."""
+        base, actor = learning_rate_scales(
+            self.cfg["lr_schedule"],
+            collections=schedule.iterations,
+            policy_updates=schedule.policy_updates,
+        )
         for optimizer, rates in groups:
-            multiplier = scale
-            if mimic and optimizer is actor_optimizer:
-                progress = (index - mimic["actor_decay_start"]) / mimic[
-                    "actor_decay_length"
-                ]
-                multiplier *= 1.0 - (1.0 - mimic["actor_final_fraction"]) * min(
-                    max(progress, 0.0), 1.0
-                )
+            multiplier = actor if optimizer is actor_optimizer else base
             for group, lr in zip(optimizer.param_groups, rates, strict=True):
                 group["lr"] = lr * multiplier

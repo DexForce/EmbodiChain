@@ -1,0 +1,9 @@
+trainer:
+  gym_config: null
+workflow:
+  preset: blinkmimic
+  method:
+    muon:
+      actor_encoder: true
+      actor_decoder: true
+      world_model: false

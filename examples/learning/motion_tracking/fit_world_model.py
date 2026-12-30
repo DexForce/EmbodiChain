@@ -35,7 +35,7 @@ from embodichain.extensions.models.dynamics.rwm import (
     RobotWorldModelObjective,
     replay_supervised_batch,
 )
-from embodichain.extensions.tasks.locomotion.tracking._training.learning.method import (
+from embodichain.extensions.tasks.locomotion.tracking._training.world import (
     model_error_weights,
 )
 from embodichain.extensions.tasks.locomotion.tracking.motion_tracking import (
