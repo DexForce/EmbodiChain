@@ -54,7 +54,7 @@ from embodichain.extensions.benchmarks.motion_generation.collision import (
 
 
 def test_builtin_robots_resolve_without_simulator() -> None:
-    assert BUILTIN_ROBOT_IDS == ("franka", "piper", "ur5", "tianji_left", "w1")
+    assert BUILTIN_ROBOT_IDS == ("franka", "piper", "ur5", "tianji_left", "w1_left")
     for rid in BUILTIN_ROBOT_IDS:
         robot = resolve_benchmark_robot(rid)
         assert robot.robot_id == rid
@@ -75,12 +75,13 @@ def test_three_tier_suites_have_expected_uniform_workloads() -> None:
     for tier, expected_off, expected_on, expected_b in (
         ("smoke", 48, 60, 4),
         ("standard", 480, 576, 16),
-        ("full", 1920, 2304, 16),
+        ("full", 2176, 2560, 16),
     ):
         assert f"all_robots_{tier}" in names
         all_s = load_suite(f"all_robots_{tier}")
         assert len(all_s) == 5
         for s in all_s:
+            assert s.online_sample_dt_s == 0.01
             for t in s.tracks:
                 assert t.batch_size == expected_b
             off = sum(
@@ -315,14 +316,14 @@ def test_end_to_end_offline_and_online_baselines_and_cli(tmp_path: Path) -> None
     prep = cli_main(
         [
             "--suite",
-            "w1_smoke",
+            "w1_left_smoke",
             "--prepare-only",
             "--corpus-root",
             str(tmp_path / "cli_corpora"),
         ]
     )
     assert prep is not None
-    assert "w1_smoke" in prep.corpus_digests
+    assert "w1_left_smoke" in prep.corpus_digests
 
 
 def test_vectorized_online_runner_multi_waypoint_switch_and_hold() -> None:
@@ -385,6 +386,41 @@ def test_vectorized_online_runner_multi_waypoint_switch_and_hold() -> None:
     wp_trace = run_online_case(ctrl, wp_case, ctx, max_steps_per_goal=60)
     wp_out = evaluate_online_trace(wp_case, wp_trace, robot, method_id="dls_servo")
     assert all(o.success and o.goals_reached and o.limits_satisfied for o in wp_out)
+
+    # Only the interior samples pass the joint waypoint. A stop with the
+    # same geometry must not advance. Exercise the real NMG adapter with a
+    # deterministic command in place of a downloaded model.
+    from dataclasses import replace
+    from types import SimpleNamespace
+
+    def sampled_step(obs, targets, state, *, sample_dt, **kwargs):
+        assert sample_dt == 0.01
+        assert targets["valid"].tolist() == [[True, True]] * 2
+        assert targets["joint_required"].tolist() == [[True, False]] * 2
+        assert targets["position_required"].tolist() == [[False, True]] * 2
+        torch.testing.assert_close(targets["target_position"][:, 1], fk2.tcp_position)
+        q = obs["joint_position"]
+        samples = torch.stack([q + (q2 - q) * (i / 5) for i in range(1, 6)], dim=1)
+        return (
+            SimpleNamespace(
+                joint_position_samples=samples,
+                joint_velocity_samples=torch.zeros_like(samples),
+            ),
+            state,
+        )
+
+    nmg = create_online_controller(
+        MethodSpec(id="nmg_online", adapter="nmg_online", mode="online"), ctx
+    )
+    nmg._model = SimpleNamespace(
+        window_capacity=2, init_state=lambda q, v: None, step=sampled_step
+    )
+    fly = run_online_case(nmg, wp_case, ctx, max_steps_per_goal=1)
+    assert fly.reported_success.all() and fly.first_completion_step.tolist() == [5, 5]
+    stops = replace(wp_case, goal_stop_required=(True, True))
+    assert not run_online_case(
+        nmg, stops, ctx, max_steps_per_goal=1
+    ).reported_success.any()
 
     # 2. Active post-arrival hold window (hold_duration_s = 0.25s = 5 control ticks)
     hold_case = MotionCase(
@@ -869,6 +905,78 @@ def test_hold_stability_requires_full_post_completion_hold_duration() -> None:
     assert o_late.hold_stable is False
     assert not o_late.success
     assert o_late.failure_reason == "hold_unstable"
+    assert not o_late.hold_duration_covered
+
+
+def test_precision_tiers_use_full_hold_errors_and_reject_false_unreachable() -> None:
+    from embodichain.extensions.benchmarks.motion_generation.contracts import (
+        OnlineRolloutTrace,
+    )
+    from embodichain.extensions.benchmarks.motion_generation.reporting import (
+        summarize_method_outcomes,
+    )
+
+    robot = resolve_benchmark_robot("franka")
+    kin = robot.kinematics()
+    q = torch.tensor([[0.0, -0.4, 0.0, -1.9, 0.0, 1.5, 0.7]]).repeat(3, 1)
+    fk = kin.forward(q)
+    goals = fk.tcp_position.clone()
+    goals[0, 0] += 0.007  # Constant 7 mm error, never declared complete at 5 mm.
+    case = MotionCase(
+        case_id="hold_tiers",
+        robot_id="franka",
+        track="hold_stability",
+        stratum="start_at_goal",
+        seed=12,
+        batch_size=3,
+        num_goals=1,
+        start_qpos=q,
+        start_qvel=torch.zeros_like(q),
+        goal_modalities=("position",),
+        goal_qpos=q.unsqueeze(1),
+        goal_position=goals.unsqueeze(1),
+        goal_quaternion=fk.tcp_quaternion.unsqueeze(1),
+        goal_stop_required=(True,),
+        reachable=torch.ones(3, dtype=torch.bool),
+        limits=MotionLimitSpec(
+            robot.velocity_limit_rad_s, robot.acceleration_limit_rad_s2
+        ),
+        hold_duration_s=0.5,
+    )
+    positions = q.unsqueeze(1).repeat(1, 3, 1)
+    # Rotate about the base by a 3 mm TCP arc, returning exactly to the goal.
+    positions[1, 1, 0] += 0.003 / torch.linalg.vector_norm(goals[1, :2])
+    trace = OnlineRolloutTrace(
+        positions=positions,
+        velocities=torch.zeros_like(positions),
+        time_deltas=torch.tensor([[0.0, 0.25, 0.25]]).repeat(3, 1),
+        valid_steps=torch.full((3,), 3),
+        reported_success=torch.tensor([False, True, False]),
+        reported_unreachable=torch.tensor([False, False, True]),
+        first_completion_step=torch.tensor([-1, 0, -1]),
+        step_latencies_ms=(1.0, 1.0),
+    )
+    rows = evaluate_online_trace(case, trace, robot, method_id="ctrl")
+    assert not rows[0].hold_stable
+    assert rows[0].hold_max_pos_err_mm == pytest.approx(7, abs=0.01)
+    assert rows[1].hold_stable and rows[1].hold_max_pos_err_mm is not None
+    assert 2 < rows[1].hold_max_pos_err_mm < 5
+    assert rows[2].hold_stable
+    assert rows[2].failure_reason == "false_unreachable_rejection"
+    spec = MethodSpec(id="ctrl", adapter="dls_servo", mode="online")
+    for row, expected in zip(rows, [(1, 0, 0), (1, 1, 0), (0, 0, 0)], strict=True):
+        summary = summarize_method_outcomes("tiers", "franka", spec, [row])
+        track = summary.by_track["hold_stability"]
+        assert (
+            summary.tier_10mm_rate,
+            summary.tier_5mm_rate,
+            summary.tier_2mm_rate,
+        ) == expected
+        assert (
+            track["tier_10mm_rate"],
+            track["tier_5mm_rate"],
+            track["tier_2mm_rate"],
+        ) == expected
 
 
 def test_dynamic_switch_with_substeps_uses_actual_switch_sample_index() -> None:
@@ -1066,6 +1174,30 @@ def test_nmg_nominal_defaults_to_unretimed_and_separates_geometric_verdict() -> 
     _ = planner.plan(tight_case)
     _ = off_planner.plan(tight_case)
     assert seen_rollout_kwargs == [(None, None), (None, None)]
+
+    # The nominal path must use the same finer grid for detection and timestamps.
+    from dataclasses import replace
+    from unittest.mock import Mock
+
+    multi = replace(
+        case,
+        track="multi_waypoint",
+        num_goals=2,
+        goal_modalities=("joint", "joint"),
+        goal_stop_required=(False, True),
+        goal_qpos=torch.stack((0.5 * (q0 + q1), q1), dim=1),
+        goal_position=case.goal_position.repeat(1, 2, 1),
+        goal_quaternion=case.goal_quaternion.repeat(1, 2, 1),
+    )
+    recorder = Mock(side_effect=_recording_rollout)
+    planner._model = SimpleNamespace(rollout=recorder)
+    for research in (False, True):
+        planner._is_research = research
+        result = planner.plan(multi)
+        assert recorder.call_args.kwargs["sample_dt"] == pytest.approx(0.01)
+        torch.testing.assert_close(
+            result.time_deltas, torch.tensor([[0.0, 0.01, 0.01]])
+        )
 
 
 def test_compare_reports_detects_mismatched_track_subsets_and_configclass_api(
@@ -1379,10 +1511,10 @@ def test_w1_time_feasibility_non_degenerate_ur5_corpus_tamper_and_protocol_diff(
     )
 
     # (#6) W1 smoke & standard joint tasks must all be kinodynamically achievable within online_max_steps_per_goal
-    w1 = resolve_benchmark_robot("w1")
+    w1 = resolve_benchmark_robot("w1_left")
     v_w1 = torch.tensor(w1.velocity_limit_rad_s, dtype=torch.float32)
     a_w1 = torch.tensor(w1.acceleration_limit_rad_s2, dtype=torch.float32)
-    for w1_suite_name in ("w1_smoke", "w1_standard"):
+    for w1_suite_name in ("w1_left_smoke", "w1_left_standard"):
         w1_suite = load_suite(w1_suite_name)[0]
         budget_s = w1_suite.online_max_steps_per_goal * w1.control_dt_s
         for case in generate_suite_cases(w1_suite):
@@ -1672,7 +1804,7 @@ def test_round2_protocol_orthogonality_clearance_tolerances_asset_free_load_and_
 
     with monkeypatch.context() as mp:
         mp.setattr(robots_mod, "_resolve_asset_locator", _boom_locator)
-        for s_name in ("franka_smoke", "w1_standard", "all_robots_smoke"):
+        for s_name in ("franka_smoke", "w1_left_standard", "all_robots_smoke"):
             loaded_suites = load_suite(s_name)
             assert len(loaded_suites) >= 1
 
@@ -2041,3 +2173,80 @@ def test_curobo_sphere_cache_isolation_and_protocol_comparability(
             (Path(autofit_dir) / "fixed_key.yml").read_text(encoding="utf-8")
         )
         assert autofit_loaded["robot_cfg"]["kinematics"]["collision_spheres"] != spheres
+
+
+def test_docking_5mm_vs_passthrough_10mm_and_precision_tiers() -> None:
+    tol = ToleranceSpec()
+    assert tol.position_m == 0.005
+    assert tol.orientation_rad == 0.05
+    assert tol.stop_velocity_rad_s == 0.025
+    assert tol.pass_through_position_m == 0.010
+    assert tol.pass_through_orientation_rad == 0.10
+
+    robot = resolve_benchmark_robot("franka")
+    kin = robot.kinematics()
+    q0 = torch.tensor([[0.0, -0.4, 0.0, -1.9, 0.0, 1.5, 0.7]], dtype=torch.float32)
+    q1 = q0 + torch.tensor([[0.08, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0]], dtype=torch.float32)
+    q2 = q0 + torch.tensor([[0.16, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0]], dtype=torch.float32)
+    fk1 = kin.forward(q1)
+    fk2 = kin.forward(q2)
+    limits = MotionLimitSpec(
+        robot.velocity_limit_rad_s, robot.acceleration_limit_rad_s2
+    )
+
+    # Goal 0 is pass-through (stop_required=False): offset waypoint by 7.5 mm (passes 10mm pass-through, would fail 5mm docking)
+    # Goal 1 is terminal stop (stop_required=True): exact arrival (0 mm) -> overall case succeeds & hits tier_2mm_rate!
+    g0_pos_shifted = fk1.tcp_position + torch.tensor(
+        [[0.0075, 0.0, 0.0]], dtype=torch.float32
+    )
+    case = MotionCase(
+        case_id="pt_vs_dock",
+        robot_id="franka",
+        track="multi_waypoint",
+        stratum="interior",
+        seed=77,
+        batch_size=1,
+        num_goals=2,
+        start_qpos=q0,
+        start_qvel=torch.zeros_like(q0),
+        goal_modalities=("position", "pose"),
+        goal_qpos=torch.stack((q1, q2), dim=1),
+        goal_position=torch.stack((g0_pos_shifted, fk2.tcp_position), dim=1),
+        goal_quaternion=torch.stack((fk1.tcp_quaternion, fk2.tcp_quaternion), dim=1),
+        goal_stop_required=(False, True),
+        reachable=torch.tensor([True]),
+        limits=limits,
+    )
+    # Smooth slow 3-step trajectory through q0 -> q1 -> q2 -> q2
+    out = OfflinePlanOutput(
+        positions=torch.stack((q0, q1, q2, q2), dim=1),
+        velocities=torch.stack(
+            (
+                torch.zeros_like(q0),
+                (q1 - q0) / 1.0,
+                torch.zeros_like(q0),
+                torch.zeros_like(q0),
+            ),
+            dim=1,
+        ),
+        time_deltas=torch.tensor([[0.0, 1.0, 1.0, 0.5]]),
+        valid_steps=torch.tensor([4]),
+        reported_success=torch.tensor([True]),
+    )
+    outcomes = evaluate_offline_output(case, out, robot, method_id="cand")
+    assert outcomes[0].success
+    assert outcomes[0].goals_reached
+
+    from embodichain.extensions.benchmarks.motion_generation.reporting import (
+        summarize_method_outcomes,
+    )
+
+    summary = summarize_method_outcomes(
+        "franka_test",
+        "franka",
+        MethodSpec(id="cand", adapter="nmg_offline", mode="offline"),
+        outcomes,
+    )
+    assert summary.tier_10mm_rate == 1.0
+    assert summary.tier_5mm_rate == 1.0
+    assert summary.tier_2mm_rate == 1.0

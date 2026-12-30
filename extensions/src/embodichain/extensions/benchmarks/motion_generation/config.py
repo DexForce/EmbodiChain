@@ -60,7 +60,7 @@ __all__ = [
     "stable_config_sha256",
 ]
 
-_CORPUS_SIGNATURE_VERSION = 2
+_CORPUS_SIGNATURE_VERSION = 3
 _VALID_TRACK_MODALITIES: tuple[str, ...] = (*VALID_MODALITIES, "mixed")
 
 _SUITES_DIR = Path(__file__).parent / "suites"

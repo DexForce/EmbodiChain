@@ -165,23 +165,11 @@ def _warmup_compiled_model(
                 ),
                 "tcp_quaternion": quat,
             }
+            # step() pads the active pose to the model's window capacity.
             tgt = {
-                "target_position": torch.zeros(
-                    (b_warm, 3), dtype=torch.float32, device=device
-                ),
+                "target_position": obs["tcp_position"],
                 "target_quaternion": quat,
-                "target_joint_position": q,
-                "position_required": torch.ones(
-                    (b_warm,), dtype=torch.bool, device=device
-                ),
-                "orientation_required": torch.ones(
-                    (b_warm,), dtype=torch.bool, device=device
-                ),
-                "joint_required": torch.zeros(
-                    (b_warm,), dtype=torch.bool, device=device
-                ),
-                "stop_required": torch.ones((b_warm,), dtype=torch.bool, device=device),
-                "valid": torch.ones((b_warm,), dtype=torch.bool, device=device),
+                "stop_required": True,
             }
             _ = model.step(obs, tgt, st, sample_dt=sample_dt)
     if device.type == "cuda":
@@ -221,7 +209,8 @@ def _load_nmg_runtime(
     use_compile: bool = False,
     sample_dt: float | None = None,
     steps_per_goal: int = 75,
-    goal_capacity: int = 16,
+    goal_capacity: int = 32,
+    tolerances: Any = None,
 ) -> tuple[Any, bool, dict[str, Any]]:
     """Instantiate ``(NeuralMotionGenerator, is_research_runtime, runtime_info)`` cleanly in-process."""
     bundle_path = params.get("bundle_path")
@@ -233,13 +222,32 @@ def _load_nmg_runtime(
         probe_params, use_compile=use_compile, is_research=is_research
     )
 
+    tol_kwargs: dict[str, Any] = {}
+    if tolerances is not None:
+        tol_kwargs = {
+            "position_tolerance_m": float(tolerances.position_m),
+            "orientation_tolerance_rad": float(tolerances.orientation_rad),
+            "joint_tolerance_rad": float(tolerances.joint_rad),
+            "stop_velocity_tolerance_rad_s": float(tolerances.stop_velocity_rad_s),
+            "pass_through_position_tolerance_m": float(
+                tolerances.pass_through_position_m
+            ),
+            "pass_through_orientation_tolerance_rad": float(
+                tolerances.pass_through_orientation_rad
+            ),
+            "pass_through_joint_tolerance_rad": float(
+                tolerances.pass_through_joint_rad
+            ),
+        }
+
     if is_research:
         from nmg.configuration import TaskConfig as NmgTaskConfig
         from nmg.deployment import NeuralMotionGenerator as ResearchNMG
 
         task = NmgTaskConfig(
-            goal_capacity=max(goal_capacity, 8),
+            goal_capacity=max(goal_capacity, 32),
             steps_per_goal=steps_per_goal,
+            **tol_kwargs,
         )
         if bundle_path:
             model = ResearchNMG.from_bundle(
@@ -260,8 +268,9 @@ def _load_nmg_runtime(
             )
     else:
         ec_task = EcTaskConfig(
-            goal_capacity=max(goal_capacity, 8),
+            goal_capacity=max(goal_capacity, 32),
             steps_per_goal=steps_per_goal,
+            **tol_kwargs,
         )
         if bundle_path:
             model = EcNeuralMotionGenerator.from_bundle(
@@ -354,6 +363,7 @@ class NmgOfflinePlanner(OfflinePlanner):
             use_compile=use_compile,
             sample_dt=None,
             steps_per_goal=steps_per_goal,
+            tolerances=self.context.tolerances,
         )
 
     def plan(self, case: MotionCase) -> OfflinePlanOutput:
@@ -382,36 +392,40 @@ class NmgOfflinePlanner(OfflinePlanner):
             (c.batch_size,), c.num_goals, dtype=torch.int64, device=dev
         )
         safe_goal_q = torch.nan_to_num(c.goal_qpos, nan=0.0)
+        goal_stop_req = (
+            torch.tensor(c.goal_stop_required, dtype=torch.bool, device=dev)
+            .unsqueeze(0)
+            .expand(c.batch_size, -1)
+            .contiguous()
+        )
 
         if dev.type == "cuda":
             torch.cuda.synchronize(dev)
         t0 = time.perf_counter()
 
-        if self._is_research:
-            ro = self._model.rollout(
-                c.start_qpos,
-                goal_position=c.goal_position,
-                goal_quaternion=c.goal_quaternion,
-                goal_joint_position=safe_goal_q,
-                goal_mask=goal_mask,
-                goal_count=goal_count,
-                forward_kinematics=kin.forward_tcp_matrix,
-                velocity_limit=roll_v,
-                acceleration_limit=roll_a,
-                retime="none",
-            )
-        else:
-            ro = self._model.rollout(
-                c.start_qpos,
-                goal_position=c.goal_position,
-                goal_quaternion=c.goal_quaternion,
-                goal_joint_position=safe_goal_q,
-                goal_mask=goal_mask,
-                goal_count=goal_count,
-                forward_kinematics=kin.forward_tcp_matrix,
-                velocity_limit=roll_v,
-                acceleration_limit=roll_a,
-            )
+        # A fly-through can occur between control ticks. Detect it before
+        # advancing the policy, even when the path is retimed afterwards.
+        ctrl_dt = float(self.context.control_dt_s)
+        rollout_dt = None
+        if not all(c.goal_stop_required) and sample_dt < ctrl_dt:
+            if sample_dt <= 0:
+                raise ValueError("sample_dt must be positive")
+            # A retiming bound need not divide the model period exactly.
+            rollout_dt = ctrl_dt / math.ceil(ctrl_dt / sample_dt - 1e-9)
+        ro = self._model.rollout(
+            c.start_qpos,
+            goal_position=c.goal_position,
+            goal_quaternion=c.goal_quaternion,
+            goal_joint_position=safe_goal_q,
+            goal_mask=goal_mask,
+            goal_count=goal_count,
+            goal_stop_required=goal_stop_req,
+            forward_kinematics=kin.forward_tcp_matrix,
+            velocity_limit=roll_v,
+            acceleration_limit=roll_a,
+            sample_dt=rollout_dt,
+            **({"retime": "none"} if self._is_research else {}),
+        )
         raw_pos = ro.positions
         raw_len = ro.lengths
         raw_arr = ro.arrival_indices
@@ -426,7 +440,7 @@ class NmgOfflinePlanner(OfflinePlanner):
             step_cols = torch.arange(t_max, dtype=torch.int64, device=dev).unsqueeze(0)
             dt.masked_fill_(
                 (step_cols >= 1) & (step_cols < raw_len.to(torch.int64).unsqueeze(1)),
-                float(self.context.control_dt_s),
+                rollout_dt if rollout_dt is not None else ctrl_dt,
             )
             return OfflinePlanOutput(
                 positions=raw_pos,
@@ -568,6 +582,7 @@ class NmgOnlineController(OnlineController):
             use_compile=use_compile,
             sample_dt=self.context.online_sample_dt_s,
             steps_per_goal=steps_per_goal,
+            tolerances=self.context.tolerances,
         )
 
     def reset(self, case: MotionCase) -> Any:
@@ -611,9 +626,8 @@ class NmgOnlineController(OnlineController):
         kin = self.context.kinematics
         pos_tol = float(self.context.tolerances.position_m)
         joint_tol = float(self.context.tolerances.joint_rad)
-        pos_norm = torch.linalg.vector_norm(
-            torch.nan_to_num(target.target_position, nan=0.0), dim=-1
-        )
+        safe_position = torch.nan_to_num(target.target_position, nan=0.0)
+        pos_norm = torch.linalg.vector_norm(safe_position, dim=-1)
         cart_unreach = (
             target.valid
             & target.modality_position_required
@@ -634,16 +648,54 @@ class NmgOnlineController(OnlineController):
         )
         pre_unreach = cart_unreach | joint_unreach
 
-        tgt_map: dict[str, torch.Tensor | bool] = {
-            "target_position": target.target_position,
+        w_cap = int(
+            getattr(getattr(self._model, "bundle", None), "window_capacity", 0)
+            or getattr(self._model, "window_capacity", 1)
+        )
+        cur_valid = target.valid & (~pre_unreach)
+        # The benchmark exposes at most one future goal. Let the runtime
+        # pad the remaining capacity exactly as it does for direct callers.
+        tgt_map: dict[str, torch.Tensor] = {
+            "target_position": safe_position,
             "target_quaternion": target.target_quaternion,
             "target_joint_position": safe_q_tgt,
             "position_required": target.modality_position_required,
             "orientation_required": target.modality_orientation_required,
             "joint_required": target.modality_joint_required,
             "stop_required": target.stop_required,
-            "valid": target.valid & (~pre_unreach),
+            "valid": cur_valid,
         }
+        if (
+            w_cap > 1
+            and target.next_valid is not None
+            and any(
+                item is not None
+                for item in (
+                    target.next_target_position,
+                    target.next_target_quaternion,
+                    target.next_target_qpos,
+                )
+            )
+        ):
+            valid = torch.stack((cur_valid, target.next_valid & cur_valid), dim=1)
+            tgt_map["valid"] = valid
+            for key, future in (
+                ("target_position", target.next_target_position),
+                ("target_quaternion", target.next_target_quaternion),
+                ("target_joint_position", target.next_target_qpos),
+            ):
+                if future is not None:
+                    if key != "target_quaternion":
+                        future = torch.nan_to_num(future, nan=0.0)
+                    tgt_map[key] = torch.stack((tgt_map[key], future), dim=1)
+            for key, future in (
+                ("position_required", target.next_modality_position_required),
+                ("orientation_required", target.next_modality_orientation_required),
+                ("joint_required", target.next_modality_joint_required),
+                ("stop_required", target.next_stop_required),
+            ):
+                flag = torch.zeros_like(cur_valid) if future is None else future
+                tgt_map[key] = torch.stack((tgt_map[key], flag), dim=1) & valid
         l_key = (limits.velocity_rad_s, limits.acceleration_rad_s2)
         if (
             self._cached_limits_key == l_key

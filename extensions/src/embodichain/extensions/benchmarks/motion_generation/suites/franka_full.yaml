@@ -4,8 +4,9 @@
 name: franka_full
 robot_id: franka
 seed: 4026
-description: 'Release and paper evaluation suite for franka (uniform B=16: 1,920 offline
-  / 2,304 online paired rows).'
+description: 'Release and paper evaluation suite for franka (uniform B=16: 2,176 offline
+  / 2,560 online paired rows).'
+online_sample_dt_s: 0.01
 online_max_steps_per_goal: 80
 warmup_cases: 1
 tracks:
@@ -37,6 +38,7 @@ tracks:
   - 2
   - 4
   - 8
+  - 16
   strata:
   - interior
   - short_approach

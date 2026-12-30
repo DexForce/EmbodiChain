@@ -3426,7 +3426,7 @@
       ]
     },
     "b0f4f34838ac3ebe3795a0de8799979db029feb4efd7322e61fd21edf25532f9": {
-      "robot_id": "w1",
+      "robot_id": "w1_left",
       "asset_sha256": "7d673bbb88046574d77a150e3a0ea8861ed6a9d8d625cc74dfc345210b2c1cf2",
       "frame_indices": [
         1,

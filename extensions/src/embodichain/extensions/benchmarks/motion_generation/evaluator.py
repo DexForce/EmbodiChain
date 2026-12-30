@@ -723,13 +723,18 @@ def _evaluate_common(
                 goal_p_cpu[row, k],
                 goal_quat_cpu[row, k],
             )
+            p_lim = tol.position_m if stop_req else tol.pass_through_position_m
+            r_lim = (
+                tol.orientation_rad if stop_req else tol.pass_through_orientation_rad
+            )
+            j_lim = tol.joint_rad if stop_req else tol.pass_through_joint_rad
             sat = torch.ones((l_cnt,), dtype=torch.bool)
             if p_err is not None:
-                sat &= p_err <= tol.position_m
+                sat &= p_err <= p_lim
             if r_err is not None:
-                sat &= r_err <= tol.orientation_rad
+                sat &= r_err <= r_lim
             if j_err is not None:
-                sat &= j_err <= tol.joint_rad
+                sat &= j_err <= j_lim
             if stop_req and timing_is_solved:
                 sat &= speeds <= tol.stop_velocity_rad_s
 
@@ -780,18 +785,24 @@ def _evaluate_common(
             float(j_last[0].item()) if (is_reachable and j_last is not None) else None
         )
 
+        last_stop = case.goal_stop_required[k_last]
+        last_p_lim = tol.position_m if last_stop else tol.pass_through_position_m
+        last_r_lim = (
+            tol.orientation_rad if last_stop else tol.pass_through_orientation_rad
+        )
+        last_j_lim = tol.joint_rad if last_stop else tol.pass_through_joint_rad
         terminal_geom_ok = True
         if p_last is not None:
             terminal_geom_ok = terminal_geom_ok and bool(
-                (p_last[0] <= tol.position_m).item()
+                (p_last[0] <= last_p_lim).item()
             )
         if r_last is not None:
             terminal_geom_ok = terminal_geom_ok and bool(
-                (r_last[0] <= tol.orientation_rad).item()
+                (r_last[0] <= last_r_lim).item()
             )
         if j_last is not None:
             terminal_geom_ok = terminal_geom_ok and bool(
-                (j_last[0] <= tol.joint_rad).item()
+                (j_last[0] <= last_j_lim).item()
             )
         terminal_speed_ok = (
             (not timing_is_solved)
@@ -807,12 +818,25 @@ def _evaluate_common(
         hold_stable: bool | None = None
         hold_max_speed: float | None = None
         hold_max_drift_mm: float | None = None
+        hold_max_pos_mm = hold_max_rot_deg = hold_max_joint_rad = None
+        duration_covered = False
         if hold_checked:
             comp_idx = (
                 first_comp_list[row]
                 if first_comp_list is not None and first_comp_list[row] >= 0
                 else (arrival_indices[-1] if goals_reached and arrival_indices else -1)
             )
+            has_completion = comp_idx >= 0
+            if not has_completion and completed_count == len(active_goal_indices) - 1:
+                # A looser tier can hold without ever reaching the suite tolerance.
+                # Require a full terminal window after all preceding waypoints.
+                elapsed = dt_row64.cumsum(0)
+                latest_start = elapsed[-1] - case.hold_duration_s + 1e-5
+                comp_idx = (
+                    int(torch.searchsorted(elapsed, latest_start, right=True)) - 1
+                )
+                if comp_idx < search_from:
+                    comp_idx = -1
             if comp_idx < 0 or comp_idx >= l_cnt:
                 hold_stable = False
             else:
@@ -836,19 +860,24 @@ def _evaluate_common(
                 )
                 geom_all = True
                 if p_win is not None:
-                    geom_all = geom_all and bool((p_win <= tol.position_m).all().item())
+                    peak_pos = p_win.amax()
+                    hold_max_pos_mm = float(peak_pos) * 1e3
+                    geom_all = geom_all and bool(peak_pos <= tol.position_m)
                 if r_win is not None:
-                    geom_all = geom_all and bool(
-                        (r_win <= tol.orientation_rad).all().item()
-                    )
+                    peak_rot = r_win.amax()
+                    hold_max_rot_deg = float(peak_rot) * _RAD_TO_DEG
+                    geom_all = geom_all and bool(peak_rot <= tol.orientation_rad)
                 if j_win is not None:
-                    geom_all = geom_all and bool((j_win <= tol.joint_rad).all().item())
+                    peak_joint = j_win.amax()
+                    hold_max_joint_rad = float(peak_joint)
+                    geom_all = geom_all and bool(peak_joint <= tol.joint_rad)
                 held_duration_s = float(dt_row64[comp_idx + 1 :].sum().item())
                 duration_covered = (held_duration_s + 1e-5) >= float(
                     case.hold_duration_s
                 )
                 hold_stable = (
-                    duration_covered
+                    has_completion
+                    and duration_covered
                     and geom_all
                     and (hold_max_speed <= tol.stop_velocity_rad_s)
                 )
@@ -938,6 +967,10 @@ def _evaluate_common(
                 hold_stable=hold_stable,
                 hold_max_speed_rad_s=hold_max_speed,
                 hold_max_pos_drift_mm=hold_max_drift_mm,
+                hold_duration_covered=duration_covered,
+                hold_max_pos_err_mm=hold_max_pos_mm,
+                hold_max_rot_err_deg=hold_max_rot_deg,
+                hold_max_joint_err_rad=hold_max_joint_rad,
                 tcp_excursion_mm=tcp_excursion_mm,
                 joint_bounds_satisfied=joint_bounds_ok,
                 velocity_satisfied=vel_ok,
