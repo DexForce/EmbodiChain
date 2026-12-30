@@ -1225,7 +1225,10 @@ def main(argv: Sequence[str] | None = None) -> None:
     elif args.subcommand == "info":
         _handle_info(args, parser)
     elif args.subcommand == "prepare":
-        _handle_prepare(args, parser)
+        from embodichain.data._asset_registry import _asset_access
+
+        with _asset_access(offline=args.offline):
+            _handle_prepare(args, parser)
     elif args.subcommand == "run":
         _handle_run(args, parser)
     else:  # pragma: no cover

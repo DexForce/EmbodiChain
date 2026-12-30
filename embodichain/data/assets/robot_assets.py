@@ -222,15 +222,16 @@ class KUKA(EmbodiChainDataset):
         >>> print(get_data_path("KUKA/KR6_R900_sixx/KR6_R900_sixx.urdf"))
     """
 
+    cache_prefix = "KUKAV2"
+
     def __init__(self, data_root: str = None):
         data_descriptor = o3d.data.DataDescriptor(
             os.path.join(EMBODICHAIN_DOWNLOAD_PREFIX, robot_assets, "KUKA_v2.zip"),
             "7397efc7afcbe4fc888700ec2ec70207",
         )
-        prefix = f"{type(self).__name__}V2"
         path = EMBODICHAIN_DEFAULT_DATA_ROOT if data_root is None else data_root
 
-        super().__init__(prefix, data_descriptor, path)
+        super().__init__(self.cache_prefix, data_descriptor, path)
 
 
 class Fanuc(EmbodiChainDataset):
@@ -344,15 +345,16 @@ class Hans(EmbodiChainDataset):
         >>> print(get_data_path("Hans/E10/E10.urdf"))
     """
 
+    cache_prefix = "HansV2"
+
     def __init__(self, data_root: str = None):
         data_descriptor = o3d.data.DataDescriptor(
             os.path.join(EMBODICHAIN_DOWNLOAD_PREFIX, robot_assets, "Hans_v2.zip"),
             "8b2a30baaf46c5b0aee0ba2850a136ac",
         )
-        prefix = f"{type(self).__name__}V2"
         path = EMBODICHAIN_DEFAULT_DATA_ROOT if data_root is None else data_root
 
-        super().__init__(prefix, data_descriptor, path)
+        super().__init__(self.cache_prefix, data_descriptor, path)
 
 
 class Aubo(EmbodiChainDataset):

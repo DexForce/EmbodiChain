@@ -25,6 +25,7 @@ from dataclasses import field
 from pathlib import Path
 from typing import Any
 
+from embodichain.data._asset_registry import _asset_access
 from embodichain.policy_registry import PolicySpec, load_policy_manifest
 from embodichain.utils import configclass
 
@@ -275,6 +276,28 @@ def compose_from_yaml(
 ) -> tuple[ComposedRobotPolicy, RobotPolicyCfg]:
     """Load a declarative Robot-Policy YAML and build its :class:`ComposedRobotPolicy`."""
     cfg = load_robot_policy_config(path)
+    with _asset_access(offline=cfg.runtime.offline or not cfg.runtime.auto_prepare):
+        composed = _compose_config(
+            cfg,
+            robot_overrides=robot_overrides,
+            policy_overrides=policy_overrides,
+            physics_backend=physics_backend,
+            scenario=scenario,
+            cache_dir=cache_dir,
+        )
+    return composed, cfg
+
+
+def _compose_config(
+    cfg: RobotPolicyCfg,
+    *,
+    robot_overrides: Mapping[str, Any] | None,
+    policy_overrides: Mapping[str, Any] | None,
+    physics_backend: str | None,
+    scenario: str | None,
+    cache_dir: str | Path | None,
+) -> ComposedRobotPolicy:
+    """Compose a validated config inside its caller's asset access scope."""
     selected_policy: str | PolicySpec | None
     if cfg.policy.manifest is not None:
         selected_policy = load_policy_manifest(cfg.policy.manifest)
@@ -307,7 +330,7 @@ def compose_from_yaml(
     if cfg.policy.command is not None:
         merged_policy_overrides.setdefault("command", tuple(cfg.policy.command))
 
-    composed = compose_robot_policy(
+    return compose_robot_policy(
         robot_id,
         selected_policy,
         variant=cfg.robot.variant,
@@ -319,4 +342,3 @@ def compose_from_yaml(
         policy_overrides=merged_policy_overrides or None,
         cache_dir=cache_dir if cache_dir is not None else cfg.policy.cache_dir,
     )
-    return composed, cfg

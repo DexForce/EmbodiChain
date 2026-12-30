@@ -156,12 +156,61 @@ Reference motion clips
 explicit joint and quaternion conventions, resamples headerless CSV inputs and
 writes portable NPZ archives. Current and future queries return owned tensors;
 future offsets hold the endpoints of each clip instead of crossing boundaries.
-``signed_turn_windows`` identifies non-overlapping upright turns in a single
-50 Hz MuJoCo clip. It takes WXYZ rotations from the raw MuJoCo state.
+Task-specific turn windows belong to the tracking evaluation protocol.
 
 .. automodule:: embodichain.data_pipeline.datasets.motion
    :members:
    :no-index:
+
+.. automodule:: embodichain.data_pipeline.datasets.motion.library
+   :members:
+
+.. automodule:: embodichain.data_pipeline.datasets.motion.archive
+   :members:
+
+Motion corpora and source formats
+---------------------------------
+
+``build_corpus`` returns a validated ``MotionCorpus``. Iterate ``splits()``
+to inspect clip names and frame counts. ``write_retargeted`` accepts a
+``ConvertedSplit`` for each split and checks target layout and pose isolation.
+``MotionSplit.verify(digest, names)`` compares a checkpoint or loaded library
+with the manifest. Use ``MotionSplit.verify_archive(joints)`` to read the
+split's NPZ and verify its layout, clip order and state digest on disk
+before starting a simulator.
+``MotionSplit.sources`` and ``MotionSplit.groups`` follow the order of
+``MotionSplit.names``. Pair the corpus digest with the checkpoint and use
+``MotionCorpus.verify_pair`` to reject substitutions after selection.
+
+.. automodule:: embodichain.data_pipeline.datasets.motion.corpus
+   :members:
+
+.. automodule:: embodichain.data_pipeline.datasets.motion.sources
+   :members:
+
+.. automodule:: embodichain.data_pipeline.datasets.motion.sources.party
+   :members:
+
+.. automodule:: embodichain.data_pipeline.datasets.motion.sources.any4hdmi
+   :members:
+
+.. automodule:: embodichain.data_pipeline.datasets.motion.sources.bones_seed
+   :members:
+
+Offline motion retargeting
+--------------------------
+
+Map a selected corpus, a single reference library or a BVH recording to
+a target rig. Rig resources are robot-owned. The returned directory
+contains portable 50 Hz archives for all tracking methods.
+
+Supply a :class:`~embodichain.compute.motion.RetargetRig` for robot input
+or a mapping file for BVH input. The solver and converter share the
+motion records in :mod:`embodichain.compute.motion`.
+
+.. autofunction:: embodichain.data_pipeline.retargeting.load_bvh
+
+.. autofunction:: embodichain.data_pipeline.retargeting.retarget
 
 Adaptive motion starts
 ----------------------
@@ -171,6 +220,13 @@ low-return and historical low-return distributions. Simultaneous returns in one
 bin are averaged before updating its score. Checkpoints retain motion identity,
 visits, return estimates and historical weights; callers own the sampling RNG.
 
-.. automodule:: embodichain.data_pipeline.datasets.motion_sampling
+Set ``MotionStartSamplerCfg.clusters`` to balance the uniform mass over
+occupied reference clusters. With a positive ``failure_fraction``, call
+``record_ends`` on completed rows before reset. Supply their final reference
+frames and physical termination flags, including false flags for timeouts.
+The sampler backs up one bin within each clip and saves failure statistics
+with the return history. Both options default to zero.
+
+.. automodule:: embodichain.data_pipeline.datasets.motion.sampling
    :members:
    :no-index:

@@ -31,7 +31,7 @@ embodichain run-example learning/dagger/streaming --output outputs/panda-stream 
 | Manipulation | [Motion](sim/motion/) · [Atomic Skills](sim/atomic_skill/) · [Assembly](sim/assembly/) |
 | Task Programs | [Direct execution](sim/task_program/) · [Recovery](sim/task_program/recovery/) |
 | Generative simulation | [GenSim workflows](gensim/) |
-| Data generation | [Expansion](expansion/) · [Grouped randomization](expansion/grouped_scene_randomization/) · [Online datasets](data_pipeline/) |
+| Data generation | [Expansion](expansion/) · [Grouped randomization](expansion/grouped_scene_randomization/) · [Online datasets](data_pipeline/) · [Motion datasets and retargeting](data_pipeline/motion/) |
 | Learning | [Policies and dynamics](learning/) · [ACT](learning/act/) · [Streaming DAgger](learning/dagger/streaming/) · [DAgger](learning/dagger/) |
 | Integrations | [MCP](mcp/) · [Grasp labeling](toolkits/grasp_labeling/) |
 

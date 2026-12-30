@@ -184,13 +184,14 @@ def test_catalog_commands_match_cli_and_scene_preparation(
     (h1,) = catalog["dexforce-h1-motion-rwm-dexuni"]["launches"]
     assert h1["mode"] == "headless"
     assert "LAFAN1H1/motion.npz" in h1["dependencies"]
-    for policy_id, library in (
-        ("g1-supermimic", "LAFAN1G1"),
-        ("rp1-xmimic-v2", "LAFAN1RP1"),
+    for policy_id, library, urdf in (
+        ("g1-supermimic", "LAFAN1G1", "UnitreeG1Motion/g1_29dof_rev_1_0.urdf"),
+        ("rp1-xmimic-v2", "LAFAN1RP1", "RoboPartyRP1/rp1.urdf"),
     ):
         (launch,) = catalog[policy_id]["launches"]
         assert launch["run"] == f"embodichain playground run {policy_id} --headless"
         assert f"{library}/motion.npz" in launch["dependencies"]
+        assert urdf in launch["dependencies"]
         assert launch["downloads"] == ["motion_inference"]
     rp = catalog["rp1-partymimic-sparse5"]
     assert {(row["scenario"], row["mode"]) for row in rp["launches"]} == {
@@ -385,6 +386,45 @@ def test_playground_prepare_forwards_selection_and_requires_target(
             "offline": True,
         }
     ]
+
+
+@pytest.mark.parametrize(
+    ("runtime", "flags"),
+    [
+        (None, ["--offline"]),
+        ("offline: true", []),
+        ("auto_prepare: false", []),
+        ("auto_prepare: true", ["--no-auto-prepare"]),
+    ],
+)
+def test_offline_run_rejects_uncached_robot_before_preparing_policy(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    runtime: str | None,
+    flags: list[str],
+) -> None:
+    """Resolving the robot preset happens before the native Gym session exists."""
+    from embodichain.data import constants, dataset
+    from embodichain.extensions.robots.unitree.g1.assets import UnitreeG1Locomotion
+
+    monkeypatch.setattr(constants, "EMBODICHAIN_DEFAULT_DATA_ROOT", str(tmp_path))
+    monkeypatch.setattr(dataset, "get_data_class", lambda name: UnitreeG1Locomotion)
+    monkeypatch.setattr(
+        UnitreeG1Locomotion, "__init__", lambda self: pytest.fail("Unexpected download")
+    )
+    selector = ["g1-supermimic"]
+    if runtime is not None:
+        config = tmp_path / "playground.yaml"
+        config.write_text(
+            "schema_version: 1\npolicy: {id: g1-supermimic}\n"
+            f"runtime: {{{runtime}}}\n"
+        )
+        selector = ["--config", str(config)]
+    with pytest.raises(SystemExit) as error:
+        cli.main(["playground", "run", *selector, "--headless", *flags])
+    assert error.value.code == 2
+    assert "data download --name UnitreeG1Locomotion" in capsys.readouterr().err
 
 
 def test_playground_run_forwards_options_and_validates_conflicts(

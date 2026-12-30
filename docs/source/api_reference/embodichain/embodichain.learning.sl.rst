@@ -157,6 +157,11 @@ embodichain.learning.sl.distributed
 embodichain.learning.sl.learner
 -------------------------------
 
+Call ``SupervisedLearner.validate_state_dict()`` before restoring a combined
+experiment. It checks the saved model, the ordered optimizer layout and the
+committed update count without loading the weights. A compatible checkpoint
+can then be applied with ``load_state_dict()``.
+
 .. currentmodule:: embodichain.learning.sl.learner
 
 .. autosummary::

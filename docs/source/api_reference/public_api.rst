@@ -288,6 +288,7 @@ do not make an invalid trajectory valid.
 
    joint_velocity_validity
    joint_velocity_diagnostics
+   limit_joint_increments
 
 embodichain.data
 ----------------

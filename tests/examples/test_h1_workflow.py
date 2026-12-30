@@ -35,7 +35,7 @@ from examples.learning.motion_tracking import (
     h1_onnx,
     replay,
 )
-from embodichain.extensions.tasks.locomotion.tracking._training.evaluation.protocol import (
+from embodichain.extensions.tasks.locomotion.tracking.evaluation.protocol import (
     contact_protocol,
     export_evaluation,
     contact_score,
@@ -43,11 +43,11 @@ from embodichain.extensions.tasks.locomotion.tracking._training.evaluation.proto
     summarize_tracking,
     turn_scores,
 )
-from embodichain.extensions.tasks.locomotion.tracking._training.config import (
+from embodichain.extensions.tasks.locomotion.tracking._config import (
     compose,
     deployment,
 )
-from embodichain.extensions.tasks.locomotion.tracking._training.evaluation import (
+from embodichain.extensions.tasks.locomotion.tracking.evaluation import (
     physical,
 )
 
@@ -112,19 +112,21 @@ def test_motion_bundle_selection(tmp_path: Path, monkeypatch, h1: bool) -> None:
 def test_h1_onnx_clip_memory_and_preview(tmp_path: Path, monkeypatch) -> None:
     """Joint I/O is reordered while preview and memory remain in training order."""
     names = [f"joint_{i}" for i in range(31)]
-    library = dict(
-        model="DexforceH1",
-        fps=50,
-        joints=names,
-        sim_order="root_xyz wxyz joint_q world_v local_w joint_qd",
-        frames=6,
-        clips=["a", "dance", "b"],
-        starts=[0, 1, 4],
-        lengths=[1, 3, 2],
+    x = np.arange(7 * 75, dtype=np.float32).reshape(7, 75)
+    x[:, 3:7] = [0, 0, 1, 0]
+    x[:, 41:44] = [1, 2, 3]
+    np.savez(
+        tmp_path / "motion.npz",
+        qpos=x[:, :38],
+        qvel=x[:, 38:],
+        lengths=[2, 3, 2],
+        names=["a", "dance", "b"],
+        joint_names=names,
+        quaternion_order="xyzw",
+        fps=50.0,
     )
-    (tmp_path / "library.json").write_text(json.dumps(library))
-    x = np.arange(6 * 75, dtype=np.float32).reshape(6, 75)
-    np.save(tmp_path / "sim_states.npy", x)
+    x[:, 3:7] = [0, 0, 0, 1]
+    x[:, 41:44] = [-1, -2, 3]
     seen = []
 
     def infer(outputs, inputs):
@@ -163,9 +165,9 @@ def test_h1_onnx_clip_memory_and_preview(tmp_path: Path, monkeypatch) -> None:
     )
     h1_onnx.main()
     first, second = seen
-    np.testing.assert_array_equal(first["joint_pos"][0], x[1, 7:38][::-1])
-    np.testing.assert_array_equal(first["reference"][0], x[[2] + [3] * 9])
-    np.testing.assert_array_equal(second["reference"][0], x[[3] * 10])
+    np.testing.assert_array_equal(first["joint_pos"][0], x[2, 7:38][::-1])
+    np.testing.assert_array_equal(first["reference"][0], x[[3] + [4] * 9])
+    np.testing.assert_array_equal(second["reference"][0], x[[4] * 10])
     assert not first["memory"].any() and second["memory"].all()
 
 
@@ -238,11 +240,11 @@ def test_final_only_timing_needs_only_last_policy(tmp_path, monkeypatch) -> None
 
 
 def test_evaluation_disables_training_events_before_build() -> None:
-    from embodichain.extensions.tasks.locomotion.tracking._training.evaluation.physical import (
+    from embodichain.extensions.tasks.locomotion.tracking.evaluation.physical import (
         prepare_evaluation,
     )
 
-    gym = deployment(_recipe("blinkmimic"))
+    gym = deployment(_recipe("blinkmimic")).gym
     options = gym["env"]["extensions"]["motion_tracking"]
     flags = (
         "observation_noise",
@@ -333,7 +335,7 @@ def test_evaluation_anchors_require_matching_clip_lengths() -> None:
         names=("dance1_subject1", "fallAndGetUp1_subject1"),
         lengths=torch.tensor([6574, 8411]),
     )
-    gym = deployment(_recipe())
+    gym = deployment(_recipe()).gym
     protocol = contact_protocol(gym["env"]["extensions"])
     assert len(protocol.starts(motion)) == 14
     motion.lengths[1] -= 1
@@ -376,7 +378,7 @@ def test_scoring_bank_uses_declaring_file_for_both_trainers(
 
     recipe = _recipe()
     recipe["trainer"]["gym_config"] = str(path)
-    rwm = deployment(recipe)
+    rwm = deployment(recipe).gym
     env = SimpleNamespace(cfg=config_to_cfg(raw, source_path=path))
     ppo = export_evaluation(env, _freeze_gym_config(raw, path), deploy)
     for bank in tmp_path.glob("*/anchors.h1.json"):
@@ -394,7 +396,7 @@ def test_anchor_windows_are_clip_local_and_owned_by_deployment(
     """Adjacent clips cannot provide the approach or suffix of a challenge."""
     directory = tmp_path / "deploy"
     directory.mkdir()
-    gym = deployment(_recipe())
+    gym = deployment(_recipe()).gym
     gym["env"]["extensions"]["motion_evaluation"]["anchors"] = "anchors.json"
     path = directory / "env.json"
     path.write_text(json.dumps(gym))
@@ -404,7 +406,7 @@ def test_anchor_windows_are_clip_local_and_owned_by_deployment(
     (tmp_path / "anchors.json").write_text("{}")
     bank = directory / "anchors.json"
     bank.write_text(json.dumps({"second": {"length": 300, "frames": [95, 199]}}))
-    protocol = contact_protocol(deployment(cfg)["env"]["extensions"])
+    protocol = contact_protocol(deployment(cfg).gym["env"]["extensions"])
     # Native PPO relocates a flat Gym config. Freeze the scoring file and its
     # relative frame bank before the deployment directory can change.
     from embodichain.lab.gym.utils.gym_utils import config_to_cfg
@@ -432,20 +434,20 @@ def test_anchor_windows_are_clip_local_and_owned_by_deployment(
         names=("first", "second"), lengths=torch.tensor([300, 300])
     )
     assert protocol.starts(motion) == [(1, 95), (1, 199)]
-    assert contact_protocol(deployment(cfg)["env"]["extensions"]).starts(motion) == [
-        (1, 150)
-    ]
+    assert contact_protocol(deployment(cfg).gym["env"]["extensions"]).starts(
+        motion
+    ) == [(1, 150)]
     for frame in (94, 200, 100.5):
         bank.write_text(json.dumps({"second": {"length": 300, "frames": [frame]}}))
         with pytest.raises(ValueError, match="outside clip second"):
-            deployment(cfg)
+            deployment(cfg).gym
 
 
 def test_contact_requires_declared_feet_and_head() -> None:
-    from embodichain.extensions.tasks.locomotion.tracking._training.evaluation.protocol import (
+    from embodichain.extensions.tasks.locomotion.tracking.evaluation.protocol import (
         contact_reference_task,
     )
-    from embodichain.extensions.robots._motion import load_tracking_profile
+    from embodichain.extensions.robots.motion import load_tracking_profile
 
     with pytest.raises(ValueError, match="head geometry and feet"):
         contact_reference_task(
@@ -454,7 +456,7 @@ def test_contact_requires_declared_feet_and_head() -> None:
 
 
 def test_usable_terminal_successor_is_measured_but_does_not_complete() -> None:
-    from embodichain.extensions.tasks.locomotion.tracking._training.evaluation.metrics import (
+    from embodichain.extensions.tasks.locomotion.tracking.evaluation.metrics import (
         clip_metrics,
     )
 
@@ -480,7 +482,7 @@ def test_tracking_discount_rejects_singular_sampling_normalization() -> None:
 
 
 def test_drift_uses_vector_differences_and_reached_frames() -> None:
-    from embodichain.extensions.tasks.locomotion.tracking._training.evaluation.drift import (
+    from embodichain.extensions.tasks.locomotion.tracking.evaluation.drift import (
         root_drift,
         summarize_drift,
     )
@@ -541,7 +543,7 @@ def test_signed_turn_and_strict_gate() -> None:
     )
     rows = [dict(row) for _ in range(40)]
     rows[0]["turns"] = [dict(actual=-360.0, passed=True)] * 95
-    gym = deployment(_recipe())
+    gym = deployment(_recipe()).gym
     extensions = gym["env"]["extensions"]
     protocol = contact_protocol(extensions)
     assert protocol.to_dict() == extensions["motion_evaluation"]
@@ -549,7 +551,7 @@ def test_signed_turn_and_strict_gate() -> None:
     def summary(clips, *, full=True):
         return summarize_tracking(clips, [8] * 51, full=full, protocol=protocol)
 
-    from embodichain.extensions.tasks.locomotion.tracking._training.evaluation.protocol import (
+    from embodichain.extensions.tasks.locomotion.tracking.evaluation.protocol import (
         checkpoint_rank,
     )
 
@@ -581,8 +583,8 @@ def test_portable_replay_frame_origin(tmp_path, h1: bool) -> None:
     path = tmp_path / "recording.npz"
     dof = 31 if h1 else 29
     x = np.zeros((3, 1, 18 + 2 * dof))
-    from embodichain.extensions.robots._motion import load_tracking_profile
-    from embodichain.extensions.tasks.locomotion.tracking._training.evaluation.rollout import (
+    from embodichain.extensions.robots.motion import load_tracking_profile
+    from embodichain.extensions.tasks.locomotion.tracking.evaluation.rollout import (
         record_trajectory,
     )
 
@@ -611,7 +613,7 @@ def test_h1_training_boundaries(tmp_path) -> None:
     import subprocess
 
     from embodichain.data_pipeline.datasets import MotionLibrary
-    from embodichain.extensions.robots._motion import load_tracking_profile
+    from embodichain.extensions.robots.motion import load_tracking_profile
 
     joints = load_tracking_profile("dexforce/h1").joint_names
 
@@ -634,15 +636,15 @@ def test_h1_training_boundaries(tmp_path) -> None:
 
 
 def _train_and_resume(directory: str) -> None:
-    from embodichain.extensions.tasks.locomotion.tracking._training.storage.checkpoint import (
+    from embodichain.extensions.tasks.locomotion.tracking._storage.checkpoint import (
         load_evaluation_state,
     )
 
-    from embodichain.extensions.tasks.locomotion.tracking._training.evaluation.rollout import (
+    from embodichain.extensions.tasks.locomotion.tracking.evaluation.rollout import (
         load_policy,
     )
     from embodichain.extensions.tasks.locomotion.tracking._training.session import (
-        MotionTraining,
+        TrackingSession,
     )
 
     import math
@@ -683,7 +685,7 @@ def _train_and_resume(directory: str) -> None:
             critic_hidden=[32],
             amp_bfloat16=False,
         )
-        gym = deployment(cfg)
+        gym = deployment(cfg).gym
         offsets = [1, 2, 3, 4, 5]
         gym["env"]["extensions"]["motion_tracking"].update(
             task=dict(future_offsets=offsets, align_body_velocity_heading=True),
@@ -693,7 +695,7 @@ def _train_and_resume(directory: str) -> None:
         path.write_text(json.dumps(gym))
         cfg["trainer"]["gym_config"] = str(path)
         flow["motion_path"] = str(root / "motion.npz")
-        run = MotionTraining(cfg, deployment(cfg), root)
+        run = TrackingSession(cfg, deployment(cfg), root)
         assert run.config["workflow"]["learning_batch"] == run.imagined.num_envs == 8
         assert not run.env.motion_cfg.observation_noise
         assert not run.imagined.cfg.observation_noise
@@ -754,7 +756,7 @@ def _train_and_resume(directory: str) -> None:
             cfg = json.loads(json.dumps(cfg))
             cfg["workflow"]["source_preset"] = "independent-run"
             cfg = compose(cfg, root)
-            resumed = MotionTraining(
+            resumed = TrackingSession(
                 cfg, deployment(cfg), root, resume=root / "latest.pt"
             )
             e = resumed.env
@@ -773,12 +775,14 @@ def _train_and_resume(directory: str) -> None:
             )
             assert resumed.schedule.policy_updates == boundary
             assert resumed.replay.size == 0
+            credit = resumed.schedule.credit
             resumed.initialize_world()
+            assert resumed.schedule.credit == credit
             assert resumed.replay.size == 16
-            assert resumed.learner.num_updates == boundary * 4
+            assert resumed.fitter.learner.num_updates == boundary * 4
             while resumed.schedule.policy_updates <= boundary:
                 second = resumed.update()
-            assert resumed.learner.num_updates == (boundary + 1) * 4
+            assert resumed.fitter.learner.num_updates == (boundary + 1) * 4
             observed = resumed.execution_report()
             for stage in ("fit", "replay"):
                 assert (observed[stage] == "cuda_graph") == execution[
@@ -826,22 +830,25 @@ def _train_and_resume(directory: str) -> None:
             state = torch.load(
                 root / "latest.pt", weights_only=True, map_location="cpu"
             )
+            current = resumed.policy.actor.decoder[-1].weight.detach().clone()
             group = state["algorithm"]["optimizer"]["param_groups"][0]
             group["param_names"].reverse()
             torch.save(state, root / "mismatch.pt")
             with pytest.raises(ValueError, match="optimizer parameter layout"):
-                resumed.restore(root / "mismatch.pt")
+                resumed.checkpoints.restore(root / "mismatch.pt", resumed.identity)
+            assert torch.equal(current, resumed.policy.actor.decoder[-1].weight)
+            assert resumed.schedule.policy_updates == boundary + 1
             group["param_names"].reverse()
             adam = state["algorithm"]["optimizer"]["param_groups"][-1]
             original = adam["betas"]
             adam["betas"] = (0.5, 0.8)
             torch.save(state, root / "mismatch.pt")
             with pytest.raises(ValueError, match="betas"):
-                resumed.restore(root / "mismatch.pt")
+                resumed.checkpoints.restore(root / "mismatch.pt", resumed.identity)
             adam["betas"] = original
             state["identity"]["solver_steps"] += 1
             torch.save(state, root / "mismatch.pt")
             with pytest.raises(ValueError, match="identity"):
-                resumed.restore(root / "mismatch.pt")
+                resumed.checkpoints.restore(root / "mismatch.pt", resumed.identity)
         finally:
             e.close()

@@ -22,7 +22,7 @@ from pathlib import Path
 from typing import Any, Literal
 
 from embodichain.lab.sim.cfg import JointDrivePropertiesCfg
-from ..._motion import load_tracking_profile
+from ...motion import load_motion_profile
 
 from .cfg import DexforceH1Cfg
 
@@ -65,6 +65,6 @@ def h1_motion_robot_cfg(
     cfg = DexforceH1Cfg.from_dict(fields)
     if foot_collision == "spheres":
         cfg.fpath = str(
-            load_tracking_profile("dexforce/h1").collision_asset(Path(cfg.fpath))
+            load_motion_profile("dexforce/h1").collision_asset(Path(cfg.fpath))
         )
     return cfg

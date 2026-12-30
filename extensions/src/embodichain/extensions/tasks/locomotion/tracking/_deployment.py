@@ -18,8 +18,8 @@
 
 from __future__ import annotations
 
-from embodichain.data_pipeline.datasets.motion_sampling import MotionStartSamplerCfg
-from embodichain.extensions.robots._motion import TrackingProfile, load_tracking_profile
+from embodichain.data_pipeline.datasets.motion import MotionStartSamplerCfg
+from embodichain.extensions.robots.motion import TrackingProfile, load_tracking_profile
 from embodichain.utils import configclass
 from ._task import MotionTrackingCfg
 
@@ -65,8 +65,7 @@ def resolve_options(options: dict) -> tuple[TrackingProfile, TrackingOptions]:
     if not key:
         raise ValueError("Motion tracking requires a vendor/model profile")
     profile = load_tracking_profile(key)
-    options.setdefault("motion_path", profile.motion_path)
-    if not options["motion_path"]:
+    if not options.get("motion_path"):
         raise ValueError("A reference motion archive is required")
     settings = TrackingOptions(**options)
     settings.validate()

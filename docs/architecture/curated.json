@@ -3565,8 +3565,8 @@
       "topic_ids": [
         "robot-world-model"
       ],
-      "summary": "Owns action-conditioned robot-state prediction, differentiable rollout objectives and bounded transition replay.",
-      "details": "embodichain.extensions.models.dynamics.rwm owns frame-local state increments and SO(3) integration, graph-connected prediction state, autoregressive objectives and fixed-byte-budget replay. Its installable build_rwm_trainer recipe composes these contracts with the shared SL learner and offline trainer. The learning/rwm example owns controlled corpus generation and fitting qualification.",
+      "summary": "Owns action-conditioned robot-state prediction, differentiable rollout objectives and supervised dynamics fitting.",
+      "details": "embodichain.extensions.models.dynamics.rwm owns frame-local state increments and SO(3) integration, graph-connected prediction state, autoregressive objectives and online fitting. The RWM adapter selects batches from the bounded replay in embodichain.learning.dynamics. Its installable build_rwm_trainer recipe composes these contracts with the shared SL learner and offline trainer. The learning/rwm example owns controlled corpus generation and fitting qualification.",
       "boundaries": [
         "The model family imports neither simulation nor example helpers; acquisition and execution remain caller-owned.",
         "Fixed control period, action semantics and ordered joints bind model and checkpoint identity.",
@@ -3590,9 +3590,9 @@
         {
           "path": "extensions/src/embodichain/extensions/models/dynamics/rwm/replay.py",
           "symbol": "TransitionReplay",
-          "start_line": 35,
-          "end_line": 35,
-          "excerpt": "class TransitionReplay:"
+          "start_line": 31,
+          "end_line": 31,
+          "excerpt": "class TransitionReplay(_TransitionReplay):"
         },
         {
           "path": "extensions/src/embodichain/extensions/models/dynamics/rwm/supervised.py",

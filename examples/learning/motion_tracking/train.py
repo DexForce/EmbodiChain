@@ -14,13 +14,70 @@
 # limitations under the License.
 # ----------------------------------------------------------------------------
 
-"""Train a reference motion policy through measured dynamics and shared APG Actor-Critic."""
+"""Collection-count CLI for the shared motion training session."""
 
 from __future__ import annotations
 
-from embodichain.extensions.tasks.locomotion.tracking._training.cli import main
+import argparse
+from pathlib import Path
+from embodichain.utils.config_paths import resolve_config_path
+from embodichain.utils.utility import load_config
+from embodichain.extensions.tasks.locomotion.tracking.workflow import (
+    preset_names,
+    train,
+)
 
 __all__: list[str] = []
+
+
+def main() -> None:
+    """Train a policy by physical collection count."""
+    parser = argparse.ArgumentParser(description=__doc__)
+    inputs = parser.add_mutually_exclusive_group(required=True)
+    inputs.add_argument("--config", type=Path)
+    inputs.add_argument("--env", type=Path)
+    parser.add_argument("--agent", choices=preset_names())
+    parser.add_argument("--resume", type=Path)
+    parser.add_argument(
+        "--iterations", type=int, help="Absolute physical collection target"
+    )
+    parser.add_argument("--quaternion-order", choices=("xyzw", "wxyz"))
+    parser.add_argument("--wm-checkpoint", type=Path)
+    parser.add_argument(
+        "--evaluate-final", action=argparse.BooleanOptionalAction, default=None
+    )
+    parser.add_argument("--output", type=Path, required=True)
+    parser.add_argument("--eval-cap", type=int)
+    parser.add_argument("--num-envs", type=int)
+    parser.add_argument("--seed", type=int)
+    sources = parser.add_mutually_exclusive_group()
+    sources.add_argument("--motion-path", type=Path, dest="motion")
+    sources.add_argument(
+        "--corpus",
+        type=Path,
+        help="Use the training split of a prepared dataset directory",
+    )
+    parser.add_argument("--clips", nargs="+")
+    args = vars(parser.parse_args())
+    path = args.pop("config")
+    env = args.pop("env", None)
+    agent = args.pop("agent", None)
+    if bool(agent) != bool(env):
+        parser.error("Pass --env and --agent together")
+    args["collections"] = args.pop("iterations")
+    try:
+        config_path = resolve_config_path(path or env).absolute()
+        recipe = (
+            load_config(config_path)
+            if path
+            else dict(
+                trainer={"gym_config": str(config_path)},
+                workflow={"preset": agent},
+            )
+        )
+        train(recipe, config_path=config_path, **args)
+    except (ValueError, FileNotFoundError) as exc:
+        parser.error(str(exc))
 
 
 if __name__ == "__main__":
