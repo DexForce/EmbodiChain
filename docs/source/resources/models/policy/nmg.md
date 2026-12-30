@@ -47,7 +47,7 @@ It returns the directory you can pass to `bundle_path` or
 The unversioned identifiers now select v4. For reproducibility
 with earlier runs, use the explicit `*_v3` or `*_v2` identifiers. Each revision has its own
 cache directory. The v2 identifiers reuse the verified pre-v3 Franka and
-PiPER directories, even if the Hub cache is unavailable. Both releases
+PiPER directories, even if the Hub cache is unavailable. These releases
 use the same physical-input manifest schema.
 
 Read the pinned catalog to find the joint order, control interval, available
@@ -108,8 +108,9 @@ after the last call. When using `planner.provider`, let the planner close it.
 
 ## Track moving targets
 
-The published v2 and v3 bundles expose one target slot per batch row.
-For a lookahead bundle, check `model.bundle.window_capacity`. Slot zero holds
+The v4 bundles accept the current target and one lookahead target per row.
+The v2 and v3 bundles expose one slot. Check `model.bundle.window_capacity`
+for the loaded model. Slot zero holds
 the active target. Supply up to that capacity in path order and refresh the
 window on each call. The caller advances the window. The stream has no
 waypoint budget, arrival latch or group barrier. The independent sequence

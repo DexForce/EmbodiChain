@@ -234,8 +234,8 @@ reads metadata and only loads the requested factory. Install both editable
 projects after changing entry points. The core SDK keeps the protocol and
 generic graph executor. `embodichain.extensions.models.policy.nmg` owns the
 model, bundle and factory. It accepts `pretrained` identifiers
-(`franka`, `piper`, `ur5`, `tianji_left` for v3, `franka_v2` and `piper_v2`
-for the earlier exports) pinned to [GS-World/nmg](https://huggingface.co/GS-World/nmg)
+from `PRETRAINED_BUNDLES` (unversioned names select the latest pinned
+exports, including `w1_left`) from [GS-World/nmg](https://huggingface.co/GS-World/nmg)
 or a local `bundle_path`. It verifies the manifest and graph, runs ONNX or PT2
 via `TensorGraphExecutor`, and owns second-order rollout and upsampling.
 For discovery use `embodichain.extensions.models.policy.nmg.pretrained`.
@@ -257,8 +257,7 @@ For live feedback the host decides when to advance from the measured state.
 `plan()` delegates to `rollout()` for fixed sequences. The rollout owns its
 progress, paired waits and deadlines locally. For packed routes it checks
 fly-through goals on the requested sampling grid and stops at control ticks.
-An early arm resumes tracking
-if it leaves tolerance. Release requires current readiness across the group,
+An early arm resumes tracking if it leaves tolerance. Release requires current readiness across the group,
 independent of first-arrival bookkeeping. Both paths reuse the graph and
 second-order integration. A standalone PT2 executor follows PyTorch grad mode
 with frozen weights. The model and planner require `enable_grad=True` for input

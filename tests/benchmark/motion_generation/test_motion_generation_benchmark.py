@@ -82,6 +82,8 @@ def test_three_tier_suites_have_expected_uniform_workloads() -> None:
         assert len(all_s) == 5
         for s in all_s:
             assert s.online_sample_dt_s == 0.01
+            defaults = {m.adapter: m.params.get("pretrained") for m in s.methods}
+            assert defaults["nmg_offline"] == defaults["nmg_online"] == s.robot_id
             for t in s.tracks:
                 assert t.batch_size == expected_b
             off = sum(

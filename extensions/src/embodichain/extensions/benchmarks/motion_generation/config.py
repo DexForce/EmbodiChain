@@ -28,6 +28,7 @@ from typing import Any
 
 import yaml
 
+from embodichain.extensions.models.policy.nmg.pretrained import PRETRAINED_BUNDLES
 from embodichain.utils.configclass import (
     _validate as _configclass_validate,
     configclass,
@@ -482,13 +483,11 @@ def method_execution_protocol_sha256(suite: SuiteSpec, spec: MethodSpec) -> str:
 def default_methods_for_robot(robot_id: str) -> tuple[MethodSpec, ...]:
     """Standard dual-mode comparison roster (Offline Planners + Online Controllers)."""
     cid = canonical_robot_id(robot_id)
-    pretrained_robots = {"franka", "piper", "ur5", "tianji_left"}
-    steps_per_goal = default_steps_per_goal_for_robot(cid)
-    nmg_params: dict[str, Any] = (
-        {"pretrained": cid, "steps_per_goal": steps_per_goal}
-        if cid in pretrained_robots
-        else {"steps_per_goal": steps_per_goal}
-    )
+    nmg_params: dict[str, Any] = {
+        "steps_per_goal": default_steps_per_goal_for_robot(cid)
+    }
+    if cid in PRETRAINED_BUNDLES:
+        nmg_params["pretrained"] = cid
     return (
         MethodSpec(
             id="toppra",
