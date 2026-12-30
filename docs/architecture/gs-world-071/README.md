@@ -45,9 +45,9 @@ The SDK files are under modules/dexsim/python/test/render/ in Dexverse; the
 listed tests were checked at build source ae694806f8. Use the owning SDK test
 runner and a matching source/build. For the EmbodiChain case, use its existing
 pytest entry with --run-gpu and the headless environment above. Record device,
-versions and allowance before a new GPU run. Add tests for new GS-World behavior
-when G1 and later adapters introduce that behavior, including clock/snapshot
-semantics and environment routing.
+versions and allowance before a new GPU run. G1–G6 extend the existing
+EmbodiChain suite for new adapter behavior, including clock/snapshot semantics,
+environment routing and selected visual writes.
 
 ## Evidence and next work
 
@@ -59,7 +59,9 @@ an archive digest manifest. These are local experiment artifacts, not files
 distributed by this PR. The original versioned record remains available at
 [commit e1b5cb0ad](https://github.com/DexForce/EmbodiChain/tree/e1b5cb0ad86677280684c0404016d76036355464/docs/architecture/gs-world-071).
 
-G1 will review and adapt #1340's protocols and Scene wrapper against current
-managed capture. NMG adaptation follows G1; contact VJPs belong to #1429;
-FR3/cloth examples require their own runtime and asset qualification. The
-detailed 40-file migration inventory is retained with the experiment artifacts.
+G1–G6 adapt #1340's protocols to current managed capture and add Scene/Tensor
+stereo pose recovery with selected visual writes. See the
+[runnable example](../../../examples/sim/gs_world/stereo_pose/README.md) for
+usage and qualification limits. NMG adaptation, contact VJPs (#1429), and
+FR3/cloth runtime and asset qualification remain separate work. The detailed
+40-file migration inventory is retained with the experiment artifacts.
