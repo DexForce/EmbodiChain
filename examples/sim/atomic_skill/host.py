@@ -27,6 +27,7 @@ from typing import Any, TYPE_CHECKING
 
 import torch
 
+from embodichain.lab.sim.affordance.sampling import _row_sample, _sample_geometry
 from embodichain.lab.sim.atomic_skills import (
     SkillPlan,
     CompiledTrajectory,
@@ -53,40 +54,6 @@ if TYPE_CHECKING:
     )
 
 __all__: list[str] = []
-
-
-def _row_sample(value: Any, row: int, batch_size: int) -> Any:
-    if isinstance(value, dict):
-        return {key: _row_sample(item, row, batch_size) for key, item in value.items()}
-    if isinstance(value, torch.Tensor):
-        selected = value[row] if value.ndim and len(value) == batch_size else value
-        return selected.detach().cpu().tolist()
-    if isinstance(value, (tuple, list)):
-        if len(value) == batch_size:
-            return _row_sample(value[row], 0, -1)
-        return [_row_sample(item, row, batch_size) for item in value]
-    return value
-
-
-def _sample_geometry(value: Any, path: str = "") -> dict[str, torch.Tensor]:
-    """Extract actual selected poses in their declared reference frames."""
-    result = {}
-    if not isinstance(value, dict):
-        return result
-    if "selected_poses" in value:
-        pose = torch.as_tensor(value["selected_poses"], dtype=torch.float64)
-        if pose.shape != (4, 4):
-            raise ValueError(
-                "row-local affordance metadata must contain a 4x4 selected pose"
-            )
-        reference = value.get("reference_poses")
-        if reference is not None:
-            pose = torch.linalg.inv(torch.as_tensor(reference, dtype=pose.dtype)) @ pose
-        result[path or "pose"] = pose
-    for name, child in value.items():
-        if isinstance(child, dict):
-            result.update(_sample_geometry(child, f"{path}/{name}"))
-    return result
 
 
 def _same_geometry(
