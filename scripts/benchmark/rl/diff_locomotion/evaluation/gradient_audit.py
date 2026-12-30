@@ -86,37 +86,19 @@ def _rollout_from_state(
     st_seq: list[torch.Tensor] = []
     ncon_hist: list[int] = []
     valid_steps = 0
-    total_substeps = 0
+
+    def observe(i: int, state: torch.Tensor, contact: Any) -> None:
+        nonlocal valid_steps
+        ncon_hist.append(int((contact.normal_force[0].detach() > 1e-4).sum().item()))
+        valid_steps += int(contact.adjoint_valid[0].item())
+
     for t in range(act_seq.shape[0]):
-        if env._diff_actuator is not None:
-            q_target = (
-                env._q_default.unsqueeze(0) + float(env.spec.action_scale) * act_seq[t]
-            )
-            for _ in range(substeps_per_step):
-                q_j = st[:, env._act_qadr]
-                qd_j = st[:, env.nq + env._act_dadr]
-                tau_sub = env._diff_actuator.compute(q_target, q_j, qd_j)
-                ctrl = torch.matmul(q_j + tau_sub, env._act_to_ctrl_mat)
-                st, con_view = env.functional_dynamics.step_mujoco(
-                    st, ctrl, params=None
-                )
-                n_act = int((con_view.normal_force[0].detach() > 1e-4).sum().item())
-                ncon_hist.append(n_act)
-                valid_steps += int(con_view.adjoint_valid[0].item())
-                total_substeps += 1
-        else:
-            ctrl = env._action_to_ctrl(act_seq[t])
-            for _ in range(substeps_per_step):
-                st, con_view = env.functional_dynamics.step_mujoco(
-                    st, ctrl, params=None
-                )
-                n_act = int((con_view.normal_force[0].detach() > 1e-4).sum().item())
-                ncon_hist.append(n_act)
-                valid_steps += int(con_view.adjoint_valid[0].item())
-                total_substeps += 1
+        st, _ = env.advance_dynamics(
+            st, act_seq[t], substeps=substeps_per_step, observe=observe
+        )
         st_seq.append(st)
     loss = _scalar_objective(env, st_seq, act_seq)
-    return loss, ncon_hist, valid_steps / max(1, total_substeps)
+    return loss, ncon_hist, valid_steps / max(1, len(ncon_hist))
 
 
 def _prepare_regime_states(env: IsaacVelocityDiffEnv) -> dict[str, torch.Tensor]:
@@ -142,17 +124,7 @@ def _prepare_regime_states(env: IsaacVelocityDiffEnv) -> dict[str, torch.Tensor]
         zero_act = torch.zeros((1, env.action_dim), device=env.device)
         if env._diff_actuator is not None:
             env._diff_actuator.reset_all(enable_dr=False)
-            q_target = env._q_default.unsqueeze(0)
-            for _ in range(30 * env.control_substeps):
-                q_j = st[:, env._act_qadr]
-                qd_j = st[:, env.nq + env._act_dadr]
-                tau_sub = env._diff_actuator.compute(q_target, q_j, qd_j)
-                ctrl = torch.matmul(q_j + tau_sub, env._act_to_ctrl_mat)
-                st, _ = env.functional_dynamics.step_mujoco(st, ctrl, params=None)
-        else:
-            zero_ctrl = env._action_to_ctrl(zero_act)
-            for _ in range(30 * env.control_substeps):
-                st, _ = env.functional_dynamics.step_mujoco(st, zero_ctrl, params=None)
+        st, _ = env.advance_dynamics(st, zero_act, substeps=30 * env.control_substeps)
         s_stance = st.detach().clone()
 
     # 3. Contact switching: place 14 mm above settled stance with downward velocity -0.35 m/s
@@ -226,23 +198,10 @@ def verify_per_world_dr_gradients(
                     )
                 if env._diff_actuator is not None:
                     env._diff_actuator.reset_all(enable_dr=False)
-                    q_target = env._q_default.unsqueeze(0).expand(4, -1)
-                    for _ in range(25 * eff_substeps):
-                        q_j = st[:, env._act_qadr]
-                        qd_j = st[:, env.nq + env._act_dadr]
-                        tau_sub = env._diff_actuator.compute(q_target, q_j, qd_j)
-                        zc = torch.matmul(q_j + tau_sub, env._act_to_ctrl_mat)
-                        st, _ = env.functional_dynamics.step_mujoco(
-                            st, zc, params=params
-                        )
-                else:
-                    zc = env._action_to_ctrl(
-                        torch.zeros((4, env.action_dim), device=env.device)
-                    )
-                    for _ in range(25 * eff_substeps):
-                        st, _ = env.functional_dynamics.step_mujoco(
-                            st, zc, params=params
-                        )
+                zero = torch.zeros((4, env.action_dim), device=env.device)
+                st, _ = env.advance_dynamics(
+                    st, zero, substeps=25 * eff_substeps, params=params
+                )
             s0 = st.detach().clone()
             act_snap = (
                 (
@@ -268,25 +227,9 @@ def verify_per_world_dr_gradients(
                 cur = s0
                 tot = torch.zeros(4, device=env.device)
                 for t in range(horizon):
-                    if env._diff_actuator is not None:
-                        q_target = (
-                            env._q_default.unsqueeze(0)
-                            + float(env.spec.action_scale) * u_in[t]
-                        )
-                        for _ in range(eff_substeps):
-                            q_j = cur[:, env._act_qadr]
-                            qd_j = cur[:, env.nq + env._act_dadr]
-                            tau_sub = env._diff_actuator.compute(q_target, q_j, qd_j)
-                            c = torch.matmul(q_j + tau_sub, env._act_to_ctrl_mat)
-                            cur, _ = env.functional_dynamics.step_mujoco(
-                                cur, c, params=params
-                            )
-                    else:
-                        c = env._action_to_ctrl(u_in[t])
-                        for _ in range(eff_substeps):
-                            cur, _ = env.functional_dynamics.step_mujoco(
-                                cur, c, params=params
-                            )
+                    cur, _ = env.advance_dynamics(
+                        cur, u_in[t], substeps=eff_substeps, params=params
+                    )
                     v_xy = cur[:, env.nq + env._root_dadr : env.nq + env._root_dadr + 2]
                     z = cur[:, env._root_qadr + 2]
                     tot = (

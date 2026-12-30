@@ -42,6 +42,32 @@ action scale, observation dimensions and control timing.
    embodichain.extensions.tasks.locomotion.velocity.contracts.microduck.MicroDuckVelocityConfig
    embodichain.extensions.tasks.locomotion.velocity.contracts.microduck.load_config
 
+Shared velocity terms
+---------------------
+
+The rough-terrain tasks and differentiable locomotion benchmark share
+position targets, policy inputs and unweighted rewards. Supply velocities in
+the command frame. Both tracking functions return the reward and its squared
+error so that additional shaping can reuse the same computation graph.
+Each task applies its own weights and control period.
+
+.. currentmodule:: embodichain.extensions.tasks.locomotion.velocity.terms
+
+.. autosummary::
+
+   action_rate_l2
+   angular_tracking
+   joint_l2
+   joint_limit_cost
+   joint_target
+   linear_tracking
+   planar_l2
+   policy_observations
+
+.. automodule:: embodichain.extensions.tasks.locomotion.velocity.terms
+   :members:
+   :imported-members:
+
 Implementation reference
 ------------------------
 

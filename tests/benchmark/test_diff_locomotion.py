@@ -41,6 +41,7 @@ from scripts.benchmark.rl.diff_locomotion.algorithms.targets import (
 )
 from scripts.benchmark.rl.diff_locomotion.envs import robots as _robots
 from scripts.benchmark.rl.diff_locomotion.envs.actuators import build_diff_actuator
+from scripts.benchmark.rl.diff_locomotion.envs.gait import FootHistory
 from scripts.benchmark.rl.diff_locomotion.envs.rewards import (
     compute_diff_smooth_v2_terms,
     resolve_quad_diagonal_pairs,
@@ -415,6 +416,44 @@ def _normalize_spec(obj: Any) -> Any:
                 out[k] = _normalize_spec(v)
         return out
     return obj
+
+
+def test_foot_history_at_phase_changes_and_partial_resets() -> None:
+    """Touchdown ends the preceding swing. Imagined transitions leave timers intact."""
+    state = FootHistory.zeros(2, 1, torch.device("cpu"))
+    grounded = torch.tensor([[False], [True]])
+    state, _ = state.transition(grounded, 0.02, update=True)
+    same, event = state.transition(~grounded, 0.02, update=False)
+    assert same is state and not event.updated and not event.first_contact.any()
+    state, event = state.transition(~grounded, 0.02, update=True)
+    assert torch.equal(event.first_contact, ~grounded)
+    torch.testing.assert_close(event.last_air, torch.tensor([[0.02], [0.0]]))
+    torch.testing.assert_close(event.last_contact, torch.tensor([[0.0], [0.02]]))
+    # Checkpoints store air, stance, last air, last stance and prior contact.
+    torch.testing.assert_close(
+        torch.cat(state, dim=1),
+        torch.tensor([[0.0, 0.02, 0.02, 0.0, 1.0], [0.02, 0.0, 0.0, 0.02, 0.0]]),
+    )
+    captured = state.reset_masked(grounded)
+    state.reset_rows(torch.tensor([1]))
+    assert torch.equal(torch.cat(state, dim=1), torch.cat(captured, dim=1))
+    assert not torch.cat(state, dim=1)[1].any()
+
+
+def test_go2_motor_gradient_at_standstill() -> None:
+    """The two upper effort limits coincide at rest. Preserve the speed derivative."""
+    motor = build_diff_actuator(
+        _robots.get_task_spec("go2_flat").actuator_cfg,
+        joint_names=["FL_hip_joint"],
+        num_envs=1,
+        device=torch.device("cpu"),
+        q_default=torch.zeros(1),
+    )
+    speed = torch.zeros(1, 1, requires_grad=True)
+    effort = motor.compute(torch.tensor([[4.0]]), torch.zeros_like(speed), speed)
+    (derivative,) = torch.autograd.grad(effort.sum(), speed)
+    torch.testing.assert_close(effort, torch.tensor([[23.7]]))
+    torch.testing.assert_close(derivative, torch.tensor([[-23.7 / 30.1]]))
 
 
 def test_composite_actuator_matches_prefixed_joints_in_order() -> None:

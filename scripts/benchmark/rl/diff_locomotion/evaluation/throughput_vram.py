@@ -90,30 +90,6 @@ def _probe_batch_size(
         env.reset(seed=7)
         zero_act = torch.zeros((num_envs, env.action_dim), device=dev)
 
-        def _step_ctrl_once(
-            state_in: torch.Tensor, act_in: torch.Tensor
-        ) -> torch.Tensor:
-            cur = state_in
-            if env._diff_actuator is not None:
-                q_target = (
-                    env._q_default.unsqueeze(0) + float(env.spec.action_scale) * act_in
-                )
-                for _ in range(env.control_substeps):
-                    q_j = cur[:, env._act_qadr]
-                    qd_j = cur[:, env.nq + env._act_dadr]
-                    tau_sub = env._diff_actuator.compute(q_target, q_j, qd_j)
-                    ctrl_sub = torch.matmul(q_j + tau_sub, env._act_to_ctrl_mat)
-                    cur, _ = env.functional_dynamics.step_mujoco(
-                        cur, ctrl_sub, params=None
-                    )
-            else:
-                ctrl_c = env._action_to_ctrl(act_in)
-                for _ in range(env.control_substeps):
-                    cur, _ = env.functional_dynamics.step_mujoco(
-                        cur, ctrl_c, params=None
-                    )
-            return cur
-
         # Settle onto ground contacts first (8 ctrl steps = 0.16 s) so H=1..128 and pure fwd
         # all measure identical active-contact physics rather than t=0 freefall (ncon=0).
         with torch.no_grad():
@@ -121,7 +97,7 @@ def _probe_batch_size(
                 env._diff_actuator.reset_all(enable_dr=False)
             settle_st = env._phys_state.detach().clone()
             for _ in range(max(8, warmup_iters)):
-                settle_st = _step_ctrl_once(settle_st, zero_act)
+                settle_st, _ = env.advance_dynamics(settle_st, zero_act)
             base_st = settle_st.detach().clone()
             torch.cuda.synchronize(dev)
             torch.cuda.reset_peak_memory_stats(dev)
@@ -131,7 +107,7 @@ def _probe_batch_size(
             st = base_st
             t0 = time.perf_counter()
             for _ in range(measure_iters):
-                st = _step_ctrl_once(st, zero_act)
+                st, _ = env.advance_dynamics(st, zero_act)
             torch.cuda.synchronize(dev)
             t_fwd = time.perf_counter() - t0
             fwd_peak_alloc_mb = torch.cuda.max_memory_allocated(dev) / (1024.0**2)
@@ -169,7 +145,7 @@ def _probe_batch_size(
                 )
                 st_fb = base_st
                 for t in range(H):
-                    st_fb = _step_ctrl_once(st_fb, a_seq[t])
+                    st_fb, _ = env.advance_dynamics(st_fb, a_seq[t])
                 st_fb.sum().backward()
                 del st_fb, a_seq
 
@@ -185,7 +161,7 @@ def _probe_batch_size(
                     )
                     st_fb = base_st
                     for t in range(H):
-                        st_fb = _step_ctrl_once(st_fb, a_seq[t])
+                        st_fb, _ = env.advance_dynamics(st_fb, a_seq[t])
                     st_fb.sum().backward()
                     del st_fb, a_seq
                 torch.cuda.synchronize(dev)

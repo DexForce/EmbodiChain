@@ -22,8 +22,12 @@ from typing import TYPE_CHECKING, NamedTuple
 import torch
 from torch import Tensor
 
+from embodichain.extensions.tasks.locomotion.velocity import terms as velocity
+
+from .gait import Gait
+
 if TYPE_CHECKING:
-    from .robots import RewardSpec
+    from .spec import RewardSpec
 
 __all__ = ["Joints", "Gait", "joint_regularization", "contact_terms", "spot_terms"]
 
@@ -38,18 +42,6 @@ class Joints(NamedTuple):
     torque: Tensor
     action: Tensor
     previous_action: Tensor
-
-
-class Gait(NamedTuple):
-    """Foot contacts and their durations before and after a transition."""
-
-    contact: Tensor
-    first_contact: Tensor
-    last_air: Tensor
-    last_contact: Tensor
-    stance_time: Tensor
-    air_time: Tensor
-    updated: bool
 
 
 def joint_regularization(
@@ -82,23 +74,22 @@ def joint_regularization(
     """
     r_cont_base = r_shared_cont
     if rew_cfg.dof_torques_l2 != 0.0:
-        r_cont_base = r_cont_base + rew_cfg.dof_torques_l2 * torch.sum(
-            torch.square(joints.torque[:, torque_ids]), dim=-1
+        r_cont_base = r_cont_base + rew_cfg.dof_torques_l2 * velocity.joint_l2(
+            joints.torque, torque_ids
         )
     if rew_cfg.dof_acc_l2 != 0.0:
-        r_cont_base = r_cont_base + rew_cfg.dof_acc_l2 * torch.sum(
-            torch.square(joints.acceleration[:, acceleration_ids]), dim=-1
+        r_cont_base = r_cont_base + rew_cfg.dof_acc_l2 * velocity.joint_l2(
+            joints.acceleration, acceleration_ids
         )
     if rew_cfg.action_rate_l2 != 0.0:
-        r_cont_base = r_cont_base + rew_cfg.action_rate_l2 * torch.sum(
-            torch.square(joints.action - joints.previous_action), dim=-1
+        r_cont_base = r_cont_base + rew_cfg.action_rate_l2 * velocity.action_rate_l2(
+            joints.action, joints.previous_action
         )
     if rew_cfg.dof_pos_limits != 0.0 and limit_ids.numel() > 0:
-        qj_sub = joints.position[:, limit_ids]
-        lo_sub = lower[limit_ids].unsqueeze(0)
-        hi_sub = upper[limit_ids].unsqueeze(0)
-        out_lim = -(qj_sub - lo_sub).clamp(max=0.0) + (qj_sub - hi_sub).clamp(min=0.0)
-        r_cont_base = r_cont_base + rew_cfg.dof_pos_limits * torch.sum(out_lim, dim=-1)
+        penalty = velocity.joint_limit_cost(
+            joints.position[:, limit_ids], lower[limit_ids], upper[limit_ids]
+        )
+        r_cont_base = r_cont_base + rew_cfg.dof_pos_limits * penalty
 
     for w_dev, idx_dev in deviations:
         dev = torch.abs(

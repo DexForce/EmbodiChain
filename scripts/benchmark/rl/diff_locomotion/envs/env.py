@@ -31,27 +31,30 @@ from __future__ import annotations
 import math
 import re
 import warnings
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from typing import Any
 
 import gymnasium as gym
 import mujoco
 import numpy as np
 import torch
-from dexsim.engine.newton_physics import DexUniSolverCfg
+from dexsim.engine.newton_physics import DexUniSolverCfg, DifferentiableContactView
 
 try:
     from embodichain.learning.rl.env import DifferentiationSpec
 except ImportError:
     from embodichain.lab.differentiation import DifferentiationSpec
+from embodichain.extensions.tasks.locomotion.velocity import terms as velocity
 from embodichain.lab.sim import SimulationManager, SimulationManagerCfg
 from embodichain.lab.sim.cfg import NewtonPhysicsCfg, RenderCfg, RobotCfg
+from embodichain.lab.sim.diff import DifferentiableDynamicsView
 
 # Always use envs.actuators so state_meta() / float32-only state_tensors()
 # keep integer delay counters off the autograd tensor path.
 from .actuators import DiffActuator, build_diff_actuator
 from .fk import BatchedMuJoCoFK
-from .reward_terms import Gait, Joints, contact_terms, joint_regularization, spot_terms
+from .gait import FootHistory
+from .reward_terms import Joints, contact_terms, joint_regularization, spot_terms
 from .rewards import compute_smooth_reward, resolve_quad_diagonal_pairs
 from .robots import (
     LocoTaskSpec,
@@ -276,15 +279,10 @@ class IsaacVelocityDiffEnv:
             self._terrain_level = torch.zeros(
                 self.num_envs, dtype=torch.long, device=self.device
             )
-        self.nq = int(self.mj_model.nq)
-        self.nv = int(self.mj_model.nv)
-        self.nu = int(self.mj_model.nu)
-        self.nb_mov = int(self.mj_model.nbody - 1)
         self.unsupported_collider_pairs = (
             self.functional_dynamics.unsupported_collider_pairs
         )
         self.fk = BatchedMuJoCoFK(self.mj_model, self.device)
-        self._warp_fk_meta = None
 
         self._rng = torch.Generator(device=self.device)
         self._rng.manual_seed(self._seed)
@@ -357,80 +355,35 @@ class IsaacVelocityDiffEnv:
 
     def _discover_model_structure(self) -> None:
         m = self.mj_model
-        # 1. Freejoint (floating base)
-        root_jids = [
-            j
-            for j in range(m.njnt)
-            if int(m.jnt_type[j]) == int(mujoco.mjtJoint.mjJNT_FREE)
-        ]
-        if len(root_jids) != 1:
-            raise RuntimeError(
-                f"{self.task_id}: expected 1 freejoint, got {len(root_jids)}"
-            )
-        self._root_jid = root_jids[0]
-        self._root_qadr = int(m.jnt_qposadr[self._root_jid])
-        self._root_dadr = int(m.jnt_dofadr[self._root_jid])
-        self._root_bid = int(m.jnt_bodyid[self._root_jid])
-
-        # 2. Actuated joints & Newton split pos/vel actuator mapping
-        joint_order: list[int] = []
-        joint_pos_act: dict[int, int] = {}
-        joint_vel_act: dict[int, int] = {}
-        for a in range(self.nu):
-            jid = int(m.actuator_trnid[a, 0])
-            if jid < 0 or jid >= m.njnt:
-                continue
-            if jid not in joint_order:
-                joint_order.append(jid)
-            bias_q = float(m.actuator_biasprm[a, 1])
-            bias_qd = float(m.actuator_biasprm[a, 2])
-            if abs(bias_q) > 0.0:
-                joint_pos_act[jid] = a
-            elif abs(bias_qd) > 0.0:
-                joint_vel_act[jid] = a
-            elif jid not in joint_pos_act:
-                joint_pos_act[jid] = a
-
-        self.joint_ids = joint_order
+        # Checkpoints follow actuator order, even if the model stores joints in
+        # another order. Split position and velocity drives share a joint.
+        self.joint_ids = list(
+            dict.fromkeys(int(j) for j in m.actuator_trnid[:, 0] if 0 <= j < m.njnt)
+        )
+        if not self.joint_ids:
+            raise RuntimeError(f"{self.task_id}: no actuated joints discovered")
         self.joint_names = [
-            re.sub(
-                r"^arena_\d+_",
-                "",
-                mujoco.mj_id2name(m, mujoco.mjtObj.mjOBJ_JOINT, j) or f"joint_{j}",
-            )
-            for j in joint_order
+            re.sub(r"^arena_\d+_", "", m.joint(j).name) for j in self.joint_ids
         ]
-        self.num_joints = len(joint_order)
-        if self.num_joints == 0:
-            raise RuntimeError(f"{self.task_id}: no actuated joints discovered!")
-
-        self._act_qadr = torch.tensor(
-            [int(m.jnt_qposadr[j]) for j in joint_order],
-            dtype=torch.long,
-            device=self.device,
+        self.num_joints = len(self.joint_ids)
+        view = DifferentiableDynamicsView(
+            self.functional_dynamics, self.num_envs, controlled_joints=self.joint_names
         )
-        self._act_dadr = torch.tensor(
-            [int(m.jnt_dofadr[j]) for j in joint_order],
-            dtype=torch.long,
-            device=self.device,
-        )
+        self.nq, self.nv, self.nu = view.nq, view.nv, view.nu
+        self.nb_mov = view.num_movable_bodies
+        self._root_qadr, self._root_dadr, _ = view.free_joint_addresses()
+        # FK includes the MuJoCo world body. Newton's local body index does not.
+        self._root_jid = int(m.dof_jntid[self._root_dadr])
+        self._root_bid = int(m.jnt_bodyid[self._root_jid])
+        self._act_qadr = view.joint_qpos_indices(self.joint_names)
+        self._act_dadr = view.joint_dof_indices(self.joint_names)
         self._pos_act_idx = torch.tensor(
-            [joint_pos_act[j] for j in joint_order],
-            dtype=torch.long,
-            device=self.device,
+            view.position_actuator_indices(self.joint_names), device=self.device
         )
-        self._vel_act_idx = torch.tensor(
-            [joint_vel_act[j] for j in joint_order if j in joint_vel_act],
-            dtype=torch.long,
-            device=self.device,
+        self._act_to_ctrl_mat = torch.zeros(
+            (self.num_joints, self.nu), device=self.device, dtype=torch.float32
         )
-        # Precompute scatter matrix (num_joints -> nu) for zero-copy differentiable action->ctrl
-        scatter = torch.zeros(
-            (self.num_joints, self.nu), dtype=torch.float32, device=self.device
-        )
-        for k, a_idx in enumerate([joint_pos_act[j] for j in joint_order]):
-            scatter[k, a_idx] = 1.0
-        self._act_to_ctrl_mat = scatter
+        self._act_to_ctrl_mat.scatter_(1, self._pos_act_idx[:, None], 1.0)
 
         # Default pose, gains, limits
         q_def_list = match_regex_map(
@@ -450,38 +403,28 @@ class IsaacVelocityDiffEnv:
             eff_list, dtype=torch.float32, device=self.device
         )
 
-        # Joint limits & soft limits
-        j_lo = np.array(
-            [float(m.jnt_range[j, 0]) for j in joint_order], dtype=np.float32
+        lo, hi = view.joint_limits(self.joint_names)
+        limited = torch.tensor(
+            m.jnt_limited[self.joint_ids], dtype=torch.bool, device=self.device
         )
-        j_hi = np.array(
-            [float(m.jnt_range[j, 1]) for j in joint_order], dtype=np.float32
-        )
-        j_lim = np.array([bool(m.jnt_limited[j]) for j in joint_order], dtype=bool)
-        j_lo = np.where(j_lim, j_lo, -1e4)
-        j_hi = np.where(j_lim, j_hi, 1e4)
-        mid = 0.5 * (j_lo + j_hi)
+        self._jnt_low = torch.where(limited, lo, -1e4)
+        self._jnt_high = torch.where(limited, hi, 1e4)
+        mid = 0.5 * (self._jnt_low + self._jnt_high)
         half = (
-            0.5 * (j_hi - j_lo) * float(self.spec.rewards.soft_joint_pos_limit_factor)
+            0.5
+            * (self._jnt_high - self._jnt_low)
+            * self.spec.rewards.soft_joint_pos_limit_factor
         )
-        self._jnt_low = torch.tensor(j_lo, dtype=torch.float32, device=self.device)
-        self._jnt_high = torch.tensor(j_hi, dtype=torch.float32, device=self.device)
-        self._soft_jnt_low = torch.tensor(
-            mid - half, dtype=torch.float32, device=self.device
-        )
-        self._soft_jnt_high = torch.tensor(
-            mid + half, dtype=torch.float32, device=self.device
-        )
+        self._soft_jnt_low, self._soft_jnt_high = mid - half, mid + half
 
-        # Base nominal qpos
-        q0_np = np.array(m.qpos0, dtype=np.float32, copy=True)
-        q0_np[self._root_qadr : self._root_qadr + 3] = list(self.spec.init_root_pos)
-        q0_np[self._root_qadr + 3 : self._root_qadr + 7] = [1.0, 0.0, 0.0, 0.0]
-        for k, j in enumerate(joint_order):
-            q0_np[int(m.jnt_qposadr[j])] = q_def_list[k]
-        self._base_qpos = torch.tensor(q0_np, dtype=torch.float32, device=self.device)
+        self._base_qpos = view.qpos0
+        root = self._root_qadr
+        self._base_qpos[root : root + 7] = self._base_qpos.new_tensor(
+            (*self.spec.init_root_pos, 1.0, 0.0, 0.0, 0.0)
+        )
+        self._base_qpos[self._act_qadr] = self._q_default
 
-        # 3. Body discovery (feet, termination bodies, mass DR body)
+        # Body discovery (feet, termination bodies, mass DR body)
         self.body_names = [
             re.sub(
                 r"^arena_\d+_",
@@ -528,7 +471,7 @@ class IsaacVelocityDiffEnv:
         )
         self._mass_dr_bid = mass_bids[0] if mass_bids else self._root_bid
 
-        # 4. Non-world robot geoms for CUDA-Graph-safe contact-to-body attribution
+        # Non-world robot geoms for CUDA-Graph-safe contact-to-body attribution
         g_ids = [g for g in range(m.ngeom) if int(m.geom_bodyid[g]) != 0]
         self._robot_geom_bids = torch.tensor(
             [int(m.geom_bodyid[g]) for g in g_ids], dtype=torch.long, device=self.device
@@ -566,7 +509,7 @@ class IsaacVelocityDiffEnv:
             device=self.device,
         )
 
-        # 5. Reward joint subsets
+        # Reward joint subsets
         rew = self.spec.rewards
         self._torque_j_idx = torch.tensor(
             find_matching_indices(self.joint_names, rew.dof_torques_joints)
@@ -716,21 +659,7 @@ class IsaacVelocityDiffEnv:
             dtype=torch.float32,
             device=dev,
         )
-        self._feet_air_time = torch.zeros(
-            (B, self.num_feet), dtype=torch.float32, device=dev
-        )
-        self._feet_contact_time = torch.zeros(
-            (B, self.num_feet), dtype=torch.float32, device=dev
-        )
-        self._feet_last_air_time = torch.zeros(
-            (B, self.num_feet), dtype=torch.float32, device=dev
-        )
-        self._feet_last_contact_time = torch.zeros(
-            (B, self.num_feet), dtype=torch.float32, device=dev
-        )
-        self._feet_prev_contact = torch.zeros(
-            (B, self.num_feet), dtype=torch.float32, device=dev
-        )
+        self._feet = FootHistory.zeros(B, self.num_feet, dev)
         # Rough-terrain distance curriculum trackers (training only; eval stays fixed uniform L0..L4)
         self._ep_start_xy = torch.zeros((B, 2), dtype=torch.float32, device=dev)
         self._ep_cmd_dist = torch.zeros((B,), dtype=torch.float32, device=dev)
@@ -774,11 +703,7 @@ class IsaacVelocityDiffEnv:
             self._is_heading_env,
             self._cmd_timer,
             self._push_timer,
-            self._feet_air_time,
-            self._feet_contact_time,
-            self._feet_last_air_time,
-            self._feet_last_contact_time,
-            self._feet_prev_contact,
+            *self._feet,
         )
         if self._diff_actuator is not None:
             return base + self._diff_actuator.state_tensors()
@@ -794,12 +719,9 @@ class IsaacVelocityDiffEnv:
             self._is_heading_env,
             self._cmd_timer,
             self._push_timer,
-            self._feet_air_time,
-            self._feet_contact_time,
-            self._feet_last_air_time,
-            self._feet_last_contact_time,
-            self._feet_prev_contact,
+            *history,
         ) = extra[:11]
+        self._feet = FootHistory(*history)
         if self._diff_actuator is not None and len(extra) > 11:
             self._diff_actuator.restore_state_tensors(extra[11:])
 
@@ -881,11 +803,7 @@ class IsaacVelocityDiffEnv:
         self._is_heading_env = self._is_heading_env.detach()
         self._cmd_timer = self._cmd_timer.detach()
         self._push_timer = self._push_timer.detach()
-        self._feet_air_time = self._feet_air_time.detach()
-        self._feet_contact_time = self._feet_contact_time.detach()
-        self._feet_last_air_time = self._feet_last_air_time.detach()
-        self._feet_last_contact_time = self._feet_last_contact_time.detach()
-        self._feet_prev_contact = self._feet_prev_contact.detach()
+        self._feet = self._feet.detach()
         if self._diff_actuator is not None:
             self._diff_actuator.detach_state()
         xpos, xmat = self._run_fk(self._phys_state[:, : self.nq])
@@ -987,9 +905,55 @@ class IsaacVelocityDiffEnv:
 
         return torch.cat((qpos, qvel), dim=-1)
 
+    def _joint_target(self, action: torch.Tensor) -> torch.Tensor:
+        return velocity.joint_target(
+            action, float(self.spec.action_scale), self._q_default.unsqueeze(0)
+        )
+
     def _action_to_ctrl(self, action: torch.Tensor) -> torch.Tensor:
-        q_target = self._q_default.unsqueeze(0) + float(self.spec.action_scale) * action
-        return torch.matmul(q_target, self._act_to_ctrl_mat)
+        return torch.matmul(self._joint_target(action), self._act_to_ctrl_mat)
+
+    def advance_dynamics(
+        self,
+        state: torch.Tensor,
+        action: torch.Tensor,
+        *,
+        substeps: int | None = None,
+        params: Mapping[str, torch.Tensor] | None = None,
+        observe: (
+            Callable[[int, torch.Tensor, DifferentiableContactView], None] | None
+        ) = None,
+    ) -> tuple[torch.Tensor, torch.Tensor | None]:
+        """Advance one policy command without computing rewards or resetting rows.
+
+        Args:
+            state: Initial positions and velocities in MuJoCo order.
+            action: Joint commands after any policy clipping.
+            substeps: Number of physics steps to apply the command.
+            params: Optional physics overrides for this batch.
+            observe: Read each state and contact view before the next substep.
+
+        Returns:
+            Final state and last applied torque for explicit drives.
+        """
+        target = self._joint_target(action)
+        actuator = self._diff_actuator
+        torque = None
+        if actuator is None:
+            control = torch.matmul(target, self._act_to_ctrl_mat)
+        for i in range(self.control_substeps if substeps is None else substeps):
+            if actuator is not None:
+                # Recompute feedback and recurrent state at the physics rate.
+                q = state[:, self._act_qadr]
+                qd = state[:, self.nq + self._act_dadr]
+                torque = actuator.compute(target, q, qd)
+                control = torch.matmul(q + torque, self._act_to_ctrl_mat)
+            state, contact = self.functional_dynamics.step_mujoco(
+                state, control, params=params
+            )
+            if observe is not None:
+                observe(i, state, contact)
+        return state, torque
 
     def _compute_obs(
         self,
@@ -1017,9 +981,10 @@ class IsaacVelocityDiffEnv:
         qd = qvel[:, self._act_dadr]
         cmd = self._vel_cmd if vel_cmd is None else vel_cmd
 
-        obs = torch.cat(
-            (v_lin_b, omega_b, proj_grav, cmd, q_rel, qd, last_action), dim=-1
+        inputs = velocity.policy_observations(
+            v_lin_b, omega_b, proj_grav, cmd, q_rel, qd, last_action
         )
+        obs = torch.cat(tuple(inputs.values()), dim=-1)
         if (
             self.is_rough
             and self.terrain_map is not None
@@ -1204,51 +1169,6 @@ class IsaacVelocityDiffEnv:
             foot_swing_speed_xy = foot_speed_xy
         return foot_speed_xy, foot_z_rel, foot_contact_speed_xy, foot_swing_speed_xy
 
-    def _update_gait(
-        self, foot_in_contact: torch.Tensor, update_gait_buffers: bool
-    ) -> Gait:
-        """Advance contact durations only for real rollouts with gait terms."""
-        if update_gait_buffers:
-            prev_c = self._feet_prev_contact > 0.5
-            first_contact = (~prev_c) & foot_in_contact
-            first_release = prev_c & (~foot_in_contact)
-            last_air = torch.where(
-                first_contact, self._feet_air_time, self._feet_last_air_time
-            )
-            last_con = torch.where(
-                first_release, self._feet_contact_time, self._feet_last_contact_time
-            )
-            new_contact_t = torch.where(
-                foot_in_contact,
-                self._feet_contact_time + self.step_dt,
-                torch.zeros_like(self._feet_contact_time),
-            )
-            new_air_t = torch.where(
-                foot_in_contact,
-                torch.zeros_like(self._feet_air_time),
-                self._feet_air_time + self.step_dt,
-            )
-            self._feet_last_air_time = last_air.detach()
-            self._feet_last_contact_time = last_con.detach()
-            self._feet_contact_time = new_contact_t.detach()
-            self._feet_air_time = new_air_t.detach()
-            self._feet_prev_contact = foot_in_contact.float().detach()
-        else:
-            last_air = self._feet_last_air_time
-            last_con = self._feet_last_contact_time
-            new_contact_t = self._feet_contact_time
-            new_air_t = self._feet_air_time
-            first_contact = torch.zeros_like(foot_in_contact)
-        return Gait(
-            foot_in_contact,
-            first_contact,
-            last_air,
-            last_con,
-            new_contact_t,
-            new_air_t,
-            update_gait_buffers,
-        )
-
     def _compute_reward_and_done(
         self,
         prev_state: torch.Tensor,
@@ -1291,15 +1211,16 @@ class IsaacVelocityDiffEnv:
             omega_w[:, 2] if rew_cfg.track_ang_vel_world_frame else omega_b[:, 2]
         )
 
-        # 1. Velocity tracking rewards (Isaac Lab v3.0.0 exponential terms)
-        lin_err_sq = torch.sum(torch.square(cmd[:, :2] - v_track_xy), dim=-1)
-        ang_err_sq = torch.square(cmd[:, 2] - w_track_z)
-        r_lin = rew_cfg.track_lin_vel_xy_weight * torch.exp(
-            -lin_err_sq / (rew_cfg.track_lin_vel_xy_std**2)
+        # Shaping uses the same error tensors as tracking. Recomputing them
+        # changes the order in which their gradients reach the velocity.
+        linear, lin_err_sq = velocity.linear_tracking(
+            cmd, v_track_xy, rew_cfg.track_lin_vel_xy_std
         )
-        r_ang = rew_cfg.track_ang_vel_z_weight * torch.exp(
-            -ang_err_sq / (rew_cfg.track_ang_vel_z_std**2)
+        angular, ang_err_sq = velocity.angular_tracking(
+            cmd, w_track_z, rew_cfg.track_ang_vel_z_std
         )
+        r_lin = rew_cfg.track_lin_vel_xy_weight * linear
+        r_ang = rew_cfg.track_ang_vel_z_weight * angular
 
         # Terrain height is sampled at detached horizontal coordinates.
         root_z = qpos[:, self._root_qadr + 2]
@@ -1318,12 +1239,13 @@ class IsaacVelocityDiffEnv:
                 v_lin_b[:, 2]
             )
         if rew_cfg.ang_vel_xy_l2 != 0.0:
-            r_shared_cont = r_shared_cont + rew_cfg.ang_vel_xy_l2 * torch.sum(
-                torch.square(omega_b[:, :2]), dim=-1
+            r_shared_cont = r_shared_cont + rew_cfg.ang_vel_xy_l2 * velocity.planar_l2(
+                omega_b
             )
         if rew_cfg.flat_orientation_l2 != 0.0:
-            r_shared_cont = r_shared_cont + rew_cfg.flat_orientation_l2 * torch.sum(
-                torch.square(proj_grav[:, :2]), dim=-1
+            r_shared_cont = (
+                r_shared_cont
+                + rew_cfg.flat_orientation_l2 * velocity.planar_l2(proj_grav)
             )
         if rew_cfg.base_height_l2 != 0.0:
             r_shared_cont = r_shared_cont + rew_cfg.base_height_l2 * torch.square(
@@ -1337,9 +1259,7 @@ class IsaacVelocityDiffEnv:
         if applied_tau is not None:
             tau = applied_tau
         else:
-            q_target = (
-                self._q_default.unsqueeze(0) + float(self.spec.action_scale) * action
-            )
+            q_target = self._joint_target(action)
             tau = torch.clamp(
                 self._kp.unsqueeze(0) * (q_target - q_j) - self._kd.unsqueeze(0) * qd_j,
                 -self._effort_limit.unsqueeze(0),
@@ -1347,7 +1267,7 @@ class IsaacVelocityDiffEnv:
             )
         qacc = (qd_j - prev_qd_j) / self.step_dt
 
-        # 4. Contacts, gait air time, foot kinematics, termination (unified across all modes)
+        # Contacts, gait air time, foot kinematics, termination (unified across all modes)
         need_gait_buffers = self.eval_mode or (self.reward_mode == "isaac_raw")
         foot_in_contact, term_body_contact, undesired_cnt, stumbling, foot_match = (
             self._attribute_contacts(xpos, xmat, con_out)
@@ -1355,11 +1275,11 @@ class IsaacVelocityDiffEnv:
         foot_speed_xy, foot_z_rel, foot_contact_speed_xy, foot_swing_speed_xy = (
             self._foot_kinematics(prev_xpos, prev_xmat, xpos, xmat)
         )
-        gait = (
-            self._update_gait(foot_in_contact, update_gait_buffers)
-            if need_gait_buffers
-            else None
-        )
+        gait = None
+        if need_gait_buffers:
+            self._feet, gait = self._feet.transition(
+                foot_in_contact, self.step_dt, update=update_gait_buffers
+            )
         # Termination condition (base/torso contact, collapse height, extreme tilt, or non-finite)
         nonfinite = ~torch.isfinite(next_state).all(dim=-1)
         fallen_height = root_clearance < self.spec.termination_min_z
@@ -1607,11 +1527,7 @@ class IsaacVelocityDiffEnv:
         u_p = torch.rand((self.num_envs,), generator=gen, device=self.device)
         self._push_timer = (p_lo + u_p * (p_hi - p_lo)).detach()
 
-        self._feet_air_time.zero_()
-        self._feet_contact_time.zero_()
-        self._feet_last_air_time.zero_()
-        self._feet_last_contact_time.zero_()
-        self._feet_prev_contact.zero_()
+        self._feet.reset_rows(slice(None))
         if self._diff_actuator is not None:
             self._diff_actuator.reset_all(gen, enable_dr=self.enable_dr)
 
@@ -1622,19 +1538,23 @@ class IsaacVelocityDiffEnv:
         obs = self._compute_obs(self._phys_state, xpos, xmat, self._prev_action)
         return obs, {}
 
+    def _steered_command(
+        self, xmat: torch.Tensor, rows: slice | torch.Tensor = slice(None)
+    ) -> torch.Tensor:
+        """Apply heading control to a full batch or only the rows just reset."""
+        command = self._vel_cmd[rows]
+        root = xmat[:, self._root_bid].detach()
+        heading = torch.atan2(root[:, 1, 0], root[:, 0, 0])
+        error = _wrap_to_pi(self._heading_target[rows] - heading)
+        low, high = self.spec.commands.ang_vel_z
+        yaw = torch.clamp(self.spec.commands.heading_stiffness * error, low, high)
+        yaw = torch.where(self._is_heading_env[rows] > 0.5, yaw, command[:, 2])
+        yaw = torch.where(self._is_standing[rows] > 0.5, torch.zeros_like(yaw), yaw)
+        return torch.stack((command[:, 0], command[:, 1], yaw), dim=-1).detach()
+
     def _update_heading_command(self, xmat: torch.Tensor) -> None:
-        if not self.spec.commands.heading_command:
-            return
-        r_root = xmat[:, self._root_bid].detach()
-        heading_w = torch.atan2(r_root[:, 1, 0], r_root[:, 0, 0])
-        err = _wrap_to_pi(self._heading_target - heading_w)
-        wz_lo, wz_hi = self.spec.commands.ang_vel_z
-        wz_head = torch.clamp(self.spec.commands.heading_stiffness * err, wz_lo, wz_hi)
-        wz = torch.where(self._is_heading_env > 0.5, wz_head, self._vel_cmd[:, 2])
-        wz = torch.where(self._is_standing > 0.5, torch.zeros_like(wz), wz)
-        self._vel_cmd = torch.stack(
-            (self._vel_cmd[:, 0], self._vel_cmd[:, 1], wz), dim=-1
-        ).detach()
+        if self.spec.commands.heading_command:
+            self._vel_cmd = self._steered_command(xmat)
 
     def step(
         self,
@@ -1666,48 +1586,29 @@ class IsaacVelocityDiffEnv:
             prev_xpos, prev_xmat = self._cached_xpos, self._cached_xmat
         else:
             prev_xpos, prev_xmat = self._run_fk(prev_state[:, : self.nq])
-        st = prev_state
-        con_last: torch.Tensor | None = None
-        con_fn_sum: torch.Tensor | None = None
-        valid_all: torch.Tensor | None = None
-        applied_tau: torch.Tensor | None = None
-        if self._diff_actuator is not None:
-            if trace_buffers is not None:
+        if trace_buffers is not None:
+            if self._diff_actuator is not None:
                 raise ValueError("Substep replay requires implicit PD.")
-            q_target = (
-                self._q_default.unsqueeze(0) + float(self.spec.action_scale) * action
-            )
-            for _ in range(self.control_substeps):
-                q_j = st[:, self._act_qadr]
-                qd_j = st[:, self.nq + self._act_dadr]
-                tau_sub = self._diff_actuator.compute(q_target, q_j, qd_j)
-                ctrl_sub = torch.matmul(q_j + tau_sub, self._act_to_ctrl_mat)
-                st, con_view = self.functional_dynamics.step_mujoco(
-                    st, ctrl_sub, params=self._physics_params
-                )
-                applied_tau = tau_sub
-                con_last = con_view.raw
-                fn_step = con_view.normal_force.abs().sum(dim=-1)
-                con_fn_sum = fn_step if con_fn_sum is None else (con_fn_sum + fn_step)
-                v = con_view.adjoint_valid
-                valid_all = v if valid_all is None else (valid_all & v)
-        else:
-            ctrl = self._action_to_ctrl(action)
+            states, applied = trace_buffers
+            states[0].copy_(prev_state.detach())
+            applied.copy_(action.detach())
+        con_last = con_fn_sum = valid_all = None
+
+        def observe(
+            i: int, state: torch.Tensor, contact: DifferentiableContactView
+        ) -> None:
+            nonlocal con_last, con_fn_sum, valid_all
             if trace_buffers is not None:
-                states, applied = trace_buffers
-                states[0].copy_(st.detach())
-                applied.copy_(action.detach())
-            for sub in range(self.control_substeps):
-                st, con_view = self.functional_dynamics.step_mujoco(
-                    st, ctrl, params=self._physics_params
-                )
-                if trace_buffers is not None:
-                    states[sub + 1].copy_(st.detach())
-                con_last = con_view.raw
-                fn_step = con_view.normal_force.abs().sum(dim=-1)
-                con_fn_sum = fn_step if con_fn_sum is None else (con_fn_sum + fn_step)
-                v = con_view.adjoint_valid
-                valid_all = v if valid_all is None else (valid_all & v)
+                states[i + 1].copy_(state.detach())
+            con_last = contact.raw
+            force = contact.normal_force.abs().sum(dim=-1)
+            con_fn_sum = force if con_fn_sum is None else con_fn_sum + force
+            valid = contact.adjoint_valid
+            valid_all = valid if valid_all is None else valid_all & valid
+
+        st, applied_tau = self.advance_dynamics(
+            prev_state, action, params=self._physics_params, observe=observe
+        )
         assert con_last is not None and con_fn_sum is not None and valid_all is not None
         con_fn_avg = con_fn_sum / float(self.control_substeps)
 
@@ -1866,11 +1767,7 @@ class IsaacVelocityDiffEnv:
                 self._is_standing[done_ids] = r_stand
                 self._is_heading_env[done_ids] = r_is_head
                 self._cmd_timer[done_ids] = float(self.spec.commands.resampling_time_s)
-                self._feet_air_time[done_ids] = 0.0
-                self._feet_contact_time[done_ids] = 0.0
-                self._feet_last_air_time[done_ids] = 0.0
-                self._feet_last_contact_time[done_ids] = 0.0
-                self._feet_prev_contact[done_ids] = 0.0
+                self._feet.reset_rows(done_ids)
                 if self._diff_actuator is not None:
                     self._diff_actuator.reset_done(
                         done, self._rng, enable_dr=self.enable_dr
@@ -1878,22 +1775,7 @@ class IsaacVelocityDiffEnv:
 
                 xpos_sub, xmat_sub = self._run_fk(fresh_sub[:, : self.nq])
                 if self.spec.commands.heading_command:
-                    r_root_s = xmat_sub[:, self._root_bid].detach()
-                    head_s = torch.atan2(r_root_s[:, 1, 0], r_root_s[:, 0, 0])
-                    err_s = _wrap_to_pi(self._heading_target[done_ids] - head_s)
-                    wz_lo, wz_hi = self.spec.commands.ang_vel_z
-                    wz_s = torch.clamp(
-                        self.spec.commands.heading_stiffness * err_s, wz_lo, wz_hi
-                    )
-                    wz_s = torch.where(
-                        self._is_heading_env[done_ids] > 0.5,
-                        wz_s,
-                        self._vel_cmd[done_ids, 2],
-                    )
-                    wz_s = torch.where(
-                        self._is_standing[done_ids] > 0.5, torch.zeros_like(wz_s), wz_s
-                    )
-                    self._vel_cmd[done_ids, 2] = wz_s
+                    self._vel_cmd[done_ids] = self._steered_command(xmat_sub, done_ids)
                 fresh_obs_sub = self._compute_obs(
                     fresh_sub,
                     xpos_sub,
@@ -1964,49 +1846,15 @@ class IsaacVelocityDiffEnv:
                 ),
                 self._cmd_timer,
             ).detach()
-            self._feet_air_time = torch.where(
-                done_f, torch.zeros_like(self._feet_air_time), self._feet_air_time
-            ).detach()
-            self._feet_contact_time = torch.where(
-                done_f,
-                torch.zeros_like(self._feet_contact_time),
-                self._feet_contact_time,
-            ).detach()
-            self._feet_last_air_time = torch.where(
-                done_f,
-                torch.zeros_like(self._feet_last_air_time),
-                self._feet_last_air_time,
-            ).detach()
-            self._feet_last_contact_time = torch.where(
-                done_f,
-                torch.zeros_like(self._feet_last_contact_time),
-                self._feet_last_contact_time,
-            ).detach()
-            self._feet_prev_contact = torch.where(
-                done_f,
-                torch.zeros_like(self._feet_prev_contact),
-                self._feet_prev_contact,
-            ).detach()
+            self._feet = self._feet.reset_masked(done_f)
             if self._diff_actuator is not None:
                 self._diff_actuator.reset_done(
                     done, self._rng, enable_dr=self.enable_dr
                 )
 
             xpos_r, xmat_r = self._run_fk(fresh_st[:, : self.nq])
-            # Apply heading steering for freshly reset envs
-            r_root_r = xmat_r[:, self._root_bid].detach()
-            head_r = torch.atan2(r_root_r[:, 1, 0], r_root_r[:, 0, 0])
-            err_r = _wrap_to_pi(self._heading_target - head_r)
-            wz_lo, wz_hi = self.spec.commands.ang_vel_z
-            wz_r = torch.clamp(
-                self.spec.commands.heading_stiffness * err_r, wz_lo, wz_hi
-            )
-            wz_r = torch.where(self._is_heading_env > 0.5, wz_r, self._vel_cmd[:, 2])
-            wz_r = torch.where(self._is_standing > 0.5, torch.zeros_like(wz_r), wz_r)
             self._vel_cmd = torch.where(
-                done_f,
-                torch.stack((self._vel_cmd[:, 0], self._vel_cmd[:, 1], wz_r), dim=-1),
-                self._vel_cmd,
+                done_f, self._steered_command(xmat_r), self._vel_cmd
             ).detach()
 
             fresh_obs = self._compute_obs(

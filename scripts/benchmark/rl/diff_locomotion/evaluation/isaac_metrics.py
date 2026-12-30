@@ -20,7 +20,7 @@ from __future__ import annotations
 from typing import Any
 
 from ..envs.isaac import stratify_rough_terrain
-from ..envs.robots import LocoTaskSpec
+from ..envs.spec import LocoTaskSpec
 
 __all__ = ["evaluate_isaac_policy"]
 

@@ -765,7 +765,12 @@ pkg=scripts.benchmark.rl.diff_locomotion
 python -m "$pkg.experiments.plan" main --task h1_rough --seed 11
 ```
 
-The plan prints four independent commands. Follow the package `README.md`
+The plan prints four independent commands. Run DexSim with the velocity
+extension from this checkout. From the repository root, set
+`export PYTHONPATH="$PWD/extensions/src:$PWD${PYTHONPATH:+:$PYTHONPATH}"`.
+The benchmark and the rough-terrain tasks use the same
+{doc}`velocity terms </api_reference/locomotion_tasks>`. The benchmark
+applies its own reward weights and smoothing. Follow the package `README.md`
 to configure assets and check the DexSim adjoint options with
 `python -m "$pkg.evaluation.preflight" --check-only`. Append `--execute` to
 the plan to run the jobs serially. Use `experiments.compare` with the same
@@ -775,7 +780,9 @@ study, task and seed to compute paired scores from the saved curves.
 
 The YAML files under `configs/tasks/` select robot and terrain IDs. Use
 `config.load_task_configs("batch1_implicit_pd")["tasks"]` to inspect the
-expanded parameters. When comparing saved policies, match the precision
+expanded parameters. The DexSim evaluator uses balanced episode allocation
+to score only the first episode in each scene. When comparing saved policies,
+match the precision
 and contact ordering recorded by `evaluation.eval_policy`.
 
 (rl-apg-pointmass)=

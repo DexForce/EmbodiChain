@@ -12,7 +12,7 @@ from typing import Any
 import numpy as np
 import torch
 
-from ..envs.robots import LocoTaskSpec
+from ..envs.spec import LocoTaskSpec
 
 __all__ = ["Trajectory", "tracking_outcomes"]
 

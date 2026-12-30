@@ -28,7 +28,7 @@ __all__ = ["evaluate_velocity_policy", "summarize_learning_curve"]
 
 if TYPE_CHECKING:
     from ..envs.env import IsaacVelocityDiffEnv
-    from ..envs.robots import LocoTaskSpec
+    from ..envs.spec import LocoTaskSpec
     from .trajectory import Trajectory
 
 
@@ -165,118 +165,25 @@ def evaluate_velocity_policy(
         raise ValueError(
             "A trajectory needs a fresh recording and one full evaluation batch."
         )
-    was_training = policy.training
-    policy.eval()
-    prev_noise = env.enable_obs_noise
-    prev_push = env.enable_push
-    env.enable_obs_noise = False
-    env.enable_push = False
+    from .episodes import collect_scenes
 
-    H = env.max_episode_steps if horizon is None else int(horizon)
-    B = env.num_envs
-    n_batches = max(1, (int(num_scenes) + B - 1) // B)
-
-    all_returns: list[torch.Tensor] = []
-    all_raw_returns: list[torch.Tensor] = []
-    all_survived: list[torch.Tensor] = []
-    all_surv_steps: list[torch.Tensor] = []
-    all_err_xy: list[torch.Tensor] = []
-    all_err_yaw: list[torch.Tensor] = []
-    all_slip: list[torch.Tensor] = []
-    all_contact_slip: list[torch.Tensor] = []
-    all_work: list[torch.Tensor] = []
-    all_dist: list[torch.Tensor] = []
-    all_stumble: list[torch.Tensor] = []
-    all_tlevel: list[torch.Tensor] = []
-    is_rough = env.spec.terrain_mode == "rough_hfield"
-
-    try:
-        for b_idx in range(n_batches):
-            obs, _ = env.reset(seed=int(eval_seed) + b_idx * 1009)
-            alive = torch.ones(B, dtype=torch.bool, device=env.device)
-            survived = torch.ones(B, dtype=torch.bool, device=env.device)
-            surv_steps = torch.zeros(B, dtype=torch.float32, device=env.device)
-            ep_ret = torch.zeros(B, dtype=torch.float32, device=env.device)
-            ep_raw_ret = torch.zeros(B, dtype=torch.float32, device=env.device)
-            sum_xy = torch.zeros(B, dtype=torch.float32, device=env.device)
-            sum_yaw = torch.zeros(B, dtype=torch.float32, device=env.device)
-            sum_slip = torch.zeros(B, dtype=torch.float32, device=env.device)
-            sum_contact_slip = torch.zeros(B, dtype=torch.float32, device=env.device)
-            sum_work = torch.zeros(B, dtype=torch.float32, device=env.device)
-            sum_dist = torch.zeros(B, dtype=torch.float32, device=env.device)
-            sum_stumble = torch.zeros(B, dtype=torch.float32, device=env.device)
-            if is_rough and hasattr(env, "_terrain_level"):
-                batch_tlevel = env._terrain_level.detach().clone()
-            else:
-                batch_tlevel = torch.zeros(B, dtype=torch.int64, device=env.device)
-
-            for step_i in range(H):
-                action = _policy_action(
-                    policy, obs, obs_normalizer, env.spec.action_clip
-                )
-                if trace is not None and step_i == 0:
-                    trace.begin(obs, action)
-                obs, reward, terminated, truncated, info = env.step(action)
-                if trace is not None:
-                    trace.append(info, alive, terminated, truncated)
-
-                ep_ret = _safe_add(ep_ret, reward, alive)
-                raw_r = info.get("isaac_raw_reward", reward)
-                ep_raw_ret = _safe_add(ep_raw_ret, raw_r, alive)
-                surv_steps = surv_steps + alive.float()
-                sum_xy = _safe_add(sum_xy, info["error_vel_xy"], alive)
-                sum_yaw = _safe_add(sum_yaw, info["error_vel_yaw"], alive)
-                sum_slip = _safe_add(sum_slip, info["foot_slip_speed"], alive)
-                c_slip = info.get("contact_slip_speed", info["foot_slip_speed"])
-                sum_contact_slip = _safe_add(sum_contact_slip, c_slip, alive)
-                sum_work = _safe_add(sum_work, info["mech_power"] * env.step_dt, alive)
-                sum_dist = _safe_add(sum_dist, info["step_dist"], alive)
-                if "stumbling" in info:
-                    sum_stumble = _safe_add(sum_stumble, info["stumbling"], alive)
-
-                fell_now = alive & terminated
-                survived = survived & (~fell_now)
-                alive = alive & (~(terminated | truncated))
-                if (step_i + 1) % 25 == 0 and not bool(alive.any()):
-                    break
-
-            denom = surv_steps.clamp_min(1.0)
-            all_returns.append(ep_ret.cpu())
-            all_raw_returns.append(ep_raw_ret.cpu())
-            all_survived.append(survived.cpu())
-            all_surv_steps.append(surv_steps.cpu())
-            all_err_xy.append((sum_xy / denom).cpu())
-            all_err_yaw.append((sum_yaw / denom).cpu())
-            all_slip.append((sum_slip / denom).cpu())
-            all_contact_slip.append((sum_contact_slip / denom).cpu())
-            all_work.append(sum_work.cpu())
-            all_dist.append(sum_dist.cpu())
-            all_stumble.append((sum_stumble / denom).cpu())
-            all_tlevel.append(batch_tlevel.cpu())
-    finally:
-        env.enable_obs_noise = prev_noise
-        env.enable_push = prev_push
-        policy.train(was_training)
-
-    def join(parts: list[torch.Tensor]) -> torch.Tensor:
-        return torch.cat(parts)[:num_scenes]
-
+    limit = env.max_episode_steps if horizon is None else int(horizon)
+    if limit <= 0 or num_scenes <= 0:
+        raise ValueError("Evaluation requires a positive horizon and scene count.")
+    scenes = collect_scenes(
+        env,
+        policy,
+        normalizer=obs_normalizer,
+        count=int(num_scenes),
+        seed=int(eval_seed),
+        horizon=limit,
+        trace=trace,
+    )
     return _score_scenes(
         env.spec,
-        horizon=H,
+        horizon=limit,
         step_dt=env.step_dt,
-        ret=join(all_returns),
-        raw_ret=join(all_raw_returns),
-        surv=join(all_survived),
-        steps=join(all_surv_steps),
-        err_xy=join(all_err_xy),
-        err_yaw=join(all_err_yaw),
-        slip=join(all_slip),
-        contact_slip=join(all_contact_slip),
-        work=join(all_work),
-        dist=join(all_dist),
-        stumble=join(all_stumble) if is_rough else None,
-        tlevel=join(all_tlevel) if is_rough else None,
+        **scenes,
         levels=5,
         include_level_totals=True,
     )

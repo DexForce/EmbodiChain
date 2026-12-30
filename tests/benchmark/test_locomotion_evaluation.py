@@ -111,6 +111,58 @@ def test_round_trip_of_eight_outcomes(tmp_path: Path) -> None:
         evaluate_velocity_policy(env, policy, num_scenes=16, trace=Trajectory())
 
 
+def test_first_episode_per_scene_with_a_partial_batch() -> None:
+    """A fast-failing row cannot replace a slower row or change the last batch."""
+
+    class RepeatedFalls(_Episode):
+        def reset(self, *, seed: int) -> tuple:
+            seeds.append(seed)
+            return super().reset(seed=seed)
+
+        def step(self, action: torch.Tensor) -> tuple:
+            assert not self.enable_obs_noise and not self.enable_push
+            obs, _, _, _, info = super().step(action)
+            reward = torch.arange(1, 9, dtype=torch.float32)
+            failure = torch.arange(8) == 1
+            if self.index > 1:
+                reward[1] = torch.inf
+                info["error_vel_xy"][1] = torch.nan
+            return obs, reward, failure, torch.zeros_like(failure), info
+
+    env = RepeatedFalls()
+    seeds = []
+    policy = build_loco_actor_critic(3, 2, env.device, hidden=(8,))
+    scores = evaluate_velocity_policy(
+        env, policy, num_scenes=10, eval_seed=7, horizon=3
+    )
+    assert seeds == [7, 1016]
+    # First batch returns 3, 2, 9, 12, 15, 18, 21, 24. Keep 3 and 2 next.
+    assert scores["eval_return"] == pytest.approx(10.9)
+    assert scores["eval_isaac_raw_return"] == scores["eval_return"]
+    assert scores["eval_survival_rate"] == pytest.approx(0.8)
+    assert scores["eval_survival_time_s"] == pytest.approx(0.052)
+    assert scores["eval_error_vel_xy"] == pytest.approx(0.2)
+    assert env.enable_push and env.enable_obs_noise and policy.training
+
+
+def test_early_end_preserves_the_recording_block() -> None:
+    """Archived traces include masked rows up to the next 25-step boundary."""
+
+    class EarlyEnd(_Episode):
+        def step(self, action: torch.Tensor) -> tuple:
+            obs, _, _, timeout, info = super().step(action)
+            return obs, torch.ones(8), torch.ones(8, dtype=torch.bool), timeout, info
+
+    env = EarlyEnd()
+    policy = build_loco_actor_critic(3, 2, env.device, hidden=(8,))
+    trace = Trajectory()
+    scores = evaluate_velocity_policy(
+        env, policy, num_scenes=8, horizon=30, trace=trace
+    )
+    assert len(trace.frames) == 25 and torch.stack(trace.frames)[:, :, 7].sum() == 8
+    assert scores["eval_return"] == 1 and scores["eval_survival_rate"] == 0
+
+
 def test_native_and_dexsim_apply_the_same_task_thresholds() -> None:
     """Compare both evaluators at exact thresholds with one early fall."""
     from scripts.benchmark.rl.diff_locomotion.evaluation.isaac_metrics import (

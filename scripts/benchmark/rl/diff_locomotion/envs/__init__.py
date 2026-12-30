@@ -19,16 +19,13 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING, Any
 
-from .robots import (
+from .spec import (
     DEFAULT_EVAL_INTERVAL_STEPS,
     DEFAULT_TOTAL_STEPS,
-    TASK_REGISTRY,
     CommandSpec,
     DRSpec,
     LocoTaskSpec,
     RewardSpec,
-    get_task_spec,
-    list_tasks,
 )
 
 if TYPE_CHECKING:
@@ -38,10 +35,15 @@ if TYPE_CHECKING:
         compute_smooth_reward,
         resolve_quad_diagonal_pairs,
     )
+    from .robots import TASK_REGISTRY, get_task_spec, list_tasks
 
 
 def __getattr__(name: str) -> Any:
     """Defer the tensor backend while reading the task registry offline."""
+    if name in {"TASK_REGISTRY", "get_task_spec", "list_tasks"}:
+        from . import robots
+
+        return getattr(robots, name)
     if name in {
         "annealed_target_step_rms",
         "compute_diff_smooth_v2_terms",

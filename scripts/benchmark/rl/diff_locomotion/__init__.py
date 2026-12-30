@@ -17,17 +17,7 @@
 
 from __future__ import annotations
 
-from .config import (
-    CONFIGS_ROOT,
-    DIFF_LOCO_ROOT,
-    list_algorithm_configs,
-    list_suite_configs,
-    load_algorithm_config,
-    load_suite_config,
-    load_task_configs,
-    resolve_train_defaults,
-)
-from .envs.robots import TASK_REGISTRY, LocoTaskSpec, get_task_spec, list_tasks
+from typing import Any
 
 __all__ = [
     "CONFIGS_ROOT",
@@ -43,3 +33,16 @@ __all__ = [
     "load_task_configs",
     "resolve_train_defaults",
 ]
+
+
+def __getattr__(name: str) -> Any:
+    """Resolve package shortcuts without loading task data for policy updates."""
+    if name in {"TASK_REGISTRY", "LocoTaskSpec", "get_task_spec", "list_tasks"}:
+        from .envs import robots
+
+        return getattr(robots, name)
+    if name in __all__:
+        from . import config
+
+        return getattr(config, name)
+    raise AttributeError(name)

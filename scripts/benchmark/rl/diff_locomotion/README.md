@@ -11,7 +11,7 @@ metrics and limits on comparisons.
 
 For the SHAC and NablaPO* comparison, start with the
 [CPU example](algorithms/README.md). It runs both updates on the same inputs
-without a simulator. The changes below apply only to this benchmark.
+without a simulator. The experimental policy updates apply only to this benchmark.
 
 | Method | EmbodiChain implementation | Benchmark code |
 | --- | --- | --- |
@@ -40,6 +40,13 @@ python -m "$pkg.experiments.plan" main --task h1_rough --seed 11 --root "$root"
 
 For training, use a CUDA-enabled environment with EmbodiChain's learning dependencies
 (`python -m pip install -e '.[learning]'`), MuJoCo and a matching DexSim build.
+Use the velocity task extension from the same checkout. Run this command from
+the repository root before executing a DexSim run or a saved policy.
+
+```bash
+export PYTHONPATH="$PWD/extensions/src:$PWD${PYTHONPATH:+:$PYTHONPATH}"
+```
+
 The reference runtime used Python 3.12, PyTorch 2.11.0 with CUDA 12.8, MuJoCo 3.17.0
 and a development build of DexSim 0.7.0 (`d612c727`). The package version alone is
 insufficient. The adjoint configuration must honor both `deterministic` and
@@ -246,7 +253,8 @@ in a new process. The planner reuses a single reference per official task and se
 
 | Change | Entry point |
 | --- | --- |
-| Register a robot or actuator | [task registry](envs/robots.py), [actuators](envs/actuators.py), [batch selections](configs/tasks/) |
+| Register a robot | [task settings](envs/spec.py), [registry](envs/robots.py), [batch selections](configs/tasks/) |
+| Change an explicit actuator | [controller selection](envs/actuators.py), [motors](envs/motors.py), [learned actuators](envs/actuator_nets.py) |
 | Adapt a reward | [joint, gait and Spot terms](envs/reward_terms.py), [smooth shaping](envs/rewards.py), [assembly](envs/env.py) |
 | Modify the SuperMimic control | [dynamics and replay](algorithms/world_model.py), [learning loop](runners/supermimic.py) |
 | Try an actor update on another task | [SHAC](algorithms/shac.py), [action metric](algorithms/action_metric.py), [targets](algorithms/targets.py), [regression](algorithms/fitting.py) |
@@ -254,7 +262,29 @@ in a new process. The planner reuses a single reference per official task and se
 | Compare a new control with existing runs | [variants](configs/experiments/variants.yaml), [studies](configs/experiments/studies.yaml), [scoring](experiments/compare.py) |
 | Recheck gradients, speed, transfer or deployment | [gradient audit](evaluation/gradient_audit.py), [throughput](evaluation/throughput_vram.py), [perturbations](evaluation/robustness.py), [transfer](evaluation/isaac_fidelity.py), [video](evaluation/record_videos.py) |
 
-The task registry owns the robot parameters. Batch files list task IDs.
+G1 uses the [official 37-joint profile](../../../../extensions/src/embodichain/extensions/tasks/configs/tasks/locomotion/velocity/g1_rough/task.json)
+for its reference pose, gains, armature, torque limits and action scale. The
+registry keeps policy joint order, commands and observations compatible with
+the reported checkpoints. The official flat Go2 task has 47 inputs and different
+joint offsets. The benchmark keeps its original 48 inputs.
+
+Training, gradient checks and throughput tests advance the same physics substeps.
+An implicit drive holds its target for the whole control interval. An explicit
+drive recomputes torque at each physics step. At standstill, clipping a saturated
+motor with `clamp` preserves the historical speed derivative at equal bounds.
+
+The [foot timers](envs/gait.py) advance on physical steps. A touchdown ends the
+previous swing, and the boundary step counts towards stance. Replaying a stored
+transition for reward evaluation leaves the timers unchanged.
+
+The [shared velocity functions](../../../../extensions/src/embodichain/extensions/tasks/locomotion/velocity/terms.py)
+return unweighted terms. The benchmark retains its scan order, noise, contact
+history and smoothing. The [DexSim evaluator](evaluation/episodes.py) selects
+one episode per row with EmbodiChain's balanced allocation. The [scene scorer](evaluation/metrics.py)
+applies the same thresholds to DexSim and Isaac Lab after each backend resolves
+its own resets.
+
+Batch files list task IDs.
 Use `load_task_configs("batch1_implicit_pd")["tasks"]` from the benchmark
 package to inspect the expanded records without importing a simulator.
 
