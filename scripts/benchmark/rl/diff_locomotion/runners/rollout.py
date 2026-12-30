@@ -236,9 +236,13 @@ class _LocomotionGraph(_TruncatedBPTTCUDAGraphRunner):
 
         if is_ac:
             succ_stacked = torch.stack(succ_norm_list, dim=0)
-            all_vals = _eval_critic_value(
-                policy, succ_stacked.reshape(horizon * B, -1)
-            ).reshape(horizon, B)
+            obs_flat = succ_stacked.reshape(horizon * B, -1)
+            if getattr(algo, "_target_critic", None) is None:
+                values = _eval_critic_value(policy, obs_flat)
+            else:
+                # Use the same successor values for the actor and critic targets.
+                values = algo._bootstrap_value(obs_flat)
+            all_vals = values.reshape(horizon, B)
         else:
             all_vals = None
 

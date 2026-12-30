@@ -3,6 +3,7 @@
 # "scaled" and "tuned" apply Go2 adjustments only to the two implicit tasks.
 main: {tasks: batch1_implicit_pd, seeds: &five [11, 23, 37, 47, 59], arms: [cg_shac, robust, ppo, cg_nablapo]}
 shac_sdk: {tasks: batch1_implicit_pd, arms: [sdk_reference, small_heads, target_critic, small_heads_target]}
+shac_combined: {tasks: [g1_37dof_rough, go2_flat_implicit], seeds: [37], arms: [robust_current, robust_target]}
 ref: {tasks: batch1_implicit_pd, arms: [cg_shac, robust, ppo, cg_nablapo, isaac_lab, apg]}
 explicit: {tasks: batch2_explicit_actuators, arms: &baseline [cg_shac, ppo, cg_nablapo, isaac_lab, apg]}
 old: {suite: spec_v1_0, tasks: batch1_implicit_pd, arms: *baseline}

@@ -784,7 +784,9 @@ CG-SHAC policy update. Run `python -m "$pkg.experiments.plan" shac_sdk
 --task g1_37dof_rough --seed 37` to inspect the four commands. The target
 critic runs require an SDK with CUDA Graph support for `target_critic_alpha`.
 See the SDK comparison in `configs/experiments/README.md` for the tested
-revision and isolated setup. Existing studies keep their original settings.
+revision and isolated setup. In the same worktree, `shac_combined` compares
+the modified SHAC update with and without the target critic on G1 rough
+and Go2 flat. Existing studies keep their original settings.
 
 The YAML files under `configs/tasks/` select robot and terrain IDs. Use
 `config.load_task_configs("batch1_implicit_pd")["tasks"]` to inspect the

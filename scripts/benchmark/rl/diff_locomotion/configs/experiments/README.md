@@ -9,6 +9,7 @@ and overrides. A study can refer to runs shared with another study.
 | --- | --- |
 | `main` | Original CG-SHAC, modified SHAC (`robust`), PPO, CG-NablaPO*. Batch 1, seeds 11, 23, 37, 47, 59 |
 | `shac_sdk` | Native CG-SHAC with two output initialization scales and an optional target critic |
+| `shac_combined` | Modified CG-SHAC with the current or target critic on G1 rough and Go2 flat, seed 37 |
 | `ref`, `explicit` | Spec v1.1, batches 1 and 2 including APG and the shared Isaac Lab reference |
 | `old`, `old2`, `model` | Spec v1.0, both batches and a separate Batch 1 comparison with SuperMimic |
 | `scaling` | Go2, seed 11, 256 to 4,096 environments. Reuses the 4,096-environment runs from `old` |
@@ -68,8 +69,22 @@ python -m "$pkg.experiments.plan" shac_sdk --task g1_37dof_rough --seed 37
 
 Append `--execute` to train. Use an independent `--root` for each SDK
 revision. To compare versions with the parameters unchanged, run only
-`--arms sdk_reference` on both checkouts. The local `robust` control belongs
-to the original checkout and uses a different policy update.
+`--arms sdk_reference` on both checkouts.
+
+To test the target critic with the modified SHAC update, stay in the same
+SDK worktree. The two runs keep the historical output gains and all settings
+from `robust`. They write to separate directories from the original study.
+The target critic supplies the value at the end of each segment for both
+the policy gradient and the critic targets.
+
+```bash
+python -m "$pkg.experiments.plan" shac_combined --root outputs/walking-sdk
+```
+
+Inspect the two commands per task, then append `--execute`. Use
+`python -m "$pkg.experiments.compare" shac_combined --root outputs/walking-sdk`
+to compare `robust_current` and `robust_target` within each task. One seed
+per task gives a paired example, with no estimate of variation across seeds.
 
 ## SHAC controls
 

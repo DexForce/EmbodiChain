@@ -12,6 +12,8 @@ from typing import Any
 
 from embodichain.learning.rl.bptt import TruncatedBPTTStrategy
 
+from ..config import uses_local_update
+
 __all__ = ["graph_strategy", "gradual_normalizer"]
 
 
@@ -30,7 +32,7 @@ def graph_strategy(
         One strategy instance that owns its graph state.
     """
     if args.method == "cg_shac":
-        if not variant or "sdk_shac" in variant:
+        if not uses_local_update(variant):
             return TruncatedBPTTStrategy(
                 use_cuda_graph=True, warmup_steps=2, capture_critic_update=True
             )

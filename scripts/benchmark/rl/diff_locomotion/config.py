@@ -229,6 +229,18 @@ def _validate_train_keys(mapping: dict[str, Any], source: str) -> None:
         )
 
 
+def uses_local_update(controls: dict[str, Any]) -> bool:
+    """Identify a benchmark policy update independently of SDK critic settings.
+
+    Args:
+        controls: Resolved settings for a training run.
+
+    Returns:
+        True when the benchmark supplies the update or its instrumentation.
+    """
+    return bool(controls) and ("sdk_shac" not in controls or "shac" in controls)
+
+
 def uses_window_trace(controls: dict[str, Any]) -> bool:
     """Identify benchmark strategies that record diagnostic windows.
 
@@ -238,11 +250,7 @@ def uses_window_trace(controls: dict[str, Any]) -> bool:
     Returns:
         True for instrumented local updates. SDK runs use the native runner.
     """
-    return (
-        bool(controls)
-        and "sdk_shac" not in controls
-        and not controls.get("measure_fit")
-    )
+    return uses_local_update(controls) and not controls.get("measure_fit")
 
 
 def require_sdk_support(controls: dict[str, Any]) -> None:
@@ -295,9 +303,12 @@ def load_variant(name: str | None) -> dict[str, Any]:
         raise ValueError(f"Invalid variant {name!r} ({extra}).")
     if "sdk_shac" in row:
         native = row["sdk_shac"]
+        allowed = {"method", "sdk_shac"}
+        if "shac" in row:
+            allowed.update(("shac", "warmup", "advance_rng"))
         if (
             row["method"] != "cg_shac"
-            or set(row) != {"method", "sdk_shac"}
+            or set(row) - allowed
             or not isinstance(native, dict)
             or set(native) - {"output_gain", "target_critic_alpha"}
             or not all(
@@ -434,5 +445,6 @@ __all__ = [
     "load_yaml",
     "require_sdk_support",
     "resolve_train_defaults",
+    "uses_local_update",
     "uses_window_trace",
 ]

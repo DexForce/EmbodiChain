@@ -125,6 +125,7 @@ def _rollout(
         actor_obs_norm=False,
         critic_obs_norm=False,
     )
+    sdk = load_variant(arm).get("sdk_shac", {})
     algo = APGActorCritic(
         APGActorCriticCfg(
             device="cpu",
@@ -135,9 +136,13 @@ def _rollout(
             gae_lambda=0.95,
             ent_coef=entropy,
             skip_nonfinite_updates=True,
+            **{k: v for k, v in sdk.items() if k == "target_critic_alpha"},
         ),
         policy,
     )
+    if getattr(algo, "_target_critic", None) is not None:
+        # Distinguish the target and live critic before taking the input gradient.
+        algo._target_critic[-1].weight.neg_()
     trainer = SimpleNamespace(
         env=env,
         algorithm=algo,
@@ -205,6 +210,32 @@ def test_sdk_shac_controls(
     for net, gain in zip((trainer.policy.actor, trainer.policy.critic), gains):
         weight = net[-1].weight.detach()
         torch.testing.assert_close(weight @ weight.T, torch.eye(len(weight)) * gain**2)
+
+
+def test_modified_shac_uses_the_configured_target_critic(tmp_path: Path) -> None:
+    """Match the SDK derivative with intentionally different value networks."""
+    variant = load_variant("robust_target")
+    control_variant = load_variant("robust_current")
+    assert control_variant == dict(load_variant("robust"), sdk_shac={})
+    assert variant == dict(control_variant, sdk_shac={"target_critic_alpha": 0.2})
+    if not hasattr(APGActorCriticCfg(), "target_critic_alpha"):
+        with pytest.raises(RuntimeError, match="target critic support"):
+            require_sdk_support(variant)
+        return
+    with torch.random.fork_rng(devices=[]):
+        torch.manual_seed(11)
+        _, control = _rollout("robust_current", tmp_path)
+        torch.manual_seed(11)
+        standard, expected = _rollout("target_critic", tmp_path)
+        torch.manual_seed(11)
+        modified, graph = _rollout("robust_target", tmp_path)
+    assert not torch.equal(control._g_loss, graph._g_loss)
+    assert not torch.equal(control._g_action_grad_buf, graph._g_action_grad_buf)
+    torch.testing.assert_close(graph._g_loss, expected._g_loss, rtol=0, atol=0)
+    for p, q in zip(
+        standard.policy.parameters(), modified.policy.parameters(), strict=True
+    ):
+        torch.testing.assert_close(p.grad, q.grad, rtol=0, atol=0)
 
 
 def test_rollout_matches_native_shac_before_actor_update(tmp_path: Path) -> None:

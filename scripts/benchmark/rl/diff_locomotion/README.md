@@ -29,6 +29,7 @@ compare the original and modified SHAC before the policy update.
 
 For the four native CG-SHAC runs, see the [SDK comparison](configs/experiments/README.md#sdk-comparison).
 It covers smaller initial output weights and an optional target critic.
+The separate `shac_combined` study tests that critic with the modified SHAC update.
 
 ## Reproduce one comparison
 

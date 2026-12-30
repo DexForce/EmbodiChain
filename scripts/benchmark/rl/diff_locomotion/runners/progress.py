@@ -14,6 +14,7 @@ from typing import TYPE_CHECKING, Any
 
 from torch import nn
 
+from ..config import uses_local_update
 from ..envs.runtime import is_cuda_oom
 from ..evaluation.metrics import evaluate_velocity_policy
 from ..evaluation.scoring import confirmed_index, summarize_learning_curve
@@ -233,7 +234,7 @@ class RunRecorder:
             provenance={
                 "cg_shac": (
                     "benchmark_shac_extension"
-                    if args.variant and "sdk_shac" not in self.controls
+                    if uses_local_update(self.controls)
                     else "embodichain_upstream"
                 ),
                 "cg_nablapo": "benchmark_nablapo_extension",

@@ -16,9 +16,11 @@ cap:
 natural:
   <<: *direct
   shac: &natural {direction: natural, fixed_std: true, limit: 0.020, damping: 0.020, iterations: 16}
-robust:
+robust: &robust
   <<: *direct
   shac: {<<: *natural, relative_clip: 3.0}
+robust_current: {<<: *robust, sdk_shac: {}}
+robust_target: {<<: *robust, sdk_shac: {target_critic_alpha: 0.2}}
 wide:
   <<: *direct
   shac: {<<: *natural, limit: 0.040, relative_clip: 3.0}
