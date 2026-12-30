@@ -979,6 +979,8 @@ class CUDAGraphCallable:
         clone_outputs: If ``True``, return deep-cloned output tensors on replay
             so caller mutations cannot overwrite static graph output buffers.
             Defaults to ``False`` for zero-copy replay.
+        isolated_workspace: Capture with fresh cuBLAS workspaces when other
+            graphs or Inductor can clear the shared workspace cache.
         pool: Optional CUDA graph memory pool handle forwarded to
             ``torch.cuda.graph``.
     """
@@ -997,6 +999,7 @@ class CUDAGraphCallable:
         capture_timeout: float | None = 10.0,
         use_capture_guards: bool = True,
         clone_outputs: bool = False,
+        isolated_workspace: bool = False,
         pool: Any | None = None,
     ) -> None:
         if not callable(fn):
@@ -1030,6 +1033,7 @@ class CUDAGraphCallable:
         self.capture_timeout = capture_timeout
         self.use_capture_guards = bool(use_capture_guards)
         self.clone_outputs = bool(clone_outputs)
+        self.isolated_workspace = isolated_workspace
         self.pool = pool
 
         self._graph: torch.cuda.CUDAGraph | None = None
@@ -1156,6 +1160,11 @@ class CUDAGraphCallable:
                 stream.synchronize()
 
                 graph = torch.cuda.CUDAGraph()
+                if self.isolated_workspace:
+                    # Allocate inside the graph pool. A later recording may
+                    # clear the workspace cache, invalidating eager allocations.
+                    torch.cuda.synchronize(device)
+                    torch._C._cuda_clearCublasWorkspaces()
                 try:
                     with coordinated_cuda_graph(
                         graph,
@@ -1179,6 +1188,9 @@ class CUDAGraphCallable:
                 except BaseException:
                     self._graph = None
                     raise
+                finally:
+                    if self.isolated_workspace:
+                        torch._C._cuda_clearCublasWorkspaces()
 
                 self._graph = graph
                 self._signature = sig

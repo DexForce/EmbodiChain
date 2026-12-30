@@ -1,5 +1,5 @@
 # Shared collection and APG settings. Typed method and execution defaults live
-# in tracking/_training/components.py, including components unused by a preset.
+# in tracking/_components.py, including components unused by a preset.
 defaults:
   trainer:
     num_envs: 4096

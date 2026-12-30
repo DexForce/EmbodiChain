@@ -18,7 +18,7 @@
 
 from __future__ import annotations
 
-from embodichain.extensions.tasks.locomotion.tracking._training.evaluation.runner import (
+from embodichain.extensions.tasks.locomotion.tracking.evaluation.runner import (
     main,
 )
 

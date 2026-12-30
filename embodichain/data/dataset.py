@@ -34,6 +34,7 @@ from pathlib import Path
 from typing import Iterator
 import open3d as o3d
 
+from embodichain.data._asset_registry import _OFFLINE, _asset_directory, _asset_ready
 from embodichain.utils import logger
 
 _HF_ASSET_MIRROR = "https://hf-mirror.com/datasets/DexForceAI/embodichain_data/"
@@ -306,6 +307,20 @@ def get_data_path(data_path_in_config: str) -> str:
     dataset_name, *sub_path_parts = data_path_in_config.split("/")
 
     data_class = get_data_class(dataset_name)
+    if _OFFLINE.get():
+        # Even a complete extraction can trigger an Open3D download if its
+        # original archive is absent. Never construct datasets in this scope.
+        directory = _asset_directory(
+            data_class, dataset_name, EMBODICHAIN_DEFAULT_DATA_ROOT
+        )
+        target = directory.joinpath(*sub_path_parts)
+        if not target.exists() or not _asset_ready(data_class, directory):
+            raise FileNotFoundError(
+                f"Missing or incomplete offline asset {target}. Prepare it online with "
+                f"'embodichain data download --name {dataset_name}'."
+            )
+        return str(target)
+
     cache_key = (
         EMBODICHAIN_DEFAULT_DATA_ROOT,
         data_class,

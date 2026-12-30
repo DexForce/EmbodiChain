@@ -650,6 +650,8 @@ def test_seeded_evaluation_does_not_rewind_training_rng(tmp_path: Path) -> None:
 
 
 def test_checkpoint_restores_policy_optimizer_and_counters(tmp_path: Path) -> None:
+    from copy import deepcopy
+
     env, policy, algorithm = _make_components()
     trainer = DifferentiableTrainer(
         DifferentiableTrainerCfg(
@@ -670,8 +672,22 @@ def test_checkpoint_restores_policy_optimizer_and_counters(tmp_path: Path) -> No
         restored_policy,
         restored_algorithm,
     )
+    # In-memory orchestration can carry episode statistics across update boundaries.
+    state = trainer.state_dict()
+    before = deepcopy(restored_policy.state_dict())
+    restored.validate_state_dict(state)
+    with pytest.raises(ValueError, match="episode_length"):
+        restored.load_state_dict(dict(state, episode_length=torch.zeros(1)))
+    torch.testing.assert_close(restored_policy.state_dict(), before)
+    assert restored.num_updates == 0 and not restored_algorithm.optimizer.state
+    restored.load_state_dict(state)
+    for name in ("episode_return", "episode_length", "policy"):
+        torch.testing.assert_close(restored.state_dict()[name], state[name])
+    assert torch.all(state["episode_length"] > 0)
+    # A file resume starts fresh episodes even on a trainer with live statistics.
     restored.load_checkpoint(checkpoint_path)
 
+    assert not restored.state_dict()["episode_length"].any()
     assert torch.equal(restored_policy.actor.weight, policy.actor.weight)
     assert restored.global_step == trainer.global_step
     assert restored.num_updates == trainer.num_updates

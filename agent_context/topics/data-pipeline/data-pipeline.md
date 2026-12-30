@@ -74,14 +74,50 @@ See the
 
 ## Reference motions
 
-`datasets/motion.py` owns `MotionLibrary`: resident root/joint reference states,
+`datasets/motion/archive.py` handles resident and staged NPZ reads, layout checks,
+state validation and identity. Split fingerprints alone ignore quaternion sign.
+`datasets/motion/library.py` owns `MotionLibrary`: resident root/joint reference states,
 explicit clip boundaries and current/future-frame queries. Portable archives
 record joint order and quaternion convention. CSV preparation calls
 `compute/trajectory/floating.py` for uniform-time resampling and velocity
 estimation. Task environments own reference progress and reset selection;
 world-model transition collection remains with the learning workflow.
 
-`datasets/motion_sampling.py` owns reference-start curriculum statistics. It mixes
+`datasets/motion/sources/` decodes PartyMimic, any4hdmi and BONES-SEED.
+Importers own take grouping. The builder consumes explicit recording maps and treats names as opaque.
+`datasets/motion/corpus.py` builds named splits, checks isolation and publishes
+a robot-specific manifest with sampling and evaluation defaults. Consumers
+use `MotionCorpus` from `datasets.motion`. Use `MotionSplit.verify` to compare
+an existing digest and clip names. Use `verify_archive` to read and check
+the actual files in checkpoint joint order before paired evaluation.
+Preserve preparation records and upstream notices through corpus selection
+and conversion. Namespace them by split and source for paired or mixed inputs.
+Bind `MotionCorpus.digest` to the candidate pools, both splits and their
+source and recording metadata. The data example
+owns the pinned YAMLs under `examples/data_pipeline/motion/datasets/`.
+`build_corpus` returns `MotionCorpus`. Iterate `splits()` in source order
+and publish `ConvertedSplit` records via `write_retargeted`. Keep all manifest
+validation and serialization inside the dataset package.
+
+`retargeting/_pipeline.py` publishes conversions of a selected corpus,
+single archive or BVH clips. `retargeting/_jobs.py` schedules whole clips
+on spawned workers and separates source geometry checks from target results.
+Keep assembly in source order. `compute/motion.py` defines rig and clip records.
+The solver must not import dataset or conversion modules. BVH decoding uses a fixed mapping and clip-relative ground.
+Cache keys and lazy solver construction use the same staged rig configuration,
+URDF and collision meshes. Cache hits need no solver. `extensions/src/embodichain/extensions/robots/motion.py`
+combines `motion.yaml` with `retargeting.yaml` offline. Use `tracking.yaml` only for task controls and scoring.
+Resolve URDFs through registered robot assets or explicit overrides. Motion directories never select geometry.
+`lab/sim/motion/solvers/retargeting/` owns `RetargetSolver`, including FK,
+target mapping, Newton IK, swept contact projection and bounded local repair.
+Keep robot differences in the rig. `_support.py` separates sole clearance
+from tangential motion. `_stance.py` refits only windows that lost support,
+preserving the feasible poses if seam or contact checks fail.
+Use `quality.json` for clip aggregates, `corrections.npz` for frame-aligned
+projection deltas and the motion retargeting benchmark for independent
+paired FK errors. Keep learning and reset logic independent of the source rig.
+
+`datasets/motion/sampling.py` owns reference-start curriculum statistics. It mixes
 uniform bins, capped low-return softmax and historical low-return weights. Repeated
 bins in one completed-episode batch are averaged before EMA updates. The sampler
 checkpoints motion layout and statistics; the task owns its named sampling RNG.

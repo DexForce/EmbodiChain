@@ -77,7 +77,7 @@ def _load(args: argparse.Namespace) -> dict:
             raise ValueError(
                 f"Trajectory lacks {sorted(missing)}; record it with evaluate.py --trajectories."
             )
-        from embodichain.extensions.robots._motion import load_tracking_profile
+        from embodichain.extensions.robots.motion import load_tracking_profile
 
         profile = load_tracking_profile(str(data["profile"]))
         origin = int(data["first_frame"])

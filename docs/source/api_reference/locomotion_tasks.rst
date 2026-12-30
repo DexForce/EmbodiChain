@@ -168,12 +168,16 @@ Implementation reference
 .. autosummary::
 
    MotionTrackingEnv
+   MeasuredStep
+
+.. autoclass:: MeasuredStep
 
 .. autoclass:: MotionTrackingEnv
+   :members: reference_action, measured_step
 
    Build the environment through Gym ID ``MotionTrackingRL-v1``. The
    ``env.extensions.motion_tracking`` block selects a vendor/model
-   ``profile``. The physical component selects either Newton with
+   ``profile`` and a default ``motion_path``. The physical component selects either Newton with
    MuJoCo Warp or Newton with DexUni.
    Select the training algorithm independently when launching the run.
    The task derives the actor, critic and action widths from the selected
@@ -184,3 +188,18 @@ Implementation reference
    measured replay after restoring a checkpoint. See
    :doc:`/resources/task/locomotion/tracking` for deployment files and
    :doc:`/overview/rl/model_based` for collection and update counts.
+
+.. rubric:: Training and frozen evaluation
+
+.. automodule:: embodichain.extensions.tasks.locomotion.tracking.workflow
+   :members:
+   :imported-members:
+
+.. automodule:: embodichain.extensions.tasks.locomotion.tracking.evaluation.runner
+   :members:
+
+.. automodule:: embodichain.extensions.tasks.locomotion.tracking.evaluation.physical
+   :members:
+
+.. automodule:: embodichain.extensions.tasks.locomotion.tracking.evaluation.prediction
+   :members:

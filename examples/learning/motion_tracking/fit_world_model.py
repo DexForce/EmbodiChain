@@ -35,7 +35,7 @@ from embodichain.extensions.models.dynamics.rwm import (
     RobotWorldModelObjective,
     replay_supervised_batch,
 )
-from embodichain.extensions.tasks.locomotion.tracking._training.world import (
+from embodichain.extensions.tasks.locomotion.tracking.motion_model import (
     model_error_weights,
 )
 from embodichain.extensions.tasks.locomotion.tracking.motion_tracking import (
@@ -213,10 +213,10 @@ def main() -> None:
         with torch.no_grad():
             for step in range(args.collect_steps):
                 before = env.capture_transition_start()
-                action = env._reference_action(before["frame"])
+                action = env.reference_action(before["frame"])
                 noise = torch.randn_like(action) * 0.1
                 noise[: round(args.num_envs * 0.25)] = 0
-                measured = env._measured_step(before, action + noise)
+                measured = env.measured_step(before, action + noise)
                 usable = measured.extras["usable"]
                 invalid += int((~usable).sum())
                 for replay, rows in (
@@ -289,7 +289,11 @@ def main() -> None:
             < initial[f"step_{args.horizon}/normalized_mse"],
         }
         torch.save(
-            {"learner": learner.state_dict(), "recipe": manifest},
+            {
+                "learner": learner.state_dict(),
+                "recipe": manifest,
+                "identity": {"motion": env.motion.content_digest},
+            },
             args.output / "world_model.pt",
         )
         (args.output / "result.json").write_text(json.dumps(report, indent=2) + "\n")

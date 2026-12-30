@@ -18,12 +18,14 @@
 
 from __future__ import annotations
 
+import numpy as np
 import pytest
 import torch
 import warp as wp
 
 from embodichain.compute.trajectory import (
     interpolate_minimum_jerk,
+    limit_joint_increments,
     interpolate_with_distance,
     resample_with_distance,
 )
@@ -357,3 +359,24 @@ def test_joint_velocity_diagnostics_keep_worst_row_operands_without_accepting_it
         False,
         False,
     ]
+
+
+def test_equal_fps_floating_trajectory_preserves_long_clip_indices() -> None:
+    """A 50 Hz import must differentiate the exact stored joint positions."""
+    from embodichain.compute.trajectory import resample_floating_trajectory
+
+    x = torch.zeros((16384, 8))
+    x[:, 6] = 1.0
+    x[:, 7] = torch.arange(len(x)) % 7
+    pos, vel = resample_floating_trajectory(x, 50, 50)
+    assert torch.equal(pos, x)
+    assert torch.equal(vel[:, 6], torch.gradient(x[:, 7], spacing=0.02)[0])
+
+
+def test_joint_increments_preserve_feasible_axes_and_bound_both_directions() -> None:
+    positions = np.array([[0.0, 0.0], [8.0, 1.0], [0.0, 3.0]])
+    result = limit_joint_increments(positions, np.array([2.0, 3.0]))
+    np.testing.assert_allclose(result, [[3.0, 0.0], [5.0, 1.0], [3.0, 3.0]])
+    assert limit_joint_increments(result, 3.0) is result
+    unsigned = np.array([[255], [0]], dtype=np.uint8)
+    np.testing.assert_allclose(limit_joint_increments(unsigned, 20), [[137.5], [117.5]])

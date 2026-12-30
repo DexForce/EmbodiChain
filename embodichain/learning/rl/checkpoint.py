@@ -21,8 +21,6 @@ from __future__ import annotations
 import os
 import hashlib
 import json
-import random
-import tempfile
 import warnings
 from collections.abc import Mapping
 from copy import deepcopy
@@ -32,49 +30,17 @@ from typing import Any
 import numpy as np
 import torch
 
+from embodichain.learning.checkpoint import (
+    atomic_write,
+    capture_rng,
+    restore_rng,
+    validate_rng,
+)
 from embodichain.learning.rl.env import ScheduledDifferentiableEnvProtocol
 
 __all__: list[str] = []
 
 _SCHEMA_VERSION = 2
-
-
-def _atomic_write(path: str | Path, write: Any) -> None:
-    """Replace a file only after its complete contents have been written."""
-    path = Path(path)
-    path.parent.mkdir(parents=True, exist_ok=True)
-    descriptor, temporary = tempfile.mkstemp(prefix=f".{path.name}.", dir=path.parent)
-    try:
-        with os.fdopen(descriptor, "wb") as stream:
-            write(stream)
-            stream.flush()
-            os.fsync(stream.fileno())
-        os.replace(temporary, path)
-    finally:
-        Path(temporary).unlink(missing_ok=True)
-
-
-def _capture_rng(device: torch.device) -> dict[str, Any]:
-    numpy_state = np.random.get_state()
-    state = {
-        "python": random.getstate(),
-        "numpy": (numpy_state[0], numpy_state[1].tolist(), *numpy_state[2:]),
-        "torch": torch.get_rng_state(),
-    }
-    if device.type == "cuda":
-        state["cuda"] = torch.cuda.get_rng_state(device)
-    return state
-
-
-def _restore_rng(state: Mapping[str, Any], device: torch.device) -> None:
-    random.setstate(state["python"])
-    numpy_state = state["numpy"]
-    np.random.set_state(
-        (numpy_state[0], np.asarray(numpy_state[1], dtype=np.uint32), *numpy_state[2:])
-    )
-    torch.set_rng_state(state["torch"].cpu())
-    if device.type == "cuda" and "cuda" in state:
-        torch.cuda.set_rng_state(state["cuda"].cpu(), device)
 
 
 def _plain(value: Any) -> Any:
@@ -438,7 +404,7 @@ def _validate(
         "lr_scheduler_cfg",
         "restart_schedule",
     }
-    if hasattr(trainer, "_rollout_index"):
+    if getattr(trainer, "bptt_strategy", None) is not None:
         required.add("rollout_index")
     if getattr(trainer, "adversarial_dr", None) is not None:
         required.add("adversarial_dr")
@@ -448,14 +414,9 @@ def _validate(
         raise ValueError(f"Checkpoint is missing required fields: {sorted(missing)}")
     if int(payload["global_step"]) < 0 or int(payload["num_updates"]) < 0:
         raise ValueError("Checkpoint training counters cannot be negative.")
-    if strategy is not None:
-        skipped = payload.get("num_skipped_updates", 0)
-        if type(skipped) is not int or not 0 <= skipped <= int(payload["num_updates"]):
-            raise ValueError("Invalid checkpoint num_skipped_updates.")
-        if type(payload["rollout_index"]) is not int or payload["rollout_index"] < 0:
-            raise ValueError("Invalid checkpoint rollout_index.")
     policy = getattr(trainer.policy, "module", trainer.policy)
-    _validate_state_layout(policy.state_dict(), payload["policy"], "policy")
+    if strategy is None:
+        _validate_state_layout(policy.state_dict(), payload["policy"], "policy")
     unavailable = []
     saved_metadata = dict(payload["metadata"])
     current_metadata = _metadata(trainer)
@@ -550,12 +511,9 @@ def _validate(
             "Incompatible checkpoint configuration: " + ", ".join(differences)
         )
     if strategy is not None:
-        bptt_state = payload["bptt_state"] if "bptt_state" in payload else {}
-        strategy.validate_state_dict(bptt_state, trainer.cfg)
-    if getattr(trainer, "adversarial_dr", None) is not None:
-        # Validate all controller tensors and RNG on a temporary generator before
-        # _load touches the policy, optimizer, counters or process RNG.
-        trainer.adversarial_dr._decode_state(payload["adversarial_dr"])
+        trainer.validate_state_dict(
+            trainer._standalone_state(payload), resume_scheduler=scheduler
+        )
     world_size = getattr(trainer, "world_size", 1)
     if payload["world_size"] != world_size:
         raise ValueError("Checkpoint world_size differs from the current training job.")
@@ -564,22 +522,7 @@ def _validate(
             raise ValueError(f"Checkpoint {name} must contain one entry per rank.")
     rank = getattr(trainer, "rank", 0)
     rng = payload["rng_by_rank"][rank]
-    if not {"python", "numpy", "torch"} <= rng.keys():
-        raise ValueError("Checkpoint RNG state is incomplete.")
-    if trainer.algorithm.device.type == "cuda" and "cuda" not in rng:
-        raise ValueError("Checkpoint has no CUDA RNG for this rank.")
-    random.Random().setstate(rng["python"])
-    numpy_state = rng["numpy"]
-    np.random.RandomState().set_state(
-        (
-            numpy_state[0],
-            np.asarray(numpy_state[1], dtype=np.uint32),
-            *numpy_state[2:],
-        )
-    )
-    torch.Generator().set_state(rng["torch"].cpu())
-    if trainer.algorithm.device.type == "cuda":
-        torch.Generator(device=trainer.algorithm.device).set_state(rng["cuda"].cpu())
+    validate_rng(rng, trainer.algorithm.device)
     normalizers = payload["normalizer_by_rank"][rank]
     expected = _policy_normalizers(policy)
     _validate_state_layout(expected, normalizers, "rank normalizer")
@@ -600,8 +543,18 @@ def _validate(
         validate(environment_state)
     elif callable(getattr(trainer.env, "get_training_state", None)):
         unavailable.append("environment training state")
-    normalizer = getattr(trainer, "observation_normalizer", None)
-    saved_normalizer = payload.get("observation_normalizer")
+    if strategy is None:
+        _validate_observation_normalizer(
+            getattr(trainer, "observation_normalizer", None),
+            payload.get("observation_normalizer"),
+        )
+        trainer.algorithm.validate_state_dict(payload, resume_scheduler=scheduler)
+    return unavailable
+
+
+def _validate_observation_normalizer(
+    normalizer: Any, saved_normalizer: Mapping[str, Any] | None
+) -> None:
     if (normalizer is None) != (saved_normalizer is None):
         raise ValueError(
             "Checkpoint observation normalization differs from the trainer."
@@ -621,8 +574,6 @@ def _validate(
             saved_normalizer["normalize_mask"].cpu(), expected["normalize_mask"].cpu()
         ):
             raise ValueError("Checkpoint observation normalization mask differs.")
-    trainer.algorithm.validate_state_dict(payload, resume_scheduler=scheduler)
-    return unavailable
 
 
 def _validate_saved_files(trainer: Any) -> None:
@@ -652,7 +603,7 @@ def _save(trainer: Any, path: str | Path, extra: Mapping[str, Any]) -> str:
         if rank == 0:
             _validate_saved_files(trainer)
         local = {
-            "rng": _capture_rng(trainer.algorithm.device),
+            "rng": capture_rng(trainer.algorithm.device),
             "normalizer": _policy_normalizers(policy),
         }
         get_state = getattr(trainer.env, "get_training_state", None)
@@ -668,6 +619,19 @@ def _save(trainer: Any, path: str | Path, extra: Mapping[str, Any]) -> str:
     if rank == 0:
         try:
             best = trainer.best_checkpoint_path
+            if getattr(trainer, "bptt_strategy", None) is not None:
+                learning = trainer.state_dict()
+                # Standalone checkpoints intentionally start with fresh episodes.
+                for key in ("episode_return", "episode_length", "returns", "lengths"):
+                    learning.pop(key)
+                learning.update(learning.pop("algorithm"))
+            else:
+                learning = {
+                    "global_step": trainer.global_step,
+                    "num_updates": trainer.num_updates,
+                    "policy": policy.state_dict(),
+                    **trainer.algorithm.state_dict(),
+                }
             payload = {
                 "schema_version": _SCHEMA_VERSION,
                 "metadata": _metadata(trainer),
@@ -675,17 +639,14 @@ def _save(trainer: Any, path: str | Path, extra: Mapping[str, Any]) -> str:
                 "rng_by_rank": [value["rng"] for value in ranks],
                 "normalizer_by_rank": [value["normalizer"] for value in ranks],
                 "environment_state_by_rank": [value["environment"] for value in ranks],
-                "global_step": trainer.global_step,
-                "num_updates": trainer.num_updates,
-                "policy": policy.state_dict(),
-                **trainer.algorithm.state_dict(),
+                **learning,
                 "best_eval_value": trainer.best_eval_value,
                 "best_checkpoint": (
                     os.path.relpath(best, Path(path).parent) if best else None
                 ),
                 **extra,
             }
-            _atomic_write(path, lambda stream: torch.save(payload, stream))
+            atomic_write(path, lambda stream: torch.save(payload, stream))
             previous = trainer.latest_checkpoint_path
             trainer.latest_checkpoint_path = str(path)
             try:
@@ -715,15 +676,20 @@ def _load(trainer: Any, path: str | Path, scheduler: str) -> dict[str, Any]:
     error = None
     try:
         policy = getattr(trainer.policy, "module", trainer.policy)
-        policy.load_state_dict(payload["policy"])
-        trainer.algorithm._load_state_dict(payload, resume_scheduler=scheduler)
+        if getattr(trainer, "bptt_strategy", None) is not None:
+            trainer.load_state_dict(
+                trainer._standalone_state(payload), resume_scheduler=scheduler
+            )
+        else:
+            policy.load_state_dict(payload["policy"])
+            trainer.algorithm._load_state_dict(payload, resume_scheduler=scheduler)
+            normalizer = getattr(trainer, "observation_normalizer", None)
+            if normalizer is not None:
+                normalizer.load_state_dict(payload["observation_normalizer"])
+            trainer.global_step = int(payload["global_step"])
+            trainer.num_updates = int(payload["num_updates"])
         rank = getattr(trainer, "rank", 0)
         policy.load_state_dict(payload["normalizer_by_rank"][rank], strict=False)
-        normalizer = getattr(trainer, "observation_normalizer", None)
-        if normalizer is not None:
-            normalizer.load_state_dict(payload["observation_normalizer"])
-        trainer.global_step = int(payload["global_step"])
-        trainer.num_updates = int(payload["num_updates"])
         trainer.best_eval_value = payload["best_eval_value"]
         trainer.best_checkpoint_path = None
         trainer.latest_checkpoint_path = str(path)
@@ -745,18 +711,14 @@ def _load(trainer: Any, path: str | Path, scheduler: str) -> dict[str, Any]:
             trainer.collector.obs_td = trainer.collector._reset_env()
             trainer.curr_ret.zero_()
             trainer.curr_len.zero_()
-        else:
-            trainer.collector._observation = None
-            trainer._episode_return.zero_()
-            trainer._episode_length.zero_()
-        trainer.ret_window.clear()
-        trainer.len_window.clear()
+            trainer.ret_window.clear()
+            trainer.len_window.clear()
     except Exception as exc:
         error = exc
     _sync_errors(error, distributed)
     error = None
     try:
-        _restore_rng(
+        restore_rng(
             payload["rng_by_rank"][getattr(trainer, "rank", 0)],
             trainer.algorithm.device,
         )

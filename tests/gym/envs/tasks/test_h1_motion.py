@@ -27,10 +27,11 @@ import pytest
 import torch
 
 from embodichain.data_pipeline.datasets import MotionLibrary
-from embodichain.extensions.robots._motion import load_tracking_profile
+from embodichain.extensions.robots.motion import load_tracking_profile
 from embodichain.lab.gym.utils.registration import get_env_spec
 
 
+@pytest.mark.requires_tasks
 def test_h1_calibration_and_registration() -> None:
     spec = get_env_spec("MotionTrackingRL-v1")
     assert spec.supports_rl and spec.max_episode_steps == 500
@@ -83,7 +84,7 @@ def test_h1_history_and_same_step_reset(tmp_path: Path) -> None:
 
 
 def _exercise(motion: str) -> None:
-    from embodichain.extensions.tasks.locomotion.tracking._training.config import (
+    from embodichain.extensions.tasks.locomotion.tracking._config import (
         compose,
         deployment,
     )
@@ -96,7 +97,7 @@ def _exercise(motion: str) -> None:
             {"trainer": {"gym_config": path}, "workflow": {"preset": "blinkmimic"}},
             Path.cwd(),
         )
-    )
+    ).gym
     gym["physics_config"].update(physics_dt=0.01, num_substeps=2)
     gym["env"]["sim_steps_per_control"] = 2
     gym["num_envs"] = 2

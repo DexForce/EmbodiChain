@@ -24,9 +24,9 @@ __all__: list[str] = []
 
 
 def _presets() -> tuple[str, ...]:
-    from ._training.config import preset_names
+    from ._config import preset_names
 
     return preset_names()
 
 
-register_workflow("motion_tracking", f"{__name__}._training.workflow", presets=_presets)
+register_workflow("motion_tracking", f"{__name__}.workflow", presets=_presets)

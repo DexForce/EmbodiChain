@@ -41,9 +41,15 @@ class FrankaRj45(EmbodiChainDataset):
         data_root: Optional root of the shared EmbodiChain asset cache.
     """
 
+    cache_prefix = "Franka"
+
+    @staticmethod
+    def _is_complete(directory: Path) -> bool:
+        return (directory / _ROBOT_MODEL).is_file()
+
     def __init__(self, data_root: str | None = None) -> None:
         root = EMBODICHAIN_DEFAULT_DATA_ROOT if data_root is None else data_root
-        super().__init__("Franka", _franka_v4_archive(), root)
+        super().__init__(self.cache_prefix, _franka_v4_archive(), root)
         source = Path(self.extract_dir) / "Panda/PandaWithHand.urdf"
         if _sha256(source) != _FR3_WITH_HAND_SHA256:
             raise ValueError("Pinned FR3 with hand differs from the RJ45 scene source.")
