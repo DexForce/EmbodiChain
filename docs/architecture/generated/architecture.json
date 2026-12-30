@@ -3,7 +3,7 @@
   "kind": "static-architecture",
   "coverage": "curated-sample",
   "repository": "DexForce/EmbodiChain",
-  "revision": "e0ad103c5a8913034a5ae82c1702f74ab429222a",
+  "revision": "48e22bd3e0e78960a31378a6592228dee8eb0b22",
   "source_ref": "HEAD",
   "package_version": "0.4.0",
   "topic_index": "agent_context/MAP.yaml",
@@ -469,8 +469,8 @@
       "label": "URDF collision processor",
       "kind": "module",
       "topic_ids": [],
-      "summary": "Replaces mesh collisions with convex pieces and optionally recomputes inertia.",
-      "details": "Input: a URDF, referenced meshes, hull-count limit, and optional scale/inertia flags. Output: convex collision mesh files and a rewritten URDF. Entry: generate_urdf_collision_convexes() orchestrates URDFModifider.decompose_collisions() and save_urdf().",
+      "summary": "Fits convex pieces or boxes to selected meshes and optionally recomputes inertia.",
+      "details": "Input: a URDF, referenced meshes, hull-count limit, and optional scale/inertia flags. Output: a rewritten URDF and any generated convex mesh files. Entry: generate_urdf_collision_convexes() orchestrates URDFModifider.decompose_collisions() and save_urdf().",
       "boundaries": [
         "Inertia recomputation and scaling are optional; non-mesh geometries are not decomposed."
       ],
@@ -478,8 +478,8 @@
         {
           "path": "embodichain/toolkits/acd/urdf_modifider.py",
           "symbol": "<module>",
-          "start_line": 17,
-          "end_line": 17,
+          "start_line": 19,
+          "end_line": 19,
           "excerpt": "from __future__ import annotations"
         }
       ],
@@ -739,8 +739,8 @@
       "label": "Convex decomposition",
       "kind": "module",
       "topic_ids": [],
-      "summary": "Prepares convex collision meshes for URDF assets.",
-      "details": "Input: a URDF and its referenced meshes, with optional scale and inertia-recomputation settings. Output: convex collision meshes and an updated URDF. Entry: embodichain decompose-urdf --urdf_path <path>; the CLI delegates to generate_urdf_collision_convexes().",
+      "summary": "Prepares convex collision meshes or oriented boxes for URDF assets.",
+      "details": "Input: a URDF and its referenced meshes, with optional scale and inertia-recomputation settings. Output: a URDF with simplified collisions and a conversion summary. Entry: embodichain decompose-urdf --urdf_path <path>; the CLI delegates to generate_urdf_collision_convexes().",
       "boundaries": [
         "Collision-mesh preparation does not validate an entire robot task."
       ],
@@ -750,7 +750,7 @@
           "symbol": "<module>",
           "start_line": 17,
           "end_line": 17,
-          "excerpt": "\"\"\"Command-line interface for URDF convex decomposition.\"\"\""
+          "excerpt": "\"\"\"Command-line interface for URDF collision optimization.\"\"\""
         }
       ],
       "documentation": [
@@ -1115,8 +1115,8 @@
         {
           "path": "embodichain/learning/rl/differentiable_trainer.py",
           "symbol": "DifferentiableTrainer",
-          "start_line": 116,
-          "end_line": 116,
+          "start_line": 121,
+          "end_line": 121,
           "excerpt": "class DifferentiableTrainer:"
         }
       ],
@@ -2611,8 +2611,8 @@
         {
           "path": "embodichain/lab/sim/objects/rigid_object.py",
           "symbol": "RigidObject",
-          "start_line": 435,
-          "end_line": 435,
+          "start_line": 437,
+          "end_line": 437,
           "excerpt": "class RigidObject(BatchEntity):"
         }
       ],
@@ -2777,8 +2777,8 @@
       "topic_ids": [
         "robot-world-model"
       ],
-      "summary": "Owns action-conditioned robot-state prediction, differentiable rollout objectives and bounded transition replay.",
-      "details": "embodichain.extensions.models.dynamics.rwm owns frame-local state increments and SO(3) integration, graph-connected prediction state, autoregressive objectives and fixed-byte-budget replay. Its installable build_rwm_trainer recipe composes these contracts with the shared SL learner and offline trainer. The learning/rwm example owns controlled corpus generation and fitting qualification.",
+      "summary": "Owns action-conditioned robot-state prediction, differentiable rollout objectives and supervised dynamics fitting.",
+      "details": "embodichain.extensions.models.dynamics.rwm owns frame-local state increments and SO(3) integration, graph-connected prediction state, autoregressive objectives and online fitting. The RWM adapter selects batches from the bounded replay in embodichain.learning.dynamics. Its installable build_rwm_trainer recipe composes these contracts with the shared SL learner and offline trainer. The learning/rwm example owns controlled corpus generation and fitting qualification.",
       "boundaries": [
         "The model family imports neither simulation nor example helpers; acquisition and execution remain caller-owned.",
         "Fixed control period, action semantics and ordered joints bind model and checkpoint identity.",
@@ -2802,9 +2802,9 @@
         {
           "path": "extensions/src/embodichain/extensions/models/dynamics/rwm/replay.py",
           "symbol": "TransitionReplay",
-          "start_line": 35,
-          "end_line": 35,
-          "excerpt": "class TransitionReplay:"
+          "start_line": 31,
+          "end_line": 31,
+          "excerpt": "class TransitionReplay(_TransitionReplay):"
         },
         {
           "path": "extensions/src/embodichain/extensions/models/dynamics/rwm/supervised.py",
@@ -3626,8 +3626,8 @@
         {
           "path": "embodichain/learning/sl/learner.py",
           "symbol": "SupervisedLearner",
-          "start_line": 52,
-          "end_line": 52,
+          "start_line": 53,
+          "end_line": 53,
           "excerpt": "class SupervisedLearner:"
         }
       ],
@@ -4679,8 +4679,8 @@
         {
           "path": "embodichain/cli/benchmark.py",
           "symbol": "_run_motion_generation_cli",
-          "start_line": 183,
-          "end_line": 185,
+          "start_line": 202,
+          "end_line": 204,
           "excerpt": "    from embodichain.extensions.benchmarks.motion_generation.cli import run_from_args\n\n    run_from_args(args)"
         }
       ]
@@ -4930,9 +4930,9 @@
         {
           "path": "embodichain/toolkits/acd/cli.py",
           "symbol": "main",
-          "start_line": 73,
-          "end_line": 73,
-          "excerpt": "    generate_urdf_collision_convexes("
+          "start_line": 100,
+          "end_line": 100,
+          "excerpt": "    result = generate_urdf_collision_convexes(source, output, cfg=cfg)"
         }
       ]
     },
@@ -5056,8 +5056,8 @@
         {
           "path": "embodichain/learning/rl/differentiable_trainer.py",
           "symbol": "DifferentiableTrainer.__init__",
-          "start_line": 241,
-          "end_line": 241,
+          "start_line": 246,
+          "end_line": 246,
           "excerpt": "        self.collector = DifferentiableCollector("
         }
       ]
@@ -5074,8 +5074,8 @@
         {
           "path": "embodichain/learning/rl/differentiable_trainer.py",
           "symbol": "DifferentiableTrainer.__init__",
-          "start_line": 235,
-          "end_line": 235,
+          "start_line": 240,
+          "end_line": 240,
           "excerpt": "            observation_normalizer = RunningObservationNormalizer("
         }
       ]
@@ -5092,8 +5092,8 @@
         {
           "path": "embodichain/learning/rl/differentiable_trainer.py",
           "symbol": "DifferentiableTrainer.__init__",
-          "start_line": 224,
-          "end_line": 224,
+          "start_line": 229,
+          "end_line": 229,
           "excerpt": "        self.policy = policy"
         }
       ]
@@ -5858,8 +5858,8 @@
         {
           "path": "embodichain/lab/sim/objects/rigid_object.py",
           "symbol": "RigidObject",
-          "start_line": 435,
-          "end_line": 435,
+          "start_line": 437,
+          "end_line": 437,
           "excerpt": "class RigidObject(BatchEntity):"
         }
       ]
@@ -6807,24 +6807,6 @@
       ]
     },
     {
-      "id": "static-imports-0d57b196d897",
-      "source": "differentiable-trainer",
-      "target": "configuration",
-      "relation": "imports",
-      "description": "The selected source module declares an absolute import associated with this target.",
-      "provenance": "static-extracted",
-      "scope": "Module-level declaration. Not a runtime call or proof that every class in the file uses the imported symbol.",
-      "evidence": [
-        {
-          "path": "embodichain/learning/rl/differentiable_trainer.py",
-          "symbol": "<module>",
-          "start_line": 57,
-          "end_line": 57,
-          "excerpt": "from embodichain.utils import configclass"
-        }
-      ]
-    },
-    {
       "id": "static-imports-0d9c2b3aafcd",
       "source": "scene-generation",
       "target": "scene-assets",
@@ -7217,6 +7199,24 @@
           "start_line": 66,
           "end_line": 69,
           "excerpt": "from embodichain.lab.task_program.runtime.parallel_executor import (\n    ParallelCommandSafetyValidator,\n    analyze_parallel_branches,\n)"
+        }
+      ]
+    },
+    {
+      "id": "static-imports-37837f0261f8",
+      "source": "collision-processor",
+      "target": "convex-decomposition",
+      "relation": "imports",
+      "description": "The selected source module declares an absolute import associated with this target.",
+      "provenance": "static-extracted",
+      "scope": "Module-level declaration under if __name__ == '__main__'. Not a runtime call or proof that every class in the file uses the imported symbol.",
+      "evidence": [
+        {
+          "path": "embodichain/toolkits/acd/urdf_modifider.py",
+          "symbol": "<module>",
+          "start_line": 491,
+          "end_line": 491,
+          "excerpt": "    from embodichain.toolkits.acd.cli import main"
         }
       ]
     },
@@ -8085,24 +8085,6 @@
       ]
     },
     {
-      "id": "static-imports-930e47fbc08a",
-      "source": "collision-processor",
-      "target": "convex-decomposition",
-      "relation": "imports",
-      "description": "The selected source module declares an absolute import associated with this target.",
-      "provenance": "static-extracted",
-      "scope": "Module-level declaration under if __name__ == '__main__'. Not a runtime call or proof that every class in the file uses the imported symbol.",
-      "evidence": [
-        {
-          "path": "embodichain/toolkits/acd/urdf_modifider.py",
-          "symbol": "<module>",
-          "start_line": 328,
-          "end_line": 328,
-          "excerpt": "    from embodichain.toolkits.acd.cli import main"
-        }
-      ]
-    },
-    {
       "id": "static-imports-97f39dfb96de",
       "source": "simulation-factory",
       "target": "skill-profile",
@@ -8733,6 +8715,24 @@
       ]
     },
     {
+      "id": "static-imports-e893dac672a8",
+      "source": "differentiable-trainer",
+      "target": "configuration",
+      "relation": "imports",
+      "description": "The selected source module declares an absolute import associated with this target.",
+      "provenance": "static-extracted",
+      "scope": "Module-level declaration. Not a runtime call or proof that every class in the file uses the imported symbol.",
+      "evidence": [
+        {
+          "path": "embodichain/learning/rl/differentiable_trainer.py",
+          "symbol": "<module>",
+          "start_line": 62,
+          "end_line": 62,
+          "excerpt": "from embodichain.utils import configclass"
+        }
+      ]
+    },
+    {
       "id": "static-imports-f67e0a6b3152",
       "source": "gizmo",
       "target": "batch-entity",
@@ -9311,7 +9311,7 @@
         "static-imports-a7ad10758da8",
         "static-imports-2af1432b2f0d",
         "static-imports-5913e6e69884",
-        "static-imports-0d57b196d897",
+        "static-imports-e893dac672a8",
         "static-imports-630120740178",
         "static-imports-0420fc4491b9",
         "static-imports-27aa3e0dfcee",
@@ -10205,7 +10205,7 @@
         "urdf-assembly-constructs-urdf-writer",
         "urdf-assembly-constructs-urdf-connections",
         "convex-decomposition-calls-collision-processor",
-        "static-imports-930e47fbc08a",
+        "static-imports-37837f0261f8",
         "static-imports-abaadf096975",
         "static-imports-e175d1ce36fe",
         "static-imports-8a9cdeed81b7",
