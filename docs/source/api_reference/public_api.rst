@@ -5563,8 +5563,7 @@ embodichain.toolkits.acd
 
 .. autosummary::
 
-   LinkCollisionAudit
-   URDFCollisionAuditReport
+   CollisionOptimizationResult
    URDFCollisionOptimizeCfg
    URDFModifider
    generate_urdf_collision_convexes
@@ -5585,8 +5584,7 @@ embodichain.toolkits.acd.urdf_modifider
 
 .. autosummary::
 
-   LinkCollisionAudit
-   URDFCollisionAuditReport
+   CollisionOptimizationResult
    URDFCollisionOptimizeCfg
    URDFModifider
    generate_urdf_collision_convexes

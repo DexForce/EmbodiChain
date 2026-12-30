@@ -14,7 +14,7 @@
 # limitations under the License.
 # ----------------------------------------------------------------------------
 
-"""Approximate convex decomposition and lightweight URDF collision optimization."""
+"""URDF collision optimization, loaded only when requested."""
 
 from __future__ import annotations
 
@@ -22,37 +22,24 @@ from typing import TYPE_CHECKING, Any
 
 if TYPE_CHECKING:
     from .urdf_modifider import (
-        LinkCollisionAudit,
-        URDFCollisionAuditReport,
+        CollisionOptimizationResult,
         URDFCollisionOptimizeCfg,
         URDFModifider,
         generate_urdf_collision_convexes,
     )
 
-_EXPORTS = frozenset(
-    {
-        "LinkCollisionAudit",
-        "URDFCollisionAuditReport",
-        "URDFCollisionOptimizeCfg",
-        "URDFModifider",
-        "generate_urdf_collision_convexes",
-    }
-)
-
-
-def __getattr__(name: str) -> Any:
-    """Lazily import APIs with optional geometry dependencies."""
-    if name in _EXPORTS:
-        from . import urdf_modifider
-
-        return getattr(urdf_modifider, name)
-    raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
-
-
 __all__ = [
-    "LinkCollisionAudit",
-    "URDFCollisionAuditReport",
+    "CollisionOptimizationResult",
     "URDFCollisionOptimizeCfg",
     "URDFModifider",
     "generate_urdf_collision_convexes",
 ]
+
+
+def __getattr__(name: str) -> Any:
+    """Load the optimizer without importing geometry backends at package import."""
+    if name in __all__:
+        from . import urdf_modifider
+
+        return getattr(urdf_modifider, name)
+    raise AttributeError(f"module {__name__!r} has no attribute {name!r}")

@@ -20,6 +20,7 @@ from __future__ import annotations
 
 import math
 import struct
+from itertools import product
 from pathlib import Path
 
 import numpy as np
@@ -30,6 +31,7 @@ __all__ = [
     "fit_oriented_box",
     "format_vec3",
     "parse_vec3",
+    "read_indexed_mesh",
     "read_mesh_triangles",
     "rotation_matrix_to_rpy",
     "rpy_to_rotation_matrix",
@@ -42,7 +44,7 @@ def parse_vec3(text: str | None) -> tuple[float, float, float]:
     if not text:
         return (0.0, 0.0, 0.0)
     vals = [float(x) for x in text.split()]
-    if len(vals) != 3:
+    if len(vals) != 3 or not all(math.isfinite(v) for v in vals):
         raise ValueError(f"Expected 3 numeric components, got {text!r}")
     return (vals[0], vals[1], vals[2])
 
@@ -78,20 +80,20 @@ def rotation_matrix_to_rpy(rot: np.ndarray) -> np.ndarray:
     return np.array([roll, pitch, yaw], dtype=np.float64)
 
 
+_STL_TRIANGLE = np.dtype(
+    [("normal", "<f4", (3,)), ("verts", "<f4", (3, 3)), ("attr", "<u2")]
+)
+
+
 def _read_stl_triangles(path: Path) -> np.ndarray:
     """Read binary or ASCII STL into an ``(N, 3, 3)`` float64 triangle array."""
     raw = path.read_bytes()
     if len(raw) >= 84:
         tri_count = struct.unpack_from("<I", raw, 80)[0]
-        if 84 + tri_count * 50 == len(raw):
-            dt = np.dtype(
-                [
-                    ("normal", "<f4", (3,)),
-                    ("verts", "<f4", (3, 3)),
-                    ("attr", "<u2"),
-                ]
-            )
-            arr = np.frombuffer(raw, dtype=dt, count=tri_count, offset=84)
+        if 84 + tri_count * _STL_TRIANGLE.itemsize == len(raw):
+            if not tri_count:
+                raise ValueError(f"Mesh {path} contains no faces.")
+            arr = np.frombuffer(raw, dtype=_STL_TRIANGLE, offset=84)
             return np.asarray(arr["verts"], dtype=np.float64)
 
     verts: list[tuple[float, float, float]] = []
@@ -106,22 +108,26 @@ def _read_stl_triangles(path: Path) -> np.ndarray:
 
 def read_mesh_triangles(path: Path) -> np.ndarray:
     """Read triangles from STL (pure NumPy) or OBJ/PLY/DAE (via trimesh fallback)."""
-    suffix = path.suffix.lower()
-    if suffix == ".stl":
+    if path.suffix.lower() == ".stl":
         return _read_stl_triangles(path)
+    vertices, faces = read_indexed_mesh(path)
+    return vertices[faces]
 
+
+def read_indexed_mesh(path: Path) -> tuple[np.ndarray, np.ndarray]:
+    """Read vertices and triangle indices, applying scene transforms."""
     import trimesh
 
     loaded = trimesh.load(str(path), force="mesh")
     if isinstance(loaded, trimesh.Scene):
         if not loaded.geometry:
             raise ValueError(f"Mesh scene {path} contains no geometry.")
-        loaded = trimesh.util.concatenate(tuple(loaded.geometry.values()))
+        loaded = loaded.to_geometry()
     verts = np.asarray(loaded.vertices, dtype=np.float64)
     faces = np.asarray(loaded.faces, dtype=np.int64)
     if len(faces) == 0:
         raise ValueError(f"Mesh {path} contains no faces.")
-    return verts[faces]
+    return verts, faces
 
 
 def write_binary_stl(path: Path, vertices: np.ndarray, faces: np.ndarray) -> None:
@@ -136,17 +142,9 @@ def write_binary_stl(path: Path, vertices: np.ndarray, faces: np.ndarray) -> Non
     normals = np.where(norms > 1e-12, normals / np.maximum(norms, 1e-12), 0.0)
 
     header = b"EmbodiChain watertight convex collision STL".ljust(80, b"\x00")[:80]
-    dt = np.dtype(
-        [
-            ("normal", "<f4", (3,)),
-            ("verts", "<f4", (3, 3)),
-            ("attr", "<u2"),
-        ]
-    )
-    records = np.zeros(len(tris), dtype=dt)
+    records = np.zeros(len(tris), dtype=_STL_TRIANGLE)
     records["normal"] = normals.astype(np.float32)
     records["verts"] = tris.astype(np.float32)
-    records["attr"] = 0
     with path.open("wb") as fh:
         fh.write(header)
         fh.write(struct.pack("<I", len(tris)))
@@ -179,109 +177,110 @@ def check_closed_manifold(faces: np.ndarray) -> bool:
     return bool(edge_counts) and all(cnt == 2 for cnt in edge_counts.values())
 
 
+def _tetrahedron_indices(points: np.ndarray) -> list[int]:
+    """Pick independent extremes when the directional seeds lie in a plane."""
+    delta = points - points[0]
+    b = int(np.argmax(np.einsum("ij,ij->i", delta, delta)))
+    cross = np.cross(delta[b], delta)
+    c = int(np.argmax(np.einsum("ij,ij->i", cross, cross)))
+    d = int(np.argmax(np.abs(delta @ cross[c])))
+    indices = [0, b, c, d]
+    if np.linalg.matrix_rank(delta[indices[1:]]) < 3:
+        raise ValueError("A solid convex hull requires non-coplanar vertices.")
+    return indices
+
+
+def _worst_violation(points: np.ndarray, equations: np.ndarray) -> tuple[int, float]:
+    """Reduce signed distances in blocks, bounding the point/face array to 8 MiB."""
+    block_size = max(1, (8 << 20) // (points.itemsize * len(equations)))
+    worst_index, worst = 0, -math.inf
+    for start in range(0, len(points), block_size):
+        signed = points[start : start + block_size] @ equations[:, :3].T
+        signed += equations[:, 3]
+        idx = int(np.argmax(signed))
+        value = float(signed.flat[idx])
+        if value > worst:
+            worst_index, worst = start + idx // len(equations), value
+        del signed
+    return worst_index, worst
+
+
 def build_watertight_convex_hull(
     vertices: np.ndarray,
     *,
     max_vertices: int = 64,
-    tol_m: float = 1.5e-4,
-) -> tuple[np.ndarray, np.ndarray, float, bool]:
+) -> tuple[np.ndarray, np.ndarray, float]:
     """Build a compact watertight convex hull via farthest-violation refinement.
 
     Args:
         vertices: Input point cloud of shape ``(N, 3)`` in metres.
         max_vertices: Maximum number of hull vertices (at least 4).
-        tol_m: Early-stopping maximum outside-violation tolerance in metres.
 
     Returns:
-        Tuple ``(hull_vertices, hull_faces, max_outside_error_mm, is_watertight)``.
+        Hull vertices, outward triangles and maximum plane violation in mm.
     """
-    from scipy.spatial import ConvexHull
+    from scipy.spatial import ConvexHull, QhullError
 
     if max_vertices < 4:
         raise ValueError(f"max_vertices must be >= 4, got {max_vertices}")
 
-    pts = np.unique(
-        np.round(np.asarray(vertices, dtype=np.float64), decimals=7), axis=0
-    )
-    if len(pts) < 4:
-        raise ValueError(
-            f"Convex hull requires at least 4 unique vertices, got {len(pts)}"
-        )
+    # Fit at the precision of the binary STL so distinct seeds survive export.
+    pts = np.unique(np.asarray(vertices, dtype=np.float32), axis=0).astype(np.float64)
+    if len(pts) < 4 or not np.isfinite(pts).all():
+        raise ValueError("Convex hull requires at least four finite, unique vertices.")
 
-    dirs = np.array(
-        [
-            [1, 0, 0],
-            [-1, 0, 0],
-            [0, 1, 0],
-            [0, -1, 0],
-            [0, 0, 1],
-            [0, 0, -1],
-            [1, 1, 1],
-            [1, 1, -1],
-            [1, -1, 1],
-            [1, -1, -1],
-            [-1, 1, 1],
-            [-1, 1, -1],
-            [-1, -1, 1],
-            [-1, -1, -1],
-        ],
-        dtype=np.float64,
-    )
-    seed_idx = np.unique(np.argmax(pts @ dirs.T, axis=0))
-    if len(seed_idx) > max_vertices:
-        ordered_seeds: list[int] = []
-        for idx in np.argmax(pts @ dirs.T, axis=0).tolist():
-            if idx not in ordered_seeds:
-                ordered_seeds.append(idx)
-            if len(ordered_seeds) >= max_vertices:
-                break
-        seed_idx = np.array(sorted(ordered_seeds), dtype=np.int64)
-    if len(seed_idx) < 4:
-        seed_list = seed_idx.tolist()
-        for cand in range(len(pts)):
-            if cand not in seed_list:
-                seed_list.append(cand)
-            if len(seed_list) >= 4:
-                break
-        seed_idx = np.array(sorted(seed_list), dtype=np.int64)
-    kept = pts[seed_idx].copy()
-    hull = ConvexHull(kept, qhull_options="QJ")
-
-    while len(kept) < max_vertices:
-        signed = (pts @ hull.equations[:, :3].T) + hull.equations[:, 3]
-        worst_per_v = np.max(signed, axis=1)
-        best_i = int(np.argmax(worst_per_v))
-        if float(worst_per_v[best_i]) <= tol_m:
+    axes = np.eye(3)
+    dirs = np.vstack((axes, -axes, list(product((-1, 1), repeat=3))))
+    extremes = np.argmax(pts @ dirs.T, axis=0).tolist()
+    seed = list(dict.fromkeys(extremes))[:max_vertices]
+    if len(seed) < 4 or np.linalg.matrix_rank(pts[seed] - pts[seed[0]]) < 3:
+        seed = list(dict.fromkeys(_tetrahedron_indices(pts) + seed))[:max_vertices]
+    kept = pts[sorted(seed)]
+    while True:
+        # Joggling can produce a closed topology for a zero-volume point set.
+        # Fit the actual coordinates that will be used to construct the STL.
+        try:
+            hull = ConvexHull(kept)
+        except QhullError as exc:
+            raise ValueError(
+                "Cannot construct a non-degenerate 3D convex hull."
+            ) from exc
+        best_i, violation = _worst_violation(pts, hull.equations)
+        # Stop once the worst face-plane deviation falls below 0.15 mm.
+        if len(kept) >= max_vertices or violation <= 1.5e-4:
             break
-        if float(np.min(np.linalg.norm(kept - pts[best_i], axis=1))) < 1e-12:
+        if np.any(np.all(kept == pts[best_i], axis=1)):
             break
         kept = np.vstack([kept, pts[best_i]])
-        hull = ConvexHull(kept, qhull_options="QJ")
 
     uniq, inv = np.unique(hull.simplices, return_inverse=True)
     hull_verts = kept[uniq]
     hull_faces = _orient_outward_faces(hull_verts, inv.reshape(-1, 3))
-    signed_final = (pts @ hull.equations[:, :3].T) + hull.equations[:, 3]
-    max_outside_mm = max(0.0, float(np.max(np.max(signed_final, axis=1))) * 1000.0)
-    watertight = check_closed_manifold(hull_faces)
-    return hull_verts, hull_faces, max_outside_mm, watertight
+    max_outside_mm = max(0.0, violation * 1000.0)
+    if not check_closed_manifold(hull_faces) or hull.volume <= 0:
+        raise ValueError("Convex hull must enclose a positive volume.")
+    return hull_verts, hull_faces, max_outside_mm
 
 
 def fit_oriented_box(
     vertices: np.ndarray,
 ) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
     """Fit a PCA-oriented bounding box ``(center, rpy_rad, extents)`` in NumPy."""
-    raw = np.asarray(vertices, dtype=np.float64)
-    if len(raw) == 0:
-        raise ValueError("Cannot fit an oriented box to an empty point set.")
-    pts = np.unique(np.round(raw, decimals=7), axis=0)
+    pts = np.unique(np.asarray(vertices, dtype=np.float64), axis=0)
+    if len(pts) < 3 or not np.isfinite(pts).all():
+        raise ValueError(
+            "An oriented box requires at least three finite, unique vertices."
+        )
     mean = np.mean(pts, axis=0)
     centered = pts - mean
-    _, _, vt = np.linalg.svd(centered, full_matrices=False)
-    rot = vt.T
+    # Diagonalize the 3x3 scatter matrix. Symmetric shapes can have arbitrary
+    # principal axes, so prefer the link axes when they give a tighter box.
+    _, rot = np.linalg.eigh(centered.T @ centered)
     if np.linalg.det(rot) < 0.0:
         rot[:, 2] *= -1.0
     local = centered @ rot
+    if np.prod(np.ptp(centered, axis=0)) < np.prod(np.ptp(local, axis=0)):
+        rot, local = np.eye(3), centered
     lo = np.min(local, axis=0)
     hi = np.max(local, axis=0)
     extents = np.maximum(hi - lo, 1e-4)
