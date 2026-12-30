@@ -424,6 +424,7 @@ def evaluate_policy_checkpoint(
     task_config_dir: Path,
     agent_yaml: Path,
     checkpoint_path: Path,
+    gym_config_override: Path | None = None,
     device: str = "cuda:0",
     num_episodes: int = 256,
     num_eval_envs: int = 32,
@@ -453,15 +454,21 @@ def evaluate_policy_checkpoint(
         summarize_robustness_regimes,
     )
 
-    del task_config_dir  # Gym path is resolved directly from agent_yaml.
+    del task_config_dir  # Gym path is resolved from agent_yaml or gym_config_override.
     discover_task_packages()
     execute_init_hooks()
     register_tasks()
 
     agent_cfg = yaml.safe_load(agent_yaml.read_text(encoding="utf-8"))
-    gym_path = resolve_config_path(
-        agent_cfg["trainer"]["gym_config"], base_dir=agent_yaml.parent
-    ).resolve()
+    if gym_config_override is not None:
+        gym_path = Path(gym_config_override).expanduser().resolve()
+        agent_cfg = dict(agent_cfg)
+        agent_cfg["trainer"] = dict(agent_cfg["trainer"])
+        agent_cfg["trainer"]["gym_config"] = str(gym_path)
+    else:
+        gym_path = resolve_config_path(
+            agent_cfg["trainer"]["gym_config"], base_dir=agent_yaml.parent
+        ).resolve()
     raw_env = yaml.safe_load(gym_path.read_text(encoding="utf-8"))
     eval_batch_envs = int(min(num_eval_envs, num_episodes))
     raw_env["num_envs"] = eval_batch_envs

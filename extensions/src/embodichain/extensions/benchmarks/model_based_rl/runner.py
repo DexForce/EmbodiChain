@@ -253,29 +253,73 @@ def _select_run_checkpoint(
     train_out: Mapping[str, Any],
     checkpoint_selection: Literal["latest", "best"],
 ) -> tuple[str, Path]:
-    """Resolve the requested checkpoint role (``latest`` or ``best``) from one run."""
-    run_dir_raw = train_out.get("run_dir")
-    if run_dir_raw:
-        run_dir = Path(str(run_dir_raw))
-        manifest_path = run_dir / "run-manifest.json"
-        if manifest_path.is_file():
+    """Resolve the requested checkpoint role (``latest`` or ``best``) from one run.
+
+    Supports both v1 ``train_result.json`` (``run_dir``, ``checkpoint_path``,
+    ``best_checkpoint_path``) and legacy pre-shim ``differentiable_rl.py``
+    outputs (``manifest_dir``, ``latest_checkpoint``, ``best_checkpoint``).
+    """
+    for dir_key in ("manifest_dir", "run_dir"):
+        raw_dir = train_out.get(dir_key)
+        if not raw_dir:
+            continue
+        candidate_dir = Path(str(raw_dir))
+        if (candidate_dir / "run-manifest.json").is_file():
             from embodichain.learning.rl.policy_evaluation.manifest import RunManifest
 
-            manifest = RunManifest.load(run_dir)
+            manifest = RunManifest.load(candidate_dir)
             selected_role, ckpt_path = manifest.select_checkpoint(checkpoint_selection)
             return selected_role, ckpt_path
 
     if checkpoint_selection == "best":
-        best_raw = train_out.get("best_checkpoint_path")
-        if best_raw and Path(str(best_raw)).is_file():
-            return "best", Path(str(best_raw))
+        for key in ("best_checkpoint_path", "best_checkpoint"):
+            best_raw = train_out.get(key)
+            if best_raw and Path(str(best_raw)).is_file():
+                return "best", Path(str(best_raw))
 
-    latest_raw = train_out.get("checkpoint_path")
-    if latest_raw and Path(str(latest_raw)).is_file():
-        return "latest", Path(str(latest_raw))
+    for key in ("checkpoint_path", "latest_checkpoint"):
+        latest_raw = train_out.get(key)
+        if latest_raw and Path(str(latest_raw)).is_file():
+            return "latest", Path(str(latest_raw))
     raise FileNotFoundError(
         f"No valid checkpoint found in train result for selection={checkpoint_selection!r}."
     )
+
+
+def _resolve_eval_configs(
+    train_out: Mapping[str, Any],
+    run_root: Path,
+    fallback_agent_yaml: Path,
+) -> tuple[Path, Path | None]:
+    """Resolve ``(agent_yaml, optional_gym_config_override)`` for evaluation.
+
+    Handles both v1 ``resolved_yaml`` and legacy pre-shim runs whose saved
+    training/gym snapshots are indexed only through ``manifest_dir``.
+    """
+    resolved_raw = train_out.get("resolved_yaml")
+    if resolved_raw and Path(str(resolved_raw)).is_file():
+        return Path(str(resolved_raw)), None
+
+    for dir_key in ("manifest_dir", "run_dir"):
+        raw_dir = train_out.get(dir_key)
+        if not raw_dir:
+            continue
+        candidate_dir = Path(str(raw_dir))
+        if (candidate_dir / "run-manifest.json").is_file():
+            from embodichain.learning.rl.policy_evaluation.manifest import RunManifest
+
+            manifest = RunManifest.load(candidate_dir)
+            train_cfg = manifest.configs.get("train")
+            if train_cfg is not None and train_cfg.is_file():
+                gym_cfg = manifest.configs.get("gym")
+                return train_cfg, (
+                    gym_cfg if gym_cfg is not None and gym_cfg.is_file() else None
+                )
+
+    local_resolved = run_root / "resolved_agent.yaml"
+    if local_resolved.is_file():
+        return local_resolved, None
+    return fallback_agent_yaml, None
 
 
 def _locate_existing_train_result(
@@ -285,23 +329,22 @@ def _locate_existing_train_result(
     seed: int,
     expected_root: Path,
 ) -> tuple[Path, Path]:
-    """Locate ``train_result.json`` for ``--eval-only`` under ``expected_root`` or sibling seed dirs."""
+    """Locate ``train_result.json`` for ``--eval-only`` under ``expected_root`` or exact seed dirs."""
     direct = expected_root / "train_result.json"
     if direct.is_file():
         return expected_root, direct
 
     method_dir = output_dir / "runs" / task_id / method_id
     if method_dir.is_dir():
-        candidates = sorted(
-            (
-                p
-                for p in method_dir.glob(f"seed_{seed}*/train_result.json")
-                if p.is_file()
-            ),
-            key=lambda p: p.stat().st_mtime,
-        )
+        candidates: list[Path] = []
+        legacy_exact = method_dir / f"seed_{seed}" / "train_result.json"
+        if legacy_exact.is_file():
+            candidates.append(legacy_exact)
+        for fp_match in method_dir.glob(f"seed_{seed}_*/train_result.json"):
+            if fp_match.is_file():
+                candidates.append(fp_match)
         if candidates:
-            chosen = candidates[-1]
+            chosen = max(candidates, key=lambda p: p.stat().st_mtime)
             return chosen.parent, chosen
     raise FileNotFoundError(f"Missing {direct}; run without --eval-only first.")
 
@@ -497,11 +540,15 @@ def _eval_worker(spec_path: Path) -> None:
 
     spec = json.loads(spec_path.read_text(encoding="utf-8"))
     task, config_dir = _task_from_eval_spec(spec)
+    gym_override_raw = spec.get("gym_config_override")
     out = evaluate_policy_checkpoint(
         task=task,
         task_config_dir=config_dir,
         agent_yaml=Path(spec["resolved_yaml"]),
         checkpoint_path=Path(spec["checkpoint_path"]),
+        gym_config_override=(
+            Path(gym_override_raw) if gym_override_raw is not None else None
+        ),
         device=spec["device"],
         num_episodes=int(spec["eval_episodes"]),
         num_eval_envs=int(spec["eval_envs"]),
@@ -780,6 +827,9 @@ def run_benchmark_suite(
                     selected_tag, selected_ckpt = _select_run_checkpoint(
                         train_out, checkpoint_selection
                     )
+                    eval_agent_yaml, eval_gym_override = _resolve_eval_configs(
+                        train_out, run_root, agent_yaml
+                    )
 
                     eval_res_path = run_root / f"eval_result_{eval_fp}.json"
                     eval_spec_path = run_root / f"eval_spec_{eval_fp}.json"
@@ -788,7 +838,12 @@ def run_benchmark_suite(
                             {
                                 "task_id": task_id,
                                 "task_spec": task_spec_payload,
-                                "resolved_yaml": train_out["resolved_yaml"],
+                                "resolved_yaml": str(eval_agent_yaml),
+                                "gym_config_override": (
+                                    str(eval_gym_override)
+                                    if eval_gym_override is not None
+                                    else None
+                                ),
                                 "checkpoint_path": str(selected_ckpt),
                                 "device": device,
                                 "eval_episodes": eval_episodes,
@@ -846,6 +901,7 @@ def run_benchmark_suite(
                         action_clipping=train_out.get("action_clipping"),
                         selection_protocol=suite_spec.selection_protocol,
                     )
+                    raw_sps = train_out.get("training_sps", train_out.get("sps"))
                     rec_dict = RunRecord(
                         task_id=task.task_id,
                         env_id=task.env_id,
@@ -857,10 +913,14 @@ def run_benchmark_suite(
                         seed=seed,
                         status=status,  # type: ignore[arg-type]
                         provenance=provenance,
-                        total_steps=int(train_out["total_steps"]),
-                        wall_time_s=float(train_out["wall_time_s"]),
-                        training_sps=float(train_out["training_sps"]),
-                        peak_vram_mb=float(train_out["peak_vram_mb"]),
+                        total_steps=int(train_out.get("total_steps", 0)),
+                        wall_time_s=float(train_out.get("wall_time_s", 0.0)),
+                        training_sps=(float(raw_sps) if raw_sps is not None else None),
+                        peak_vram_mb=(
+                            float(train_out["peak_vram_mb"])
+                            if train_out.get("peak_vram_mb") is not None
+                            else None
+                        ),
                         primary_success_rate=(float(suc) if suc is not None else None),
                         strict_success_rate=eval_out.get("strict_success_rate"),
                         avg_return=(

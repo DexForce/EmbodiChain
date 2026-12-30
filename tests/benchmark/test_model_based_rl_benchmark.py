@@ -628,3 +628,115 @@ def test_runner_eval_fingerprint_resume_best_selection_and_efficiency(
     assert calls[-1][0] == "--_eval-worker"
     assert Path(calls[-1][1]["checkpoint_path"]).name == "best.pt"
     assert rep4.runs[0]["checkpoint_tag"] == "best"
+
+
+def test_eval_only_exact_seed_matching_and_legacy_pre_shim_runs(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from embodichain.extensions.benchmarks.model_based_rl import runner as runner_mod
+    from embodichain.extensions.benchmarks.model_based_rl.contracts import SuiteSpec
+    from embodichain.learning.rl.policy_evaluation.manifest import write_run_manifest
+
+    # 1. Seed 1 must NEVER match seed_11_* when seed 1 is missing.
+    seed11_dir = tmp_path / "runs" / "diff_cartpole" / "shac" / "seed_11_deadbeef"
+    seed11_dir.mkdir(parents=True)
+    (seed11_dir / "train_result.json").write_text(
+        json.dumps({"seed": 11}), encoding="utf-8"
+    )
+    with pytest.raises(FileNotFoundError):
+        runner_mod._locate_existing_train_result(
+            tmp_path,
+            "diff_cartpole",
+            "shac",
+            1,
+            tmp_path / "runs" / "diff_cartpole" / "shac" / "seed_1_missing",
+        )
+
+    # 2. Pre-shim legacy layout (seed_0, manifest_dir, latest_checkpoint, best_checkpoint, sps, no resolved_yaml).
+    legacy_root = tmp_path / "runs" / "diff_cartpole" / "shac" / "seed_0"
+    manifest_dir = legacy_root / "outputs" / "exp_0"
+    ckpt_dir = manifest_dir / "checkpoints"
+    ckpt_dir.mkdir(parents=True)
+    latest_ckpt = ckpt_dir / "latest.pt"
+    best_ckpt = ckpt_dir / "best.pt"
+    latest_ckpt.write_bytes(b"latest")
+    best_ckpt.write_bytes(b"best")
+    src_train = legacy_root / "src_train.yaml"
+    src_gym = legacy_root / "src_gym.yaml"
+    src_train.write_text("trainer:\n  gym_config: ../env.yaml\n", encoding="utf-8")
+    src_gym.write_text("id: DiffCartPole-v1\n", encoding="utf-8")
+    write_run_manifest(
+        manifest_dir,
+        train_config=src_train,
+        latest_checkpoint=latest_ckpt,
+        best_checkpoint=best_ckpt,
+        gym_config=src_gym,
+    )
+    (legacy_root / "train_result.json").write_text(
+        json.dumps(
+            {
+                "task": "diff_cartpole",
+                "env_id": "DiffCartPole-v1",
+                "algorithm": "shac",
+                "seed": 0,
+                "run_dir": str(legacy_root),
+                "manifest_dir": str(manifest_dir),
+                "latest_checkpoint": str(latest_ckpt),
+                "best_checkpoint": str(best_ckpt),
+                "total_steps": 4096,
+                "wall_time_s": 8.0,
+                "sps": 512.0,
+                "peak_vram_mb": 128.0,
+            }
+        ),
+        encoding="utf-8",
+    )
+
+    seen_eval_specs: list[dict] = []
+
+    def _fake_eval(flag: str, spec_path: Path) -> None:
+        assert flag == "--_eval-worker"
+        spec = json.loads(spec_path.read_text(encoding="utf-8"))
+        seen_eval_specs.append(spec)
+        Path(spec["result_path"]).write_text(
+            json.dumps(
+                {
+                    "nominal": {
+                        "eval/avg_reward": 9.0,
+                        "eval/avg_length": 40.0,
+                        "eval/success_rate": 0.9,
+                    },
+                    "specialist_metrics": {"angle": 0.04},
+                    "strict_success_rate": None,
+                    "ood_regimes": None,
+                    "ood_summary": None,
+                    "robustness": None,
+                }
+            ),
+            encoding="utf-8",
+        )
+
+    monkeypatch.setattr(runner_mod, "_run_subprocess", _fake_eval)
+
+    suite = SuiteSpec(
+        suite_id="legacy_rescore",
+        tier="smoke",
+        track="dynamics",
+        tasks=("diff_cartpole",),
+        methods=("shac",),
+        seeds=(0,),
+        eval_episodes=8,
+    )
+    rep = runner_mod.run_benchmark_suite(
+        suite,
+        output_dir=tmp_path,
+        eval_envs=8,
+        checkpoint_selection="best",
+        eval_only=True,
+    )
+    assert rep.runs[0]["status"] == "passed"
+    assert rep.runs[0]["checkpoint_tag"] == "best"
+    assert Path(rep.runs[0]["checkpoint_path"]).resolve() == best_ckpt.resolve()
+    assert rep.runs[0]["training_sps"] == pytest.approx(512.0)
+    assert seen_eval_specs[0]["gym_config_override"] is not None
+    assert Path(seen_eval_specs[0]["gym_config_override"]).is_file()
