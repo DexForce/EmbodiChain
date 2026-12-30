@@ -122,7 +122,7 @@ reverse segments cannot infer an independent reward discount from their prefix.
 Two optional gradient limits apply at separate points in each imagined
 transition. The recurrent limit rescales the state, history and previous
 action together. The action limit sees the combined gradient from the model,
-history and costs. To test the upstream RMS settings use
+history and costs. Both XMimic v6 recipes use the upstream RMS settings.
 
 ```yaml
 workflow:
@@ -134,7 +134,8 @@ workflow:
 
 Each factor multiplies the batch RMS of per-row gradient norms. This keeps
 active rows trainable when over half of a batch has reached the end of its
-motion. Use `median` to reproduce the original recurrent rule. Set either
+motion. To reproduce the initial integration, set `adjoint_clip_mode: median`,
+`adjoint_clip: 3.0` and `action_adjoint_rms_clip: 0.0`. Set either
 factor to zero to disable that limit. The relative action limit and
 `workflow.action_adjoint_max_norm` are mutually exclusive. A separate ablation
 with `workflow.task_options.task.critic_tracking_errors: true` supplies relative

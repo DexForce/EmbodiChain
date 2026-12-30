@@ -300,7 +300,9 @@ methods:
           velocity_share: 0.25
       method:
         bound_critic: true
-        adjoint_clip: 3.0
+        adjoint_clip: 2.0
+        adjoint_clip_mode: rms
+        action_adjoint_rms_clip: 3.0
         actor_cost: {leg_weight: 1.0, body_weight: 0.1, body_floor: 0.01}
         symmetry: {tie_actor: true, tie_critic: true, tie_world_model: true}
         world_model:

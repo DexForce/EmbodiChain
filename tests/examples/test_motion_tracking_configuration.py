@@ -660,10 +660,11 @@ def test_adjoint_clipping_identity_preserves_legacy_median_and_separates_rms():
 
 def test_adjoint_clipping_rejects_ambiguous_or_invalid_rules():
     recipe = _load_recipe("xmimic_v6.g1")
-    recipe["workflow"]["method"] = dict(
-        adjoint_clip_mode="rms", adjoint_clip=2, action_adjoint_rms_clip=3
-    )
     config = compose(recipe, Path.cwd())
+    method = config["workflow"]["method"]
+    assert method["adjoint_clip_mode"] == "rms"
+    assert method["adjoint_clip"] == 2
+    assert method["action_adjoint_rms_clip"] == 3
     gym = deployment(config).gym
     validate_recipe(config, gym)
     for key, value in (
