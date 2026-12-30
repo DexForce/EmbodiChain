@@ -190,12 +190,15 @@ class MotionLimitSpec:
 
 @configclass
 class ToleranceSpec:
-    """Goal arrival, rest, and clearance thresholds."""
+    """Goal arrival (docking vs pass-through), rest, and clearance thresholds."""
 
     joint_rad: float = 0.01
-    position_m: float = 0.01
-    orientation_rad: float = 0.1
-    stop_velocity_rad_s: float = 0.05
+    position_m: float = 0.005
+    orientation_rad: float = 0.05
+    stop_velocity_rad_s: float = 0.025
+    pass_through_joint_rad: float = 0.02
+    pass_through_position_m: float = 0.010
+    pass_through_orientation_rad: float = 0.10
     min_self_clearance_m: float = 0.0
     min_env_clearance_m: float = 0.0
     limit_rel_tol: float = 5e-3
@@ -206,6 +209,9 @@ class ToleranceSpec:
             "position_m",
             "orientation_rad",
             "stop_velocity_rad_s",
+            "pass_through_joint_rad",
+            "pass_through_position_m",
+            "pass_through_orientation_rad",
         ):
             val = getattr(self, name)
             if (
@@ -227,6 +233,9 @@ class ToleranceSpec:
                 "position_m",
                 "orientation_rad",
                 "stop_velocity_rad_s",
+                "pass_through_joint_rad",
+                "pass_through_position_m",
+                "pass_through_orientation_rad",
                 "min_self_clearance_m",
                 "min_env_clearance_m",
                 "limit_rel_tol",
@@ -432,7 +441,7 @@ class OfflinePlanOutput:
 
 @dataclass(frozen=True)
 class OnlineTarget:
-    """Current active goal window presented to an ``OnlineController`` at one control tick."""
+    """Current active goal (and optional 1-step lookahead) presented to an ``OnlineController``."""
 
     modality_position_required: torch.Tensor  # (B,) bool
     modality_orientation_required: torch.Tensor  # (B,) bool
@@ -442,6 +451,14 @@ class OnlineTarget:
     target_qpos: torch.Tensor  # (B, D)
     target_position: torch.Tensor  # (B, 3)
     target_quaternion: torch.Tensor  # (B, 4) xyzw
+    next_valid: torch.Tensor | None = None  # (B,) bool
+    next_modality_position_required: torch.Tensor | None = None  # (B,) bool
+    next_modality_orientation_required: torch.Tensor | None = None  # (B,) bool
+    next_modality_joint_required: torch.Tensor | None = None  # (B,) bool
+    next_stop_required: torch.Tensor | None = None  # (B,) bool
+    next_target_qpos: torch.Tensor | None = None  # (B, D)
+    next_target_position: torch.Tensor | None = None  # (B, 3)
+    next_target_quaternion: torch.Tensor | None = None  # (B, 4) xyzw
 
 
 @dataclass(frozen=True)
@@ -521,6 +538,11 @@ class CaseOutcome:
     timing_is_solved: bool = True
     reported_unreachable: bool = False
     env_collision_checked: bool = False
+    # Peak absolute target errors, distinct from drift relative to the hold start.
+    hold_duration_covered: bool = False
+    hold_max_pos_err_mm: float | None = None
+    hold_max_rot_err_deg: float | None = None
+    hold_max_joint_err_rad: float | None = None
 
     def to_dict(self) -> dict[str, Any]:
         raw = asdict(self)
@@ -566,6 +588,13 @@ class MethodSummary:
     execution_protocol: dict[str, Any] | None = None
     params: dict[str, Any] = field(default_factory=dict)
     env_checked_rows: int = 0
+    median_final_pos_err_mm: float | None = None
+    p95_final_pos_err_mm: float | None = None
+    median_final_rot_err_deg: float | None = None
+    p95_final_rot_err_deg: float | None = None
+    tier_10mm_rate: float | None = None
+    tier_5mm_rate: float | None = None
+    tier_2mm_rate: float | None = None
 
     def __post_init__(self) -> None:
         object.__setattr__(self, "params", json_safe_value(dict(self.params)))

@@ -71,6 +71,76 @@ def _env_checked_rows(rows: Sequence[CaseOutcome]) -> list[CaseOutcome]:
     ]
 
 
+def _tier_reachable_pass(
+    r: CaseOutcome,
+    *,
+    pos_mm: float,
+    rot_deg: float,
+    joint_rad: float,
+    stop_vel_rad_s: float,
+) -> bool:
+    if not r.reachable_target or r.reported_unreachable:
+        return False
+    if not r.self_collision_free or not r.env_collision_free:
+        return False
+    if r.limits_satisfied is False:
+        return False
+    if r.hold_checked:
+        # The hold window includes the terminal sample. Re-score all required
+        # modalities and speed instead of reusing the suite's hold verdict.
+        if not r.hold_duration_covered:
+            return False
+        pos = r.hold_max_pos_err_mm
+        rot = r.hold_max_rot_err_deg
+        joint = r.hold_max_joint_err_rad
+        speed = r.hold_max_speed_rad_s
+    else:
+        pos = r.final_pos_err_mm
+        rot = r.final_rot_err_deg
+        joint = r.final_joint_err_rad
+        speed = r.final_speed_rad_s
+    return (
+        (pos is not None or rot is not None or joint is not None)
+        and (pos is None or pos <= pos_mm)
+        and (rot is None or rot <= rot_deg)
+        and (joint is None or joint <= joint_rad)
+        and (not r.timing_is_solved or (speed is not None and speed <= stop_vel_rad_s))
+    )
+
+
+def _precision_stats(reach_rows: Sequence[CaseOutcome]) -> dict[str, float | None]:
+    """Use the same precision thresholds for each slice and the complete method."""
+
+    def tier_rate(
+        pos_mm: float, rot_rad: float, joint_rad: float, speed: float
+    ) -> float | None:
+        if not reach_rows:
+            return None
+        rot_deg = math.degrees(rot_rad)
+        return sum(
+            _tier_reachable_pass(
+                r,
+                pos_mm=pos_mm,
+                rot_deg=rot_deg,
+                joint_rad=joint_rad,
+                stop_vel_rad_s=speed,
+            )
+            for r in reach_rows
+        ) / len(reach_rows)
+
+    pos = [r.final_pos_err_mm for r in reach_rows]
+    rot = [r.final_rot_err_deg for r in reach_rows]
+    return {
+        "median_final_pos_err_mm": _percentile(pos, 50),
+        "p95_final_pos_err_mm": _percentile(pos, 95),
+        "median_final_rot_err_deg": _percentile(rot, 50),
+        "p95_final_rot_err_deg": _percentile(rot, 95),
+        "tier_10mm_rate": tier_rate(10.0, 0.10, 0.01, 0.05),
+        "tier_5mm_rate": tier_rate(5.0, 0.05, 0.01, 0.025),
+        "tier_2mm_rate": tier_rate(2.0, 0.02, 0.005, 0.025),
+    }
+
+
 def _slice_stats(rows: Sequence[CaseOutcome]) -> dict[str, Any]:
     n = len(rows)
     if n == 0:
@@ -109,6 +179,7 @@ def _slice_stats(rows: Sequence[CaseOutcome]) -> dict[str, Any]:
             [r.trajectory_duration_s for r in reach_rows if r.goals_reached]
         ),
         "mean_final_pos_err_mm": _mean([r.final_pos_err_mm for r in reach_rows]),
+        **_precision_stats(reach_rows),
         "mean_tcp_excursion_mm": _mean([r.tcp_excursion_mm for r in rows]),
     }
 
@@ -237,6 +308,7 @@ def summarize_method_outcomes(
         execution_protocol=execution_protocol,
         params=dict(spec.params),
         env_checked_rows=len(env_rows),
+        **_precision_stats(reach_rows),
     )
 
 
@@ -337,6 +409,25 @@ def format_markdown_report(report: BenchmarkReport) -> str:
                 + " | ".join(cells)
                 + " |"
             )
+    if active:
+        lines.extend(
+            [
+                "",
+                "## Terminal Precision Tiers & Error Percentiles (Reachable Rows)",
+                "",
+                "| Suite | Method | Mode | Tier 10mm/0.1rad | Tier 5mm/0.05rad | Tier 2mm/0.02rad | Pos P50 / P95 (mm) | Rot P50 / P95 (deg) |",
+                "|---|---|---|---:|---:|---:|---:|---:|",
+            ]
+        )
+        for s in active:
+            pos_str = f"{_fmt_num(s.median_final_pos_err_mm, 2)} / {_fmt_num(s.p95_final_pos_err_mm, 2)}"
+            rot_str = f"{_fmt_num(s.median_final_rot_err_deg, 2)} / {_fmt_num(s.p95_final_rot_err_deg, 2)}"
+            lines.append(
+                f"| `{s.suite_name}` | `{s.method_id}` | `{s.mode}` "
+                f"| {_fmt_pct(s.tier_10mm_rate)} | {_fmt_pct(s.tier_5mm_rate)} | {_fmt_pct(s.tier_2mm_rate)} "
+                f"| {pos_str} | {rot_str} |"
+            )
+
     lines.append("")
     return "\n".join(lines)
 

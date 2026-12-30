@@ -4,6 +4,20 @@ defaults:
   write_contexts:
   - conventions/maintenance.md
 topics:
+- id: gs-world
+  title: GS-World rendering and pose fitting
+  aliases: [GS-World, gs_world, GaussianPointState, SceneToPointConverter]
+  keywords: [StateFrame, GaussianRenderState, TensorGaussianRenderer, apply_visual_poses, 高斯位姿拟合]
+  paths: [topics/gs-world/gs-world.md]
+  source_of_truth:
+  - embodichain/lab/gs_world/
+  - embodichain/compute/geometry/gaussian.py
+  - embodichain/compute/geometry/lie.py
+  - embodichain/lab/sim/diff/gaussian_capture.py
+  watch_paths: [tests/lab/gs_world/, tests/compute/geometry/test_gaussian.py, tests/sim/test_gaussian_visuals_e2e.py, examples/sim/gs_world/]
+  user_docs: [docs/source/features/gaussian_splatting.md]
+  related_topics: [simulation-system, differentiable-env]
+  status: active
 - id: simulation-system
   title: Simulation System
   aliases: [simulation system, simulation manager, Newton physics backend, motion module, sim motion, camera attachment, 运动能力模块, 仿真系统, 仿真管理器]
@@ -591,6 +605,7 @@ topics:
   - embodichain/lab/gym/envs/differentiable_env.py
   - embodichain/lab/differentiation.py
   - extensions/src/embodichain/extensions/tasks/classic_control/differentiable_hover.py
+  - extensions/src/embodichain/extensions/benchmarks/model_based_rl/
   - embodichain/lab/sim/cfg/simulation.py
   - embodichain/lab/sim/cfg/physics.py
   - embodichain/lab/sim/diff/

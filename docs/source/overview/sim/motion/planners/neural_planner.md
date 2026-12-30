@@ -57,7 +57,7 @@ The official extensions register `provider="nmg"` through the
 the local `extensions/` project for the `NeuralMotionGenerator` implementation.
 It uses ONNX Runtime for `format="onnx"` and PyTorch for `format="pt2"`.
 The external `nmg` package is unnecessary. Select a pinned `pretrained` bundle
-(`franka`, `piper`, `ur5` or `tianji_left` for v3, `franka_v2` or `piper_v2` for
+(`franka`, `piper`, `ur5`, `tianji_left` or `w1_left` for v4, `*_v3` for v3, `franka_v2` or `piper_v2` for
 v2) or provide a local `bundle_path`. Missing providers and invalid bundles
 raise errors.
 

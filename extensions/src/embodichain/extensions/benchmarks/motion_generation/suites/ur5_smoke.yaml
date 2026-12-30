@@ -6,6 +6,7 @@ robot_id: ur5
 seed: 2226
 description: 'Fast CI/regression smoke suite for ur5 (uniform B=4: 48 offline / 60
   online rows).'
+online_sample_dt_s: 0.01
 online_max_steps_per_goal: 75
 warmup_cases: 1
 tracks:

@@ -1,0 +1,114 @@
+<?xml version="1.0"?>
+<robot name="diff_peg_wrist">
+  <link name="wrist_mount">
+    <inertial>
+      <origin xyz="0 0 0" rpy="0 0 0"/>
+      <mass value="1.0"/>
+      <inertia ixx="0.01" ixy="0" ixz="0" iyy="0.01" iyz="0" izz="0.01"/>
+    </inertial>
+  </link>
+
+  <link name="ee_x">
+    <inertial>
+      <origin xyz="0 0 0" rpy="0 0 0"/>
+      <mass value="0.05"/>
+      <inertia ixx="0.0005" ixy="0" ixz="0" iyy="0.0005" iyz="0" izz="0.0005"/>
+    </inertial>
+  </link>
+  <joint name="slide_x" type="prismatic">
+    <parent link="wrist_mount"/>
+    <child link="ee_x"/>
+    <origin xyz="0 0 0" rpy="0 0 0"/>
+    <axis xyz="1 0 0"/>
+    <limit lower="-0.10" upper="0.10" effort="30.0" velocity="5.0"/>
+    <dynamics damping="0.8"/>
+  </joint>
+
+  <link name="ee_y">
+    <inertial>
+      <origin xyz="0 0 0" rpy="0 0 0"/>
+      <mass value="0.05"/>
+      <inertia ixx="0.0005" ixy="0" ixz="0" iyy="0.0005" iyz="0" izz="0.0005"/>
+    </inertial>
+  </link>
+  <joint name="slide_y" type="prismatic">
+    <parent link="ee_x"/>
+    <child link="ee_y"/>
+    <origin xyz="0 0 0" rpy="0 0 0"/>
+    <axis xyz="0 1 0"/>
+    <limit lower="-0.10" upper="0.10" effort="30.0" velocity="5.0"/>
+    <dynamics damping="0.8"/>
+  </joint>
+
+  <link name="ee_z">
+    <inertial>
+      <origin xyz="0 0 0" rpy="0 0 0"/>
+      <mass value="0.05"/>
+      <inertia ixx="0.0005" ixy="0" ixz="0" iyy="0.0005" iyz="0" izz="0.0005"/>
+    </inertial>
+  </link>
+  <joint name="slide_z" type="prismatic">
+    <parent link="ee_y"/>
+    <child link="ee_z"/>
+    <origin xyz="0 0 0" rpy="0 0 0"/>
+    <axis xyz="0 0 1"/>
+    <limit lower="0.035" upper="0.210" effort="30.0" velocity="5.0"/>
+    <dynamics damping="0.8"/>
+  </joint>
+
+  <link name="ee_yaw">
+    <inertial>
+      <origin xyz="0 0 0" rpy="0 0 0"/>
+      <mass value="0.03"/>
+      <inertia ixx="0.0005" ixy="0" ixz="0" iyy="0.0005" iyz="0" izz="0.0005"/>
+    </inertial>
+  </link>
+  <joint name="hinge_yaw" type="revolute">
+    <parent link="ee_z"/>
+    <child link="ee_yaw"/>
+    <origin xyz="0 0 0" rpy="0 0 0"/>
+    <axis xyz="0 0 1"/>
+    <limit lower="-1.0" upper="1.0" effort="6.0" velocity="10.0"/>
+    <dynamics damping="0.15"/>
+  </joint>
+
+  <link name="ee_pitch">
+    <inertial>
+      <origin xyz="0 0 0" rpy="0 0 0"/>
+      <mass value="0.03"/>
+      <inertia ixx="0.0005" ixy="0" ixz="0" iyy="0.0005" iyz="0" izz="0.0005"/>
+    </inertial>
+  </link>
+  <joint name="hinge_pitch" type="revolute">
+    <parent link="ee_yaw"/>
+    <child link="ee_pitch"/>
+    <origin xyz="0 0 0" rpy="0 0 0"/>
+    <axis xyz="0 1 0"/>
+    <limit lower="-0.60" upper="0.60" effort="6.0" velocity="10.0"/>
+    <dynamics damping="0.15"/>
+  </joint>
+
+  <link name="ee_peg">
+    <inertial>
+      <origin xyz="0 0 0" rpy="0 0 0"/>
+      <mass value="0.25"/>
+      <inertia ixx="0.00018033" ixy="0" ixz="0" iyy="0.00018033" iyz="0" izz="0.00006667"/>
+    </inertial>
+    <visual>
+      <origin xyz="0 0 0" rpy="0 0 0"/>
+      <geometry><box size="0.040 0.040 0.084"/></geometry>
+    </visual>
+    <collision>
+      <origin xyz="0 0 0" rpy="0 0 0"/>
+      <geometry><box size="0.040 0.040 0.084"/></geometry>
+    </collision>
+  </link>
+  <joint name="hinge_roll" type="revolute">
+    <parent link="ee_pitch"/>
+    <child link="ee_peg"/>
+    <origin xyz="0 0 0" rpy="0 0 0"/>
+    <axis xyz="1 0 0"/>
+    <limit lower="-0.60" upper="0.60" effort="6.0" velocity="10.0"/>
+    <dynamics damping="0.15"/>
+  </joint>
+</robot>

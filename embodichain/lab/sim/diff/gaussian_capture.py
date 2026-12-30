@@ -23,13 +23,14 @@ compatible with native binding inputs.
 
 from __future__ import annotations
 
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 
 import numpy as np
 import torch
 
+from embodichain.compute.geometry.lie import se3_exp
 from embodichain.utils.math import look_at_to_pose
 
 if TYPE_CHECKING:
@@ -69,34 +70,6 @@ def _orthonormalize_rigid(matrix: np.ndarray) -> np.ndarray:
     out[:3, :3] = rot
     out[:3, 3] = mat[:3, 3]
     return out
-
-
-def se3_exp(delta: torch.Tensor) -> torch.Tensor:
-    """Map ``(..., 6)`` twists ``(translation, rotation)`` to ``(..., 4, 4)`` SE(3) matrices.
-
-    Multiplying ``se3_exp(delta) @ T0`` applies a world-frame left rigid increment.
-    Using ``torch.matrix_exp`` keeps gradients smooth at zero rotation.
-
-    Args:
-        delta: Floating-point twist tensor with final dimension 6 where
-            ``delta[..., :3]`` is translation in metres and ``delta[..., 3:]``
-            is the axis-angle rotation vector in radians.
-
-    Returns:
-        Rigid transformation matrices with shape ``(*delta.shape[:-1], 4, 4)``.
-    """
-    if not isinstance(delta, torch.Tensor) or delta.shape[-1:] != (6,):
-        raise ValueError("delta must be a torch.Tensor with final dimension 6.")
-    x, y, z = delta[..., 3:].unbind(-1)
-    zero = torch.zeros_like(x)
-    skew = torch.stack((zero, -z, y, z, zero, -x, -y, x, zero), dim=-1)
-    top = torch.cat(
-        (skew.reshape(*delta.shape[:-1], 3, 3), delta[..., :3, None]), dim=-1
-    )
-    bottom = torch.zeros(
-        (*delta.shape[:-1], 1, 4), device=delta.device, dtype=delta.dtype
-    )
-    return torch.matrix_exp(torch.cat((top, bottom), dim=-2))
 
 
 @dataclass(frozen=True)
@@ -593,19 +566,111 @@ class GaussianPoseBinding(GaussianCaptureBinding):
     synchronizes native render state so subsequent renders preserve them.
     """
 
-    def apply_object_poses(self, world_poses: Any) -> Any:
-        """Publish detached fitted world poses and sync managed EmbodiChain owners."""
-        receipt = self._binding.apply_object_poses(world_poses)
-        raw_poses = getattr(receipt, "world_poses", None)
-        if raw_poses is None:
-            if hasattr(world_poses, "detach"):
-                raw_poses = world_poses.detach().cpu().numpy()
-            else:
-                raw_poses = world_poses
-        matrices = np.asarray(raw_poses, dtype=np.float64)
-        if matrices.ndim == 2:
-            matrices = matrices[None, :, :]
+    def apply_object_poses(
+        self,
+        world_poses: Any,
+        *,
+        root_poses: Mapping[tuple[str, int], Any] | None = None,
+    ) -> Any:
+        """Apply detached native root matrices and reconcile managed owners.
 
+        Args:
+            world_poses: Rigid world matrices in this binding's native row order.
+            root_poses: Optional logical VisualObject world poses keyed by UID
+                and environment. All bound Gaussian elements must agree with
+                these poses and their current offsets. This preserves element
+                offsets while moving complete logical roots.
+
+        Returns:
+            The native publication receipt. Partial native failures retain their
+            receipt and expose whether managed readback reconciliation succeeded.
+        """
+        from embodichain.compute.geometry.pose_checks import as_rigid_matrix
+
+        if hasattr(world_poses, "requires_grad") and world_poses.requires_grad:
+            raise ValueError("Detach fitted poses before applying them")
+        raw = (
+            world_poses.detach().cpu().numpy()
+            if hasattr(world_poses, "detach")
+            else world_poses
+        )
+        matrices = np.asarray(raw, dtype=np.float64)
+        if matrices.ndim == 2:
+            matrices = matrices[None]
+        roots = {}
+        if root_poses is not None:
+            selected = {
+                (rec.visual.uid, rec.env_id)
+                for rec in self._records
+                if rec.visual is not None
+            }
+            if (
+                len(matrices) != len(self._records)
+                or set(root_poses) != selected
+                or any(rec.visual is None for rec in self._records)
+            ):
+                raise ValueError("Logical root updates must match the managed binding")
+            for key, pose in root_poses.items():
+                if hasattr(pose, "requires_grad") and pose.requires_grad:
+                    raise ValueError("Detach logical root poses before applying them")
+                roots[key] = as_rigid_matrix(pose)
+            for index, rec in enumerate(self._records):
+                expected = roots[(rec.visual.uid, rec.env_id)]
+                if rec.element_index is not None:
+                    expected = (
+                        expected
+                        @ rec.visual._visual_binding.get_gaussian_local_pose(
+                            rec.element_index, rec.env_id
+                        )
+                    )
+                    bound_indices = {
+                        r.element_index
+                        for r in self._records
+                        if r.visual is rec.visual and r.env_id == rec.env_id
+                    }
+                    required_indices = {
+                        i
+                        for i, element in enumerate(rec.visual._visual_binding.elements)
+                        if element.gaussian
+                    }
+                    if bound_indices != required_indices:
+                        raise ValueError(
+                            "Logical root writes must include every Gaussian element"
+                        )
+                if not np.allclose(matrices[index], expected, atol=1e-4, rtol=1e-5):
+                    raise ValueError(
+                        "Native matrices disagree with logical roots and element offsets"
+                    )
+        try:
+            receipt = self._binding.apply_object_poses(world_poses)
+        except Exception as error:
+            if getattr(error, "receipt", None) is not None:
+                try:
+                    actual = np.stack(
+                        [
+                            _orthonormalize_rigid(rec.handle.get_world_pose())
+                            for rec in self._records
+                        ]
+                    )
+                    self._sync_managed_poses(actual, {})
+                    error.managed_reconciled = True
+                except Exception as reconciliation:
+                    error.managed_reconciled = False
+                    error.reconciliation_error = str(reconciliation)
+            raise
+        published = getattr(receipt, "world_poses", matrices)
+        try:
+            self._sync_managed_poses(np.asarray(published, dtype=np.float64), roots)
+        except Exception as error:
+            error.receipt = receipt
+            error.managed_reconciled = False
+            error.reconciliation_error = str(error)
+            raise
+        return receipt
+
+    def _sync_managed_poses(
+        self, matrices: np.ndarray, roots: Mapping[tuple[str, int], np.ndarray]
+    ) -> None:
         scene = self._sim._spawn_scene.builder.result
         arena_names = self._arena_names()
         owner_updates: dict[int, tuple[VisualObject, list[tuple[int, np.ndarray]]]] = {}
@@ -632,6 +697,18 @@ class GaussianPoseBinding(GaussianCaptureBinding):
                 )
             else:
                 arena_root = np.eye(4, dtype=np.float64)
+            root_key = (rec.visual.uid, rec.env_id)
+            if root_key in roots:
+                entries = owner_updates.get(id(rec.visual), (rec.visual, []))[1]
+                if not any(env == rec.env_id for env, _ in entries):
+                    _queue_owner_update(
+                        rec.visual,
+                        rec.env_id,
+                        _orthonormalize_rigid(
+                            _invert_rigid_transform(arena_root) @ roots[root_key]
+                        ),
+                    )
+                continue
             arena_local = _invert_rigid_transform(arena_root) @ matrices[idx]
             if rec.element_index is None:
                 _queue_owner_update(
@@ -678,4 +755,3 @@ class GaussianPoseBinding(GaussianCaptureBinding):
 
         if updated_managed:
             self._sim.sync_render_state()
-        return receipt

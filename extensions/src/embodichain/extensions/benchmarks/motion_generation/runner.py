@@ -115,21 +115,37 @@ def _goal_satisfied_mask(
     rows = tbl.row_arange
     ok = torch.ones((q.shape[0],), dtype=torch.bool, device=q.device)
 
+    stop_here = tbl.stop_req[goal_idx]
     if tbl.any_pos:
         tgt_p = case_dev.goal_position[rows, goal_idx]
         p_err = torch.linalg.vector_norm(tcp_pos - tgt_p, dim=-1)
-        ok &= (~tbl.pos_req[goal_idx]) | (p_err <= tol.position_m)
+        p_lim = torch.where(
+            stop_here,
+            p_err.new_full((), tol.position_m),
+            p_err.new_full((), tol.pass_through_position_m),
+        )
+        ok &= (~tbl.pos_req[goal_idx]) | (p_err <= p_lim)
     if tbl.any_ori:
         tgt_quat = case_dev.goal_quaternion[rows, goal_idx]
         r_err = orientation_distance_rad(tcp_quat, tgt_quat)
-        ok &= (~tbl.ori_req[goal_idx]) | (r_err <= tol.orientation_rad)
+        r_lim = torch.where(
+            stop_here,
+            r_err.new_full((), tol.orientation_rad),
+            r_err.new_full((), tol.pass_through_orientation_rad),
+        )
+        ok &= (~tbl.ori_req[goal_idx]) | (r_err <= r_lim)
     if tbl.any_jnt:
         tgt_q = case_dev.goal_qpos[rows, goal_idx]
         j_err = (q - tgt_q).abs().amax(dim=-1)
-        ok &= (~tbl.jnt_req[goal_idx]) | (j_err <= tol.joint_rad)
+        j_lim = torch.where(
+            stop_here,
+            j_err.new_full((), tol.joint_rad),
+            j_err.new_full((), tol.pass_through_joint_rad),
+        )
+        ok &= (~tbl.jnt_req[goal_idx]) | (j_err <= j_lim)
     if tbl.any_stop:
         speed = dq.abs().amax(dim=-1)
-        ok &= (~tbl.stop_req[goal_idx]) | (speed <= tol.stop_velocity_rad_s)
+        ok &= (~stop_here) | (speed <= tol.stop_velocity_rad_s)
     return ok
 
 
@@ -139,9 +155,24 @@ def _build_online_target(
     valid: torch.Tensor,  # (B,) bool
     *,
     tables: _CaseGoalTables | None = None,
+    allow_lookahead: bool = True,
 ) -> OnlineTarget:
     tbl = tables if tables is not None else _build_goal_tables(case_dev)
     rows = tbl.row_arange
+    lookahead: dict[str, torch.Tensor] = {}
+    if allow_lookahead and case_dev.num_goals > 1:
+        has_next = valid & ((goal_idx + 1) < case_dev.num_goals)
+        next_idx = (goal_idx + 1).clamp_max(case_dev.num_goals - 1)
+        lookahead = {
+            "next_valid": has_next,
+            "next_modality_position_required": tbl.pos_req[next_idx] & has_next,
+            "next_modality_orientation_required": tbl.ori_req[next_idx] & has_next,
+            "next_modality_joint_required": tbl.jnt_req[next_idx] & has_next,
+            "next_stop_required": tbl.stop_req[next_idx] & has_next,
+            "next_target_qpos": case_dev.goal_qpos[rows, next_idx],
+            "next_target_position": case_dev.goal_position[rows, next_idx],
+            "next_target_quaternion": case_dev.goal_quaternion[rows, next_idx],
+        }
     return OnlineTarget(
         modality_position_required=tbl.pos_req[goal_idx],
         modality_orientation_required=tbl.ori_req[goal_idx],
@@ -151,6 +182,7 @@ def _build_online_target(
         target_qpos=case_dev.goal_qpos[rows, goal_idx],
         target_position=case_dev.goal_position[rows, goal_idx],
         target_quaternion=case_dev.goal_quaternion[rows, goal_idx],
+        **lookahead,
     )
 
 
@@ -167,11 +199,7 @@ def run_online_case(
     c = case.to(device=dev, dtype=torch.float32)
     b = c.batch_size
     ctrl_dt = float(context.control_dt_s)
-    sub_dt = (
-        float(context.online_sample_dt_s)
-        if context.online_sample_dt_s is not None
-        else ctrl_dt
-    )
+    check_crossings = c.switch_step is None and not all(c.goal_stop_required[:-1])
 
     # Scale horizon proportionally when reachable velocity limits are tightened
     if bool(case.reachable.any().item()):
@@ -262,7 +290,13 @@ def run_online_case(
         else:
             active_valid = (~completed) & live
 
-        target = _build_online_target(c, goal_idx, active_valid, tables=tables)
+        target = _build_online_target(
+            c,
+            goal_idx,
+            active_valid,
+            tables=tables,
+            allow_lookahead=(c.switch_step is None),
+        )
 
         if dev.type == "cuda":
             torch.cuda.synchronize(dev)
@@ -287,6 +321,15 @@ def run_online_case(
         if cmd.position.ndim == 3:
             sub_count = cmd.position.shape[1]
             step_dt = ctrl_dt / float(sub_count)
+            # The benchmark FK accepts (..., D). Batch the interior samples,
+            # then advance in order without synchronizing the GPU per sample.
+            interior_fk = (
+                kin.forward(cmd.position[:, :-1])
+                if check_crossings
+                and sub_count > 1
+                and (tables.any_pos or tables.any_ori)
+                else None
+            )
             for s_i in range(sub_count):
                 q_s = cmd.position[:, s_i]
                 v_s = cmd.velocity[:, s_i]
@@ -296,12 +339,37 @@ def run_online_case(
                 vel_hist.append(dq.clone())
                 dt_hist.append(step_dt)
                 sample_cursor += 1
+                if check_crossings and s_i < sub_count - 1:
+                    can_fly = (
+                        (~rejected)
+                        & (finished_sample < 0)
+                        & (goal_idx < final_goal_slot)
+                        & (~tables.stop_req[goal_idx])
+                    )
+                    hit_sub = _goal_satisfied_mask(
+                        c,
+                        goal_idx,
+                        q,
+                        dq,
+                        (
+                            fk.tcp_position
+                            if interior_fk is None
+                            else interior_fk.tcp_position[:, s_i]
+                        ),
+                        (
+                            fk.tcp_quaternion
+                            if interior_fk is None
+                            else interior_fk.tcp_quaternion[:, s_i]
+                        ),
+                        tables=tables,
+                    )
+                    goal_idx = goal_idx + (can_fly & hit_sub)
         else:
             q = torch.where(done_col, q, cmd.position)
             dq = torch.where(done_col, torch.zeros_like(dq), cmd.velocity)
             pos_hist.append(q.clone())
             vel_hist.append(dq.clone())
-            dt_hist.append(sub_dt if cmd.position.ndim == 3 else ctrl_dt)
+            dt_hist.append(ctrl_dt)
             sample_cursor += 1
 
         # Finalize early-stopped unreachable rows once braked to rest

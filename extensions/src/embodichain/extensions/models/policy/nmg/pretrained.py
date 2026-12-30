@@ -37,6 +37,7 @@ __all__ = [
 
 _V2_REVISION = "a6849fe3bbfc788242ad9a827916a6b6a6dfc3c5"
 _V3_REVISION = "b3cafa9fec3ca8e79a4f93b05f812c1477295554"
+_V4_REVISION = "19358a6ecb13ff94315f5bc4208ca706c2752d78"
 
 
 @dataclass(frozen=True)
@@ -53,12 +54,76 @@ class PretrainedBundleSpec:
     export_sha256: Mapping[str, str]
     control_dt_s: float = 0.05
     repo_id: str = "GS-World/nmg"
-    revision: str = _V3_REVISION
+    revision: str = _V4_REVISION
 
 
 PRETRAINED_BUNDLES: Mapping[str, PretrainedBundleSpec] = MappingProxyType(
     {
         "franka": PretrainedBundleSpec(
+            subfolder="v4/franka",
+            joint_names=tuple(f"fr3_joint{i}" for i in range(1, 8)),
+            manifest_sha256="f861f69915fad8b1da934c6bb7d7a5bd5931822fdf5504c056272dc14609c4d1",
+            export_sha256=MappingProxyType(
+                {
+                    "onnx": "8683fbd9cac67c814f2cc4f56c08e977afe73e600a10ea2e5e94aa3ad19ce69e",
+                    "pt2": "2fee29d251bb139bda79ecf6dc365b6fa0ddec476c130b36932b663584bf4899",
+                }
+            ),
+        ),
+        "piper": PretrainedBundleSpec(
+            subfolder="v4/piper",
+            joint_names=tuple(f"joint{i}" for i in range(1, 7)),
+            manifest_sha256="8a15d832e9a8d7fc126f72543e3e3bbb3886e293140efc347684480b21b72735",
+            export_sha256=MappingProxyType(
+                {
+                    "onnx": "fb6524cfecdd36eccaab5694c6425db8ac2b778d689815a8585aececb93fb12a",
+                    "pt2": "42d394f094729e684d678a231558b1fad23e3e5c66b97b17c68a117527a8da12",
+                }
+            ),
+        ),
+        "ur5": PretrainedBundleSpec(
+            subfolder="v4/ur5",
+            joint_names=tuple(f"joint{i}" for i in range(1, 7)),
+            manifest_sha256="969b13aa8d4f4073d113c9e446fc470f502b12122f392c01e3a11724e1ed5bf1",
+            export_sha256=MappingProxyType(
+                {
+                    "onnx": "7eccdd68ba46e162c6ae13cb10c4efab00062323a9d711cb6b83b387fb44c848",
+                    "pt2": "a155d5b3c5c4127f0cbc79041a160c76f6333dd742f412c933a1f683e1eedc5b",
+                }
+            ),
+        ),
+        "tianji_left": PretrainedBundleSpec(
+            subfolder="v4/tianji_left",
+            joint_names=(
+                "SHOULDER_PITCH_L_J1",
+                "SHOULDER_ROLL_L_J2",
+                "ELBOW_PITCH_L_J3",
+                "ELBOW_YAW_L_J4",
+                "WRIST_PITCH_L_J5",
+                "WRIST_YAW_L_J6",
+                "WRIST_ROLL_L_J7",
+            ),
+            manifest_sha256="018f6b3d8439ecf1b07ff0cdec237b298da055c26627df7b6b3aedf4c949a7a8",
+            export_sha256=MappingProxyType(
+                {
+                    "onnx": "99d2730e79ec869581b8d4cec91bbce4e7ad90e8b6447849e256c1d580c6eb86",
+                    "pt2": "1772e66400fb19545cffd54dc67f03b3fbc7ed1d7c9c95eea894d2de4cbc8226",
+                }
+            ),
+        ),
+        "w1_left": PretrainedBundleSpec(
+            subfolder="v4/w1_left",
+            joint_names=tuple(f"LEFT_J{i}" for i in range(1, 8)),
+            manifest_sha256="ed4ad114d5b2980755c5541a089cad8a7ad967e5ae313b10a083cda04d78e19f",
+            export_sha256=MappingProxyType(
+                {
+                    "onnx": "aa2c50bc745ff26951128622e7f933318b7c074ea4ea54ac74e58e639047edd2",
+                    "pt2": "532ccac15106572c9fb0d3b40042ddf128472b5f91f624d43a6becc962691a52",
+                }
+            ),
+        ),
+        "franka_v3": PretrainedBundleSpec(
+            revision=_V3_REVISION,
             subfolder="v3/franka",
             joint_names=tuple(f"fr3_joint{i}" for i in range(1, 8)),
             manifest_sha256="62722443bb6c33d99507ad588228223f312d6fba557237355533a9ccb552dabb",
@@ -69,7 +134,8 @@ PRETRAINED_BUNDLES: Mapping[str, PretrainedBundleSpec] = MappingProxyType(
                 }
             ),
         ),
-        "piper": PretrainedBundleSpec(
+        "piper_v3": PretrainedBundleSpec(
+            revision=_V3_REVISION,
             subfolder="v3/piper",
             joint_names=tuple(f"joint{i}" for i in range(1, 7)),
             manifest_sha256="8bf770f77bf3417f6040715f367cb03285215974960ad144e7991324d80d8fcf",
@@ -80,7 +146,8 @@ PRETRAINED_BUNDLES: Mapping[str, PretrainedBundleSpec] = MappingProxyType(
                 }
             ),
         ),
-        "ur5": PretrainedBundleSpec(
+        "ur5_v3": PretrainedBundleSpec(
+            revision=_V3_REVISION,
             subfolder="v3/ur5",
             joint_names=tuple(f"joint{i}" for i in range(1, 7)),
             manifest_sha256="f99f56d3f10afbd8ee0f219e1371c5b1cb84c2875bb75aa381a67e139cdf98f4",
@@ -91,7 +158,8 @@ PRETRAINED_BUNDLES: Mapping[str, PretrainedBundleSpec] = MappingProxyType(
                 }
             ),
         ),
-        "tianji_left": PretrainedBundleSpec(
+        "tianji_left_v3": PretrainedBundleSpec(
+            revision=_V3_REVISION,
             subfolder="v3/tianji_left",
             joint_names=(
                 "SHOULDER_PITCH_L_J1",
@@ -164,7 +232,7 @@ def _bundle_files(name: str, format: str, root: Path) -> tuple[Path, dict[str, s
         raise ValueError("format must be 'onnx' or 'pt2'")
     # The v2 aliases retain their original cache locations. The pinned
     # revision already separates them from the current bundles.
-    cache_name = name.removesuffix("_v2")
+    cache_name = name.removesuffix("_v2").removesuffix("_v3")
     directory = root / "pretrained" / cache_name / spec.revision[:12]
     return directory, {
         "manifest.json": spec.manifest_sha256,

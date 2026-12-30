@@ -72,6 +72,7 @@ The core ``embodichain`` framework includes these top-level packages:
 .. toctree::
    :maxdepth: 2
 
+   gs_world
    policy_composition
    calibrated_randomization
    embodichain.mcp <embodichain/embodichain.mcp>

@@ -349,8 +349,18 @@ class CuroboOfflinePlanner(OfflinePlanner):
             collision_activation_distance=float(
                 params.get("collision_activation_distance", 0.03)
             ),
-            position_tolerance=float(params.get("position_tolerance", 0.005)),
-            orientation_tolerance=float(params.get("orientation_tolerance", 0.05)),
+            position_tolerance=float(
+                params.get(
+                    "position_tolerance",
+                    min(0.004, float(self.context.tolerances.position_m) * 0.8),
+                )
+            ),
+            orientation_tolerance=float(
+                params.get(
+                    "orientation_tolerance",
+                    min(0.04, float(self.context.tolerances.orientation_rad) * 0.8),
+                )
+            ),
             max_attempts=int(params.get("max_attempts", 4)),
             max_planning_time=float(params.get("max_planning_time", 3.0)),
             use_cuda_graph=bool(params.get("use_cuda_graph", True)),
