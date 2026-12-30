@@ -58,6 +58,32 @@ flowchart LR
 
 ## Core capabilities
 
+### Qualify the installed Gaussian SDK
+
+Before developing against DexSim 0.7.1 point-table operations, run
+`scripts/tools/qualify_gaussian_071.py` from the repository root with the locked
+SDK and compatible CUDA PyTorch environment. `--probe inventory` records the
+installed versions, locked wheel hashes and Gaussian package-file checks.
+`--probe kit` discovers the installed methods, extractors and camera-fitting
+entry points without creating a World.
+
+Run `--probe scene`, `--probe tensor` and `--probe tensor-extended` in separate,
+serial GPU processes. Set `SDL_VIDEODRIVER=dummy` for headless operation and set
+`CUDA_VISIBLE_DEVICES` to one GPU UUID. Pass that same UUID as `--gpu-uuid`.
+Set `PYTHONPATH` to the checkout and its `extensions/src` directory when using an
+environment with other editable installations. Every invocation requires a new
+`--output` directory; existing evidence is never overwritten.
+
+The probes use a six-point analytic fixture and retain JSON provenance, output
+arrays, gradient smoke checks and Session outcomes. They distinguish ordinary
+derivatives, ray surrogates and forward-only outputs. These checks establish
+availability on the tested installation; they do not qualify the proposed
+GS-World adapters, gradient accuracy, pose-recovery performance, multiple
+environments or physical interaction. A native abort can leave only the start
+and progress records: retain the console and actual process exit status too.
+
+### Enable Gaussian composition
+
 Enable Gaussian composition before World creation with
 `RenderCfg.for_gaussian()` (Python) or `render_cfg.preset: gaussian` (Gym YAML).
 

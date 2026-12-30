@@ -1,0 +1,372 @@
+{
+  "schema_version": 1,
+  "status": "G0 passed",
+  "source_baseline": "da6d37f12842b61f8c80d456f0b2744b9418b867",
+  "sdk_wheel": {
+    "wheel": {
+      "url": "http://pyp.open3dv.site:2345/packages/dexsim_engine-0.7.1rc1-cp312-cp312-manylinux_2_31_x86_64.whl",
+      "hash": "sha256:28e40ba044b1f7994dbce1ffac2cdf86760987b8b4f8e859a175b5812c4fe769"
+    },
+    "local_path": "output/gs_world_g0_1489/wheels/dexsim_engine-0.7.1rc1-cp312-cp312-manylinux_2_31_x86_64.whl",
+    "actual_sha256": "28e40ba044b1f7994dbce1ffac2cdf86760987b8b4f8e859a175b5812c4fe769",
+    "files_checked": 1505,
+    "mismatches": [],
+    "elapsed_seconds": 48.85037580411881
+  },
+  "fixture_sha256": "938085b6222b1549620ab4336c9dd6eac23a98233d29582ada734e7406df1c47",
+  "gpu_budget_hours": 0.5,
+  "accounted_gpu_seconds_upper_bound": 374.04923,
+  "accounted_gpu_hours_upper_bound": 0.1039025638888889,
+  "remaining_gpu_seconds_lower_bound": 1425.95077,
+  "repair_retries_used": 1,
+  "repair_retries_remaining": 0,
+  "active_gpu_processes": 0,
+  "optional_blockers": [
+    "No Gaussian mesh extractor plugins installed; no R3 claim"
+  ],
+  "scope": "G0 availability smoke only, not G1-G8 integration or numerical gradient accuracy",
+  "probes": [
+    {
+      "id": "inventory_01",
+      "receipt": {
+        "tool_session_id": 16420,
+        "probe": "inventory",
+        "exit_code": 0,
+        "status": "passed",
+        "started_utc": "2026-12-30T05:11:39.509356+00:00",
+        "finished_utc": "2026-12-30T05:11:39.899029+00:00",
+        "observed_finished_utc": "2026-12-30T05:16:33.224298+00:00",
+        "elapsed_probe_seconds": 0.3896925738081336,
+        "accounted_seconds_upper_bound": 0,
+        "environment": {
+          "SDL_VIDEODRIVER": null,
+          "CUDA_VISIBLE_DEVICES": null
+        }
+      },
+      "evidence_files": [
+        {
+          "path": "inventory_01/exit_receipt.json",
+          "sha256": "23536b38dbe02d7b5decee1b28f97b952e936700fbe434457afd97347109a86b"
+        },
+        {
+          "path": "inventory_01/result.json",
+          "sha256": "d7b1259f764c57b6f4ebc587b77537c9033d263dfd073578678d7da782a755a8"
+        },
+        {
+          "path": "inventory_01/sources/acceptance.json",
+          "sha256": "85a377fdbeebb7d84833631a0c48c86fb2f3768783c1e5caf26183757b453a36"
+        },
+        {
+          "path": "inventory_01/sources/asymmetric_v1.ply",
+          "sha256": "938085b6222b1549620ab4336c9dd6eac23a98233d29582ada734e7406df1c47"
+        },
+        {
+          "path": "inventory_01/sources/qualify_gaussian_071.py",
+          "sha256": "5337ee34f94e561afda03fcfafdd528272cd3f92068e2cd13b35373ab3a788cd"
+        },
+        {
+          "path": "inventory_01/start.json",
+          "sha256": "ba0222196a715042775908dcf518b178c5a3ea05e08614260ce1c3e7c516c8fe"
+        }
+      ]
+    },
+    {
+      "id": "scene_01",
+      "receipt": {
+        "probe": "scene",
+        "tool_session_id": 81119,
+        "exit_code": 134,
+        "status": "native_abort",
+        "stage": "scene_creation",
+        "cause": "SDL_Init failed: No available video device",
+        "started_utc": "2026-12-30T05:12:30.256346+00:00",
+        "observed_finished_utc": "2026-12-30T05:13:36.299034+00:00",
+        "accounted_seconds_upper_bound": 66.042688,
+        "retry": "scene_02 with SDL_VIDEODRIVER=dummy, matching repository CI",
+        "gpu_uuid": "GPU-569c23a7-9291-45ef-c727-ba74d63708db"
+      },
+      "evidence_files": [
+        {
+          "path": "scene_01/exit_receipt.json",
+          "sha256": "097032ad8d11758c00846bf9d1b081625b838639db5e1798c2c4bebfe5dd49ae"
+        },
+        {
+          "path": "scene_01/progress.json",
+          "sha256": "0e8267b8efed35c613441185006107a12b71f773b4dcd900e4545f4eb5815742"
+        },
+        {
+          "path": "scene_01/sources/acceptance.json",
+          "sha256": "85a377fdbeebb7d84833631a0c48c86fb2f3768783c1e5caf26183757b453a36"
+        },
+        {
+          "path": "scene_01/sources/asymmetric_v1.ply",
+          "sha256": "938085b6222b1549620ab4336c9dd6eac23a98233d29582ada734e7406df1c47"
+        },
+        {
+          "path": "scene_01/sources/qualify_gaussian_071.py",
+          "sha256": "5337ee34f94e561afda03fcfafdd528272cd3f92068e2cd13b35373ab3a788cd"
+        },
+        {
+          "path": "scene_01/start.json",
+          "sha256": "2c4f7fec49d8e6d6672eaa0aea2b8e57161cb421cdf3aebe287ebe552b8572a6"
+        }
+      ]
+    },
+    {
+      "id": "scene_02",
+      "receipt": {
+        "tool_session_id": 63077,
+        "probe": "scene",
+        "exit_code": 0,
+        "status": "passed",
+        "started_utc": "2026-12-30T05:13:36.369938+00:00",
+        "finished_utc": "2026-12-30T05:14:48.403114+00:00",
+        "observed_finished_utc": "2026-12-30T05:16:33.225223+00:00",
+        "elapsed_probe_seconds": 72.03322855103761,
+        "accounted_seconds_upper_bound": 176.855285,
+        "environment": {
+          "SDL_VIDEODRIVER": "dummy",
+          "CUDA_VISIBLE_DEVICES": "GPU-569c23a7-9291-45ef-c727-ba74d63708db"
+        }
+      },
+      "evidence_files": [
+        {
+          "path": "scene_02/exit_receipt.json",
+          "sha256": "a8b61dbd1f91b2fc0d41f8198904edf4b50cc4b1981e3319114b21988d6523fa"
+        },
+        {
+          "path": "scene_02/progress.json",
+          "sha256": "2f623e00563d91fd2b06c5fe748057cadec98931a3901ba8486bc2c03ad050f7"
+        },
+        {
+          "path": "scene_02/result.json",
+          "sha256": "f3024f85c1891482c654ef9a7c70feb5913bba27c75a8785f3790be6520a6abb"
+        },
+        {
+          "path": "scene_02/scene_alpha.npy",
+          "sha256": "be0b9552f12d10418d482e476684ce6fbebac3ad5ce38ef0b6b2c44d63fa6675"
+        },
+        {
+          "path": "scene_02/scene_rgb.npy",
+          "sha256": "3a4f0a6270ec14b908a7d06e920397eff76a114afa32a8c1ad119ca7c6a47ae9"
+        },
+        {
+          "path": "scene_02/sources/acceptance.json",
+          "sha256": "85a377fdbeebb7d84833631a0c48c86fb2f3768783c1e5caf26183757b453a36"
+        },
+        {
+          "path": "scene_02/sources/asymmetric_v1.ply",
+          "sha256": "938085b6222b1549620ab4336c9dd6eac23a98233d29582ada734e7406df1c47"
+        },
+        {
+          "path": "scene_02/sources/qualify_gaussian_071.py",
+          "sha256": "5337ee34f94e561afda03fcfafdd528272cd3f92068e2cd13b35373ab3a788cd"
+        },
+        {
+          "path": "scene_02/start.json",
+          "sha256": "f31d2393edff1e574680624139c532a4c77a2fd10c97bb0d2a3964d455b36b4c"
+        }
+      ]
+    },
+    {
+      "id": "tensor_01",
+      "receipt": {
+        "tool_session_id": 28970,
+        "probe": "tensor",
+        "exit_code": 0,
+        "status": "passed",
+        "started_utc": "2026-12-30T05:15:31.274702+00:00",
+        "finished_utc": "2026-12-30T05:15:49.940862+00:00",
+        "observed_finished_utc": "2026-12-30T05:16:33.225763+00:00",
+        "elapsed_probe_seconds": 18.666200131177902,
+        "accounted_seconds_upper_bound": 61.951061,
+        "environment": {
+          "SDL_VIDEODRIVER": "dummy",
+          "CUDA_VISIBLE_DEVICES": "GPU-569c23a7-9291-45ef-c727-ba74d63708db"
+        }
+      },
+      "evidence_files": [
+        {
+          "path": "tensor_01/exit_receipt.json",
+          "sha256": "8edcdb4f8126622cc910eb61dcf46ca8ca99f6b72a29424eed4b1fdd954758e2"
+        },
+        {
+          "path": "tensor_01/progress.json",
+          "sha256": "d4a07753602fc07c404b7215f996ed290872fa6d4b76ac2efd93a3491009a0d5"
+        },
+        {
+          "path": "tensor_01/result.json",
+          "sha256": "48a438c3dbe0fefa53a61438361dee71939caf86ff4f8c0455284ad19c67c897"
+        },
+        {
+          "path": "tensor_01/sources/acceptance.json",
+          "sha256": "85a377fdbeebb7d84833631a0c48c86fb2f3768783c1e5caf26183757b453a36"
+        },
+        {
+          "path": "tensor_01/sources/asymmetric_v1.ply",
+          "sha256": "938085b6222b1549620ab4336c9dd6eac23a98233d29582ada734e7406df1c47"
+        },
+        {
+          "path": "tensor_01/sources/qualify_gaussian_071.py",
+          "sha256": "5337ee34f94e561afda03fcfafdd528272cd3f92068e2cd13b35373ab3a788cd"
+        },
+        {
+          "path": "tensor_01/start.json",
+          "sha256": "c9f756a77aee35d91f9df1811ee0a4757ca5f9c3d2e0b8c8a43645279123294b"
+        },
+        {
+          "path": "tensor_01/tensor_alpha.npy",
+          "sha256": "cf0fdd86e9d61c8f58fc0dcb6c23b8dfa47d991e7ff96b74bbd418c8e993ba02"
+        },
+        {
+          "path": "tensor_01/tensor_rgb.npy",
+          "sha256": "a43e2fdd235a94f6092b4a438a7c010cf3035773775a70415bf95893d77686ba"
+        }
+      ]
+    },
+    {
+      "id": "kit_01",
+      "receipt": {
+        "tool_session_id": 62378,
+        "probe": "kit",
+        "exit_code": 0,
+        "status": "passed",
+        "started_utc": "2026-12-30T05:15:32.506758+00:00",
+        "finished_utc": "2026-12-30T05:15:35.686475+00:00",
+        "observed_finished_utc": "2026-12-30T05:16:33.231763+00:00",
+        "elapsed_probe_seconds": 3.1797444447875023,
+        "accounted_seconds_upper_bound": 0,
+        "environment": {
+          "SDL_VIDEODRIVER": null,
+          "CUDA_VISIBLE_DEVICES": null
+        }
+      },
+      "evidence_files": [
+        {
+          "path": "kit_01/exit_receipt.json",
+          "sha256": "2ae7bdd47163ed1f11f433b4b3be45422c8278c288047028ad477e14c453dca3"
+        },
+        {
+          "path": "kit_01/result.json",
+          "sha256": "87cccee8f8781a7849614343369290cef0f4c215ec0f68d43b1c03ff00d5cbcf"
+        },
+        {
+          "path": "kit_01/sources/acceptance.json",
+          "sha256": "85a377fdbeebb7d84833631a0c48c86fb2f3768783c1e5caf26183757b453a36"
+        },
+        {
+          "path": "kit_01/sources/asymmetric_v1.ply",
+          "sha256": "938085b6222b1549620ab4336c9dd6eac23a98233d29582ada734e7406df1c47"
+        },
+        {
+          "path": "kit_01/sources/qualify_gaussian_071.py",
+          "sha256": "5337ee34f94e561afda03fcfafdd528272cd3f92068e2cd13b35373ab3a788cd"
+        },
+        {
+          "path": "kit_01/start.json",
+          "sha256": "2269558599313dc47dfb1943cd16c5319fc23147a489d2b601172d03772c0421"
+        }
+      ]
+    },
+    {
+      "id": "tensor_extended_01",
+      "receipt": {
+        "probe": "tensor-extended",
+        "tool_session_id": 44474,
+        "exit_code": 0,
+        "status": "passed",
+        "started_utc": "2026-12-30T05:19:01.206712+00:00",
+        "finished_utc": "2026-12-30T05:19:14.767753+00:00",
+        "observed_finished_utc": "2026-12-30T05:20:10.406908+00:00",
+        "elapsed_probe_seconds": 13.561086002737284,
+        "accounted_seconds_upper_bound": 69.200196,
+        "environment": {
+          "SDL_VIDEODRIVER": "dummy",
+          "CUDA_VISIBLE_DEVICES": "GPU-569c23a7-9291-45ef-c727-ba74d63708db"
+        }
+      },
+      "evidence_files": [
+        {
+          "path": "tensor_extended_01/exit_receipt.json",
+          "sha256": "bd637c444881789ce958d4e405aded7cf20b049b2e76c95b36ca748c8a92640c"
+        },
+        {
+          "path": "tensor_extended_01/progress.json",
+          "sha256": "b89ac7cbb386e46a1a1bd36bf0915dcf849912aff29e3be60b41131d49d2a730"
+        },
+        {
+          "path": "tensor_extended_01/ray_attribution_alpha.npy",
+          "sha256": "96a61bea2df7dc2c15e85ae20a8b8bfe18c281b17891b92b7beb0d10bf5d7a7f"
+        },
+        {
+          "path": "tensor_extended_01/ray_attribution_winner.npy",
+          "sha256": "d2787757fbb380b67dffe03125175faa2f170b48483dc2c63160186e7da94d9d"
+        },
+        {
+          "path": "tensor_extended_01/ray_surface_alpha.npy",
+          "sha256": "d4749acba932ea12806bbf6c64a99c0568ca251bf9735255a879ffc99bbc31fc"
+        },
+        {
+          "path": "tensor_extended_01/ray_surface_normal.npy",
+          "sha256": "6f1f44980c89f71e4bbc833241604bc04d586d0d3bdbcd36b38cacffbeca4f9e"
+        },
+        {
+          "path": "tensor_extended_01/ray_surface_rgb.npy",
+          "sha256": "334b728a88d4d5bffe79cfedd83d99d3f357ae4289f8437b23aacd1e0e0224f0"
+        },
+        {
+          "path": "tensor_extended_01/ray_surface_surface_depth.npy",
+          "sha256": "cf079c236543f49e2427924eb4733e7b4701156683643b778e0985d989ee652d"
+        },
+        {
+          "path": "tensor_extended_01/result.json",
+          "sha256": "d0a6e274a9bd5f238e0e9cb8230901aafcedb9dcc1845efebf41ffd3c9f783d5"
+        },
+        {
+          "path": "tensor_extended_01/sources/acceptance.json",
+          "sha256": "85a377fdbeebb7d84833631a0c48c86fb2f3768783c1e5caf26183757b453a36"
+        },
+        {
+          "path": "tensor_extended_01/sources/asymmetric_v1.ply",
+          "sha256": "938085b6222b1549620ab4336c9dd6eac23a98233d29582ada734e7406df1c47"
+        },
+        {
+          "path": "tensor_extended_01/sources/qualify_gaussian_071.py",
+          "sha256": "197da9e5ff4807958c0d4c7a7fb09d66ddfc94926f274ed8e125775b32c36fd2"
+        },
+        {
+          "path": "tensor_extended_01/standard_extended_alpha.npy",
+          "sha256": "cf0fdd86e9d61c8f58fc0dcb6c23b8dfa47d991e7ff96b74bbd418c8e993ba02"
+        },
+        {
+          "path": "tensor_extended_01/standard_extended_depth.npy",
+          "sha256": "f7ff4b500a28ca43daa09de77f96eff2e45201a5daa4ff67119bc119688543ae"
+        },
+        {
+          "path": "tensor_extended_01/standard_extended_expected_depth.npy",
+          "sha256": "6a37c1d468a80fc51877843d2e5184683f6e9d47d59287359d77ba41b4ef6641"
+        },
+        {
+          "path": "tensor_extended_01/standard_extended_feature.npy",
+          "sha256": "a43e2fdd235a94f6092b4a438a7c010cf3035773775a70415bf95893d77686ba"
+        },
+        {
+          "path": "tensor_extended_01/standard_extended_rgb.npy",
+          "sha256": "a43e2fdd235a94f6092b4a438a7c010cf3035773775a70415bf95893d77686ba"
+        },
+        {
+          "path": "tensor_extended_01/standard_extended_winner.npy",
+          "sha256": "d2787757fbb380b67dffe03125175faa2f170b48483dc2c63160186e7da94d9d"
+        },
+        {
+          "path": "tensor_extended_01/start.json",
+          "sha256": "f76d16bf7a854bacbc8e3c54e35809b51d8105360ff60ad774279550b0765f2f"
+        }
+      ]
+    }
+  ],
+  "hardware": {
+    "observed_utc": "2026-12-30T05:22:11.277391+00:00",
+    "nvidia_smi": "index, uuid, name, driver_version, memory.total [MiB], memory.used [MiB], utilization.gpu [%]\n5, GPU-569c23a7-9291-45ef-c727-ba74d63708db, NVIDIA RTX PRO 5000 72GB Blackwell, 580.126.20, 73415 MiB, 1687 MiB, 0 %"
+  }
+}

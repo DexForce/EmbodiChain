@@ -1,0 +1,351 @@
+{
+  "source_head": "ac4364651626c9d8c4ae1b2cb057d38329748847",
+  "source_base": "16445a741b9f762268607fbb39c7b2d2f02dd57e",
+  "file_count": 40,
+  "files": [
+    {
+      "source_path": "agent_context/MAP.yaml",
+      "work_packages": [
+        "owner PR context update"
+      ],
+      "destination_owner": "existing routed context",
+      "status": "planned"
+    },
+    {
+      "source_path": "agent_context/topics/differentiable-env/differentiable-env.md",
+      "work_packages": [
+        "owner PR context update"
+      ],
+      "destination_owner": "existing routed context",
+      "status": "planned"
+    },
+    {
+      "source_path": "agent_context/topics/simulation-system/simulation-system.md",
+      "work_packages": [
+        "owner PR context update"
+      ],
+      "destination_owner": "existing routed context",
+      "status": "planned"
+    },
+    {
+      "source_path": "docs/source/api_reference/gs_world.rst",
+      "work_packages": [
+        "G1",
+        "owner PR API documentation"
+      ],
+      "destination_owner": "docs/source",
+      "status": "planned"
+    },
+    {
+      "source_path": "docs/source/api_reference/index.rst",
+      "work_packages": [
+        "G1",
+        "owner PR API documentation"
+      ],
+      "destination_owner": "docs/source",
+      "status": "planned"
+    },
+    {
+      "source_path": "embodichain/extensions/models/policy/nmg_motion.py",
+      "work_packages": [
+        "NMG adapter"
+      ],
+      "destination_owner": "extensions/src/embodichain/extensions/models/policy/nmg",
+      "status": "planned"
+    },
+    {
+      "source_path": "embodichain/lab/__init__.py",
+      "work_packages": [
+        "G1",
+        "G4"
+      ],
+      "destination_owner": "lab/gs_world",
+      "status": "planned"
+    },
+    {
+      "source_path": "embodichain/lab/gs_world/__init__.py",
+      "work_packages": [
+        "G1",
+        "G4"
+      ],
+      "destination_owner": "lab/gs_world",
+      "status": "planned"
+    },
+    {
+      "source_path": "embodichain/lab/gs_world/gaussian.py",
+      "work_packages": [
+        "G1",
+        "G4"
+      ],
+      "destination_owner": "lab/gs_world",
+      "status": "planned"
+    },
+    {
+      "source_path": "embodichain/lab/gs_world/gaussian_types.py",
+      "work_packages": [
+        "G1",
+        "G4"
+      ],
+      "destination_owner": "lab/gs_world",
+      "status": "planned"
+    },
+    {
+      "source_path": "embodichain/lab/sim/diff/_contact_vjp.py",
+      "work_packages": [
+        "C1",
+        "C2"
+      ],
+      "destination_owner": "compute/contact_vjp and native adapter",
+      "status": "planned"
+    },
+    {
+      "source_path": "embodichain/lab/sim/diff/_newton_contacts.py",
+      "work_packages": [
+        "C1",
+        "C2"
+      ],
+      "destination_owner": "compute/contact_vjp and native adapter",
+      "status": "planned"
+    },
+    {
+      "source_path": "embodichain/lab/sim/diff/_newton_convex_contacts.py",
+      "work_packages": [
+        "C1",
+        "C2"
+      ],
+      "destination_owner": "compute/contact_vjp and native adapter",
+      "status": "planned"
+    },
+    {
+      "source_path": "embodichain/lab/sim/diff/_newton_convex_features.py",
+      "work_packages": [
+        "C1",
+        "C2"
+      ],
+      "destination_owner": "compute/contact_vjp and native adapter",
+      "status": "planned"
+    },
+    {
+      "source_path": "embodichain/lab/sim/diff/_newton_hull_features.py",
+      "work_packages": [
+        "C1",
+        "C2"
+      ],
+      "destination_owner": "compute/contact_vjp and native adapter",
+      "status": "planned"
+    },
+    {
+      "source_path": "embodichain/lab/sim/diff/_newton_manifold.py",
+      "work_packages": [
+        "C1",
+        "C2"
+      ],
+      "destination_owner": "compute/contact_vjp and native adapter",
+      "status": "planned"
+    },
+    {
+      "source_path": "embodichain/lab/sim/diff/_newton_soft_contacts.py",
+      "work_packages": [
+        "C1",
+        "C2"
+      ],
+      "destination_owner": "compute/contact_vjp and native adapter",
+      "status": "planned"
+    },
+    {
+      "source_path": "embodichain/lab/sim/sim_manager.py",
+      "work_packages": [
+        "G1",
+        "G6"
+      ],
+      "destination_owner": "existing SimulationManager/Spawn managed capture",
+      "status": "planned"
+    },
+    {
+      "source_path": "embodichain/lab/sim/spawn/_visuals.py",
+      "work_packages": [
+        "G1",
+        "G6"
+      ],
+      "destination_owner": "existing SimulationManager/Spawn managed capture",
+      "status": "planned"
+    },
+    {
+      "source_path": "embodichain/lab/sim/spawn/scene.py",
+      "work_packages": [
+        "G1",
+        "G6"
+      ],
+      "destination_owner": "existing SimulationManager/Spawn managed capture",
+      "status": "planned"
+    },
+    {
+      "source_path": "examples/sim/gs_world/cloth_over_rod/README.md",
+      "work_packages": [
+        "C3"
+      ],
+      "destination_owner": "contact example",
+      "status": "planned"
+    },
+    {
+      "source_path": "examples/sim/gs_world/cloth_over_rod/__main__.py",
+      "work_packages": [
+        "C3"
+      ],
+      "destination_owner": "contact example",
+      "status": "planned"
+    },
+    {
+      "source_path": "examples/sim/gs_world/cloth_over_rod/_image.py",
+      "work_packages": [
+        "C3"
+      ],
+      "destination_owner": "contact example",
+      "status": "planned"
+    },
+    {
+      "source_path": "examples/sim/gs_world/cloth_over_rod/_rollout.py",
+      "work_packages": [
+        "C3"
+      ],
+      "destination_owner": "contact example",
+      "status": "planned"
+    },
+    {
+      "source_path": "examples/sim/gs_world/convex_contact_gradients/README.md",
+      "work_packages": [
+        "C2",
+        "C3"
+      ],
+      "destination_owner": "compatibility and contact example",
+      "status": "planned"
+    },
+    {
+      "source_path": "examples/sim/gs_world/convex_contact_gradients/newton-trace.patch",
+      "work_packages": [
+        "C2",
+        "C3"
+      ],
+      "destination_owner": "compatibility and contact example",
+      "status": "planned"
+    },
+    {
+      "source_path": "examples/sim/gs_world/ping_pong/README.md",
+      "work_packages": [
+        "FR3"
+      ],
+      "destination_owner": "runtime/adapter and application example",
+      "status": "planned"
+    },
+    {
+      "source_path": "examples/sim/gs_world/ping_pong/__main__.py",
+      "work_packages": [
+        "FR3"
+      ],
+      "destination_owner": "runtime/adapter and application example",
+      "status": "planned"
+    },
+    {
+      "source_path": "examples/sim/gs_world/ping_pong/_camera.py",
+      "work_packages": [
+        "FR3"
+      ],
+      "destination_owner": "runtime/adapter and application example",
+      "status": "planned"
+    },
+    {
+      "source_path": "examples/sim/gs_world/ping_pong/_flight.py",
+      "work_packages": [
+        "FR3"
+      ],
+      "destination_owner": "runtime/adapter and application example",
+      "status": "planned"
+    },
+    {
+      "source_path": "examples/sim/gs_world/ping_pong/_state.py",
+      "work_packages": [
+        "FR3"
+      ],
+      "destination_owner": "runtime/adapter and application example",
+      "status": "planned"
+    },
+    {
+      "source_path": "examples/sim/gs_world/ping_pong/_vision.py",
+      "work_packages": [
+        "FR3"
+      ],
+      "destination_owner": "runtime/adapter and application example",
+      "status": "planned"
+    },
+    {
+      "source_path": "examples/sim/gs_world/ping_pong/compare.py",
+      "work_packages": [
+        "FR3"
+      ],
+      "destination_owner": "runtime/adapter and application example",
+      "status": "planned"
+    },
+    {
+      "source_path": "tests/examples/test_gs_world_ping_pong.py",
+      "work_packages": [
+        "FR3"
+      ],
+      "destination_owner": "runtime/adapter and application example",
+      "status": "planned"
+    },
+    {
+      "source_path": "tests/lab/test_gs_world.py",
+      "work_packages": [
+        "G1",
+        "G4"
+      ],
+      "destination_owner": "lab/gs_world",
+      "status": "planned"
+    },
+    {
+      "source_path": "tests/models/policy/test_nmg.py",
+      "work_packages": [
+        "NMG adapter"
+      ],
+      "destination_owner": "extensions/src/embodichain/extensions/models/policy/nmg",
+      "status": "planned"
+    },
+    {
+      "source_path": "tests/sim/diff/test_newton_contacts.py",
+      "work_packages": [
+        "C1",
+        "C2"
+      ],
+      "destination_owner": "compute/contact_vjp and native adapter",
+      "status": "planned"
+    },
+    {
+      "source_path": "tests/sim/diff/test_newton_convex_contacts.py",
+      "work_packages": [
+        "C1",
+        "C2"
+      ],
+      "destination_owner": "compute/contact_vjp and native adapter",
+      "status": "planned"
+    },
+    {
+      "source_path": "tests/sim/diff/test_newton_soft_contacts.py",
+      "work_packages": [
+        "C1",
+        "C2"
+      ],
+      "destination_owner": "compute/contact_vjp and native adapter",
+      "status": "planned"
+    },
+    {
+      "source_path": "tests/sim/test_gaussian_visuals_e2e.py",
+      "work_packages": [
+        "G1",
+        "G4",
+        "G6"
+      ],
+      "destination_owner": "tests/sim",
+      "status": "planned"
+    }
+  ]
+}
