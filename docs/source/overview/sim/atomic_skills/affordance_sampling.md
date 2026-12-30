@@ -55,6 +55,15 @@ Explicit caller-provided grasp poses remain exact. Slide travel distance, Twist
 angle, and OpenDoor opening fraction are action or goal parameters and are not
 sampled by the Affordance layer.
 
+For an external Pick with `eef_pose` authority and mesh-based refinement,
+an explicit `branch_override` selects a feasible anchor in ranking order.
+Branch 0 uses the first feasible anchor. Branches 1 and 2 request the next
+two, each paired with its own closing command. Planning fails if the requested
+anchor is unavailable within the refinement limits. Inspect
+`plan.diagnostics.metadata["refinement"]` for the candidate index and,
+when validated labels are available, the label key and ID.
+Fixed object-to-EEF transforms and recorded joint trajectories stay fixed.
+
 ## Parallel simulation examples
 
 The following examples map one Affordance branch to one simulation environment.

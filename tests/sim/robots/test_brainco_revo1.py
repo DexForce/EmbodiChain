@@ -218,13 +218,6 @@ def test_w1_revo1_adapter_retains_names_frames_and_mount(side: str) -> None:
 class TestRevo1Simulation:
     """Default-backend creation, joint commands, mimic tracking, and reset."""
 
-    def setup_method(self) -> None:
-        from embodichain.lab.sim import SimulationManager, SimulationManagerCfg
-
-        self.sim = SimulationManager(
-            SimulationManagerCfg(headless=True, device="cpu", num_envs=1)
-        )
-
     def teardown_method(self) -> None:
 
         if hasattr(self, "sim"):
@@ -232,10 +225,32 @@ class TestRevo1Simulation:
             del self.sim
         gc.collect()
 
-    @pytest.mark.parametrize("selection", ("left", "right", "w1"))
-    def test_standalone_and_mounted_hand_control(self, selection: str) -> None:
+    @pytest.mark.parametrize(
+        ("selection", "substeps"),
+        [
+            pytest.param("left", 1, id="left"),
+            pytest.param("right", 1, id="right"),
+            pytest.param("w1", 1, id="w1"),
+            pytest.param("w1", 2, id="w1-single-hand-two-substeps"),
+        ],
+    )
+    def test_standalone_and_mounted_hand_control(
+        self, selection: str, substeps: int
+    ) -> None:
+        from embodichain.lab.sim import SimulationManager, SimulationManagerCfg
+        from embodichain.lab.sim.cfg import DefaultPhysicsCfg
+
+        self.sim = SimulationManager(
+            SimulationManagerCfg(
+                headless=True,
+                num_envs=1,
+                physics_cfg=DefaultPhysicsCfg(device="cpu", num_substeps=substeps),
+            )
+        )
         if selection == "w1":
             cfg = resolve_robot_cfg("DexforceW1", variant="v021/BrainCo")
+            assert self.sim.sim_config.physics_dt == pytest.approx(0.01)
+            assert cfg.root_props.min_position_iters == 32
             part = "right_eef"
         else:
             cfg = resolve_robot_cfg("BrainCoRevo1", variant=selection)
@@ -274,21 +289,30 @@ class TestRevo1Simulation:
         assert bool(torch.isfinite(robot.get_qpos()).all())
         assert torch.linalg.vector_norm(measured - target) < initial_error
 
-        qpos = robot.get_qpos()
-        for follower, leader, multiplier, offset in zip(
-            robot.mimic_ids,
-            robot.mimic_parents,
-            robot.mimic_multipliers,
-            robot.mimic_offsets,
-            strict=True,
-        ):
+        def check_mimics() -> None:
+            qpos = robot.get_qpos()
+            for follower, leader, multiplier, offset in zip(
+                robot.mimic_ids,
+                robot.mimic_parents,
+                robot.mimic_multipliers,
+                robot.mimic_offsets,
+                strict=True,
+            ):
+                expected = qpos[:, leader] * multiplier + offset
+                assert torch.max(torch.abs(qpos[:, follower] - expected)) < 0.02
+
+        # Check all followers before sending any command to the open left hand.
+        check_mimics()
+        if selection == "w1" and substeps == 1:
+            left_active = robot.get_joint_ids("left_eef")
+            left_target = initial_qpos[:, left_active].clone()
+            left_target[:, 2:] += 0.15
+            robot.set_qpos(left_target, name="left_eef")
+            self.sim.update(step=100)
             assert (
-                torch.max(
-                    torch.abs(
-                        qpos[:, follower] - (qpos[:, leader] * multiplier + offset)
-                    )
-                )
-                < 0.02
+                torch.linalg.vector_norm(robot.get_qpos(name="left_eef") - left_target)
+                < initial_error
             )
+            check_mimics()
         robot.reset()
         torch.testing.assert_close(robot.get_qpos(), initial_qpos)

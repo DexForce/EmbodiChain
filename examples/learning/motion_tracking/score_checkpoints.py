@@ -93,7 +93,7 @@ def _comparison_key(report: dict[str, Any], step: int) -> tuple:
     if report.get("iteration") != step:
         raise ValueError(f"Expected collection {step}, got {report.get('iteration')}")
     return (
-        report["training"],
+        {k: v for k, v in report["training"].items() if k != "method"},
         report["identity"],
         report["protocol"],
         [(c["clip"], c["reference_steps"]) for c in report["clips"]],

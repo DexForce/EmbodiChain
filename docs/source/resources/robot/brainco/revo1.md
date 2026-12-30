@@ -71,12 +71,19 @@ The catalog advertises zero arms and no generic dual-arm base compatibility.
 
 The default root position is `(0, 0, 0.3)` metres. This presentation height
 keeps the standalone source geometry clear of the global ground; it is not a
-calibrated mounting transform. Source position limits, mass and inertia are
-preserved. Because the bundled
-URDF declares zero effort and velocity limits, the standalone simulation preset
-sets active-joint stiffness to 100, damping to 10, maximum effort to 1000 and
-maximum velocity to 1 rad/s. These are initial simulation values, not verified
-motor specifications or hardware calibration. The default native solver uses
+calibrated mounting transform. The preset reads joint limits, mass and inertia
+from the installed URDF.
+
+The `BrainCoHandRevo01_visacd_v1` archive uses four DexSim VisACD convex
+hulls per phalanx, eight per finger. Palm collisions, link masses and
+right-hand inertial data are unchanged. The left-hand centers of mass and
+inertia tensors are estimates mirrored from the corresponding right-hand
+links and still need hardware validation.
+
+Because the bundled URDF declares zero effort and velocity limits, the
+standalone simulation preset sets active-joint stiffness to 100, damping
+to 10, maximum effort to 1000 and maximum velocity to 1 rad/s. These initial
+simulation values still need hardware validation. The default native solver uses
 64 position iterations and 16 velocity iterations for the mimic constraints;
 these iteration counts apply to the Default backend. Caller overrides can
 replace these simulation settings.
@@ -102,11 +109,11 @@ existing calibration. See {ref}`W1 <robot-dexforce-w1>` for its assembly interfa
 A hand can be an independent `Robot` or a mounted EEF without duplicating its
 model definition.
 
-The `BrainCoHandRevo01_visacd_v1` archive mirrors right-hand centers of
-mass and inertia tensors into the corresponding left-hand link frames.
-Each finger has four DexSim VisACD hulls per phalanx and eight in total.
-Palm collisions and all masses are unchanged. The inferred inertials
-still need hardware validation.
+W1 adds 5 × 10⁻⁶ kg·m² of armature to each mounted BrainCo hand's four
+passive PIP joints. This keeps the open hand within the 0.02 rad mimic
+tolerance when only the other hand moves in the 100 Hz Default CPU check
+with one substep and 32 position iterations. Standalone Revo1 hands retain
+their own settings.
 
 **Provenance**
 

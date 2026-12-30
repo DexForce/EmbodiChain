@@ -57,10 +57,9 @@ class BrainCoHandRevo1(EmbodiChainDataset):
     cache_prefix = "BrainCoHandRevo1_visacd_v1"
 
     def __init__(self, data_root: str | None = None) -> None:
-        data_descriptor = o3d.data.DataDescriptor(
-            f"{EMBODICHAIN_DOWNLOAD_PREFIX}eef_assets/BrainCoHandRevo01_visacd_v1.zip",
-            _ARCHIVE_MD5,
-        )
+        filename = "eef_assets/BrainCoHandRevo01_visacd_v1.zip"
+        url = f"{EMBODICHAIN_DOWNLOAD_PREFIX}{filename}"
+        data_descriptor = o3d.data.DataDescriptor(url, _ARCHIVE_MD5)
         path = EMBODICHAIN_DEFAULT_DATA_ROOT if data_root is None else data_root
 
         super().__init__(self.cache_prefix, data_descriptor, path)

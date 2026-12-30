@@ -15,6 +15,7 @@ follow the canonical routing rules in `.agents/skills/project-dev-context/`.
 - Add Semantic Calls: `.github/copilot/add-semantic-call.md`
 - Add functors: `.github/copilot/add-functor.md`
 - Add atomic skills: `.github/copilot/add-atomic-skill.md`
+- Tune DexUni physics: `.github/copilot/tune-dexuni.md`
 - Add solvers: `.github/copilot/add-solver.md`
 - Add robots: `.github/copilot/add-robot.md`
 - Add tests: `.github/copilot/add-test.md`
