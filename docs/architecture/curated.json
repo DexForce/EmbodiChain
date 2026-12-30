@@ -2217,8 +2217,8 @@
       "label": "Convex decomposition",
       "kind": "module",
       "topic_ids": [],
-      "summary": "Prepares convex collision meshes for URDF assets.",
-      "details": "Input: a URDF and its referenced meshes, with optional scale and inertia-recomputation settings. Output: convex collision meshes and an updated URDF. Entry: embodichain decompose-urdf --urdf_path <path>; the CLI delegates to generate_urdf_collision_convexes().",
+      "summary": "Prepares convex collision meshes or oriented boxes for URDF assets.",
+      "details": "Input: a URDF and its referenced meshes, with optional scale and inertia-recomputation settings. Output: a URDF with simplified collisions and a conversion summary. Entry: embodichain decompose-urdf --urdf_path <path>; the CLI delegates to generate_urdf_collision_convexes().",
       "boundaries": [
         "Collision-mesh preparation does not validate an entire robot task."
       ],
@@ -2228,7 +2228,7 @@
           "symbol": "<module>",
           "start_line": 17,
           "end_line": 17,
-          "excerpt": "\"\"\"Command-line interface for URDF convex decomposition.\"\"\""
+          "excerpt": "\"\"\"Command-line interface for URDF collision optimization.\"\"\""
         }
       ],
       "documentation": [
@@ -3378,8 +3378,8 @@
       "label": "URDF collision processor",
       "kind": "module",
       "topic_ids": [],
-      "summary": "Replaces mesh collisions with convex pieces and optionally recomputes inertia.",
-      "details": "Input: a URDF, referenced meshes, hull-count limit, and optional scale/inertia flags. Output: convex collision mesh files and a rewritten URDF. Entry: generate_urdf_collision_convexes() orchestrates URDFModifider.decompose_collisions() and save_urdf().",
+      "summary": "Fits convex pieces or boxes to selected meshes and optionally recomputes inertia.",
+      "details": "Input: a URDF, referenced meshes, hull-count limit, and optional scale/inertia flags. Output: a rewritten URDF and any generated convex mesh files. Entry: generate_urdf_collision_convexes() orchestrates URDFModifider.decompose_collisions() and save_urdf().",
       "boundaries": [
         "Inertia recomputation and scaling are optional; non-mesh geometries are not decomposed."
       ],
@@ -6036,9 +6036,9 @@
         {
           "path": "embodichain/toolkits/acd/cli.py",
           "symbol": "main",
-          "start_line": 73,
-          "end_line": 73,
-          "excerpt": "    generate_urdf_collision_convexes("
+          "start_line": 100,
+          "end_line": 100,
+          "excerpt": "    result = generate_urdf_collision_convexes(source, output, cfg=cfg)"
         }
       ]
     },
