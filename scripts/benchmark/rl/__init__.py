@@ -16,6 +16,18 @@
 
 from __future__ import annotations
 
-from .runner import BenchmarkRunner
+from typing import TYPE_CHECKING, Any
+
+if TYPE_CHECKING:
+    from .runner import BenchmarkRunner
 
 __all__ = ["BenchmarkRunner"]
+
+
+def __getattr__(name: str) -> Any:
+    """Keep the simulation runtime out of offline analysis and configuration."""
+    if name != "BenchmarkRunner":
+        raise AttributeError(name)
+    from .runner import BenchmarkRunner
+
+    return BenchmarkRunner
