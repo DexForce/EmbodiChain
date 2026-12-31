@@ -173,6 +173,19 @@ class RigidConstraint:
     def _matches_endpoints(self, cfg: RigidConstraintCfg) -> bool:
         return self.cfg.body_a == cfg.body_a and self.cfg.body_b == cfg.body_b
 
+    def _matches_solver_params(
+        self, cfg: RigidConstraintCfg, *, allow_omitted: bool = False
+    ) -> bool:
+        if (
+            not allow_omitted or cfg.newton_solref is not None
+        ) and self.cfg.newton_solref != cfg.newton_solref:
+            return False
+        if (
+            not allow_omitted or cfg.newton_solimp is not None
+        ) and self.cfg.newton_solimp != cfg.newton_solimp:
+            return False
+        return True
+
     def _indices(self, env_ids: _Ids) -> torch.Tensor:
         if env_ids is None:
             return torch.arange(self.num_envs, device=self.device)

@@ -129,20 +129,26 @@ settings; see [articulation adapters](articulation-adapters.md).
 diagnostics (graph status, effective VBD options, contact capacity) are read
 from `sim.spawn_result.get_solver_diagnostics()` after `prepare()`.
 
-`add_rigid_constraint()` returns a stable scene-owned batch. The shared
+`add_rigid_constraint()` returns a stable scene-owned batch across any two
+distinct owners (rigid-to-rigid, articulation-to-rigid, or
+articulation-to-articulation). The shared
 `objects/constraint.py` facade owns activation masks, initial and live frames
 and selected reset. `attach()` captures `inv(T_B) @ T_A @ frame_A`, while
 `enable()` restores the declared target. Legacy create activates selected rows
 and preserves the first configuration's reset default. Only fully released
-on-demand pairs can reuse a name for different endpoints. `destroy()` unregisters
+on-demand pairs can reuse a name for different endpoints or Newton solver
+parameters. `destroy()` unregisters
 through the manager. Both backends restore configured activation (default off)
 when either endpoint resets.
 `objects/backends/constraint/` owns native view writes. Default manages arena
-joints. Composed non-gradient DexUni requires both endpoints in the dynamic
-MuJoCo partition. `spawn/constraints.py` reserves template rows before
+joints and ignores `newton_solref`/`newton_solimp`. Composed non-gradient
+DexUni requires both endpoints in the dynamic MuJoCo partition and forwards
+optional `newton_solref`/`newton_solimp` to `add_equality_weld()`.
+`spawn/constraints.py` reserves template rows before
 replication, verifies the solver projection and coalesces notifications before
 stepping. A new pair after prepare requires a mutable model rebuild. Rebind
-replays live frames. A failed weld mapping invalidates the views until the
+replays live frames and configured `solref`/`solimp`. A failed weld mapping
+invalidates the views until the
 next successful bind. Generic USD `ConstraintDesc` remains Default-only.
 
 The manager
