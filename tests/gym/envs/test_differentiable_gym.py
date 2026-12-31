@@ -359,6 +359,7 @@ def test_differentiation_cfg_spec_and_scene_transition_contracts(
 
     fake_service = _FakeDynamics()
     seen_controls: list[dict[str, Any]] = []
+    publish_calls: list[tuple[Any, list[str], Any, bool, bool]] = []
 
     class _FakeState:
         def __init__(self, physical=None, history=None, valid_history_lengths=None):
@@ -383,6 +384,9 @@ def test_differentiation_cfg_spec_and_scene_transition_contracts(
             return _FakeState()
 
         def reset_functional_state(self, state, arenas, reset_state, publish=False):
+            publish_calls.append(
+                (state, list(arenas), reset_state, publish, torch.is_grad_enabled())
+            )
             return _FakeState(
                 {"body_q": torch.ones(2, 7), "arenas": torch.tensor([len(arenas)])}
             )
@@ -450,10 +454,25 @@ def test_differentiation_cfg_spec_and_scene_transition_contracts(
     with pytest.raises(ValueError, match="target and/or wrench"):
         tr.advance(tr.initial, lambda _state, _interval: {"joint_f": torch.zeros(2)})
 
-    # Topology revision change must invalidate check_current() immediately.
+    # publish() forwards the detached state to reset_functional_state(publish=True)
+    # under no_grad without touching the state's autograd graph.
+    grad_q = torch.ones((2, 7), requires_grad=True)
+    live_dyn_state = _FakeState(physical={"body_q": grad_q * 2.0})
+    publish_calls.clear()
+    tr.publish(live_dyn_state)
+    assert len(publish_calls) == 1
+    pub_state, pub_arenas, pub_reset, pub_flag, pub_grad_enabled = publish_calls[0]
+    assert pub_state is live_dyn_state and pub_reset is live_dyn_state
+    assert pub_arenas == ["env0", "env1"] and pub_flag is True
+    assert pub_grad_enabled is False
+    assert live_dyn_state.physical["body_q"].requires_grad
+
+    # Topology revision change must invalidate check_current() and publish() immediately.
     sim.spawn_result.topology_revision = 2
     with pytest.raises(RuntimeError, match="Differentiable scene changed"):
         tr.check_current()
+    with pytest.raises(RuntimeError, match="Differentiable scene changed"):
+        tr.publish(live_dyn_state)
 
     # 3. Kinematics partial reset must remap Spawn arenas -> Newton worlds even when
     # Spawn replica order differs from Newton world indices.
@@ -520,6 +539,8 @@ def test_differentiation_cfg_spec_and_scene_transition_contracts(
     )
     (grad_q,) = torch.autograd.grad(after_reset.physical["joint_q"].sum(), live_q)
     torch.testing.assert_close(grad_q, torch.tensor([1.0, 1.0, 0.0]))
+    with pytest.raises(ValueError, match="Kinematics has no live scene state"):
+        kin_tr.publish(live_state)
 
 
 def test_managed_differentiable_env_renderer_events_and_reset_boundaries() -> None:
@@ -558,6 +579,13 @@ def test_managed_differentiable_env_renderer_events_and_reset_boundaries() -> No
         DifferentiableEnv(make_cfg(sync_to_renderer=True))
     with pytest.raises(ValueError, match="DifferentiableEnv"):
         EmbodiedEnv(make_cfg())
+
+    # Interval control fails fast in _setup_scene under kinematics mode.
+    class _KinematicsIntervalEnv(DifferentiableEnv):
+        _interval_control = True
+
+    with pytest.raises(ValueError, match="per-interval control"):
+        _KinematicsIntervalEnv(make_cfg())
 
     # Bare managed env to exercise add_events and empty/non-contiguous/all-done resets.
     env = object.__new__(DifferentiableEnv)
@@ -844,6 +872,146 @@ def test_managed_env_initial_physical_state_graph_mode_and_ppo_hooks() -> None:
     torch.testing.assert_close(env._task_state["gain"], torch.full((3, 1), 3.0))
     (grad,) = torch.autograd.grad(reward.sum(), action)
     torch.testing.assert_close(grad, torch.full((3, 1), 6.0))
+
+
+def test_managed_env_camera_observations_and_graph_guard(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Verify _camera_observations setup gates, _camera_observation(), and CUDA graph guard."""
+    from types import SimpleNamespace
+    import torch
+    from tensordict import TensorDict
+    from embodichain.lab.differentiation import DifferentiationCfg
+    from embodichain.lab.gym.envs.differentiable_env import DifferentiableEnv
+    from embodichain.lab.gym.envs.embodied_env import EmbodiedEnv, EmbodiedEnvCfg
+    from embodichain.lab.sim.cfg import NewtonPhysicsCfg, RenderCfg
+    from embodichain.lab.sim.sim_manager import SimulationManagerCfg
+
+    def make_env_cfg(
+        *,
+        mode: str = "dynamics",
+        enable_sensor: bool = True,
+        renderer: str = "raster",
+    ) -> EmbodiedEnvCfg:
+        if mode == "dynamics":
+            solver_cfg: dict[str, Any] = {
+                "solver_type": "dexuni",
+                "adjoint": {"enabled": True},
+            }
+        else:
+            solver_cfg = {"solver_type": "semi_implicit"}
+        physics = NewtonPhysicsCfg(
+            requires_grad=True,
+            solver_cfg=solver_cfg,
+            use_cuda_graph=False,
+            sync_to_renderer=False,
+        )
+        return EmbodiedEnvCfg(
+            num_envs=2,
+            enable_sensor=enable_sensor,
+            differentiation=DifferentiationCfg(mode=mode),
+            sim_cfg=SimulationManagerCfg(
+                physics_cfg=physics,
+                num_envs=2,
+                headless=True,
+                render_cfg=RenderCfg(renderer=renderer),
+            ),
+        )
+
+    class _OptInCameraEnv(DifferentiableEnv):
+        _camera_observations = True
+
+        def _sensor_configs(self) -> list[Any]:
+            return [SimpleNamespace(uid="camera")] if self._fake_has_sensors else []
+
+    class _PlainEnv(DifferentiableEnv):
+        def _sensor_configs(self) -> list[Any]:
+            return [SimpleNamespace(uid="camera")]
+
+    setup_calls: list[bool] = []
+    monkeypatch.setattr(
+        EmbodiedEnv,
+        "_setup_scene",
+        lambda self, **kwargs: setup_calls.append(self._reads_cameras),
+    )
+
+    def run_setup(
+        env_cls: type[DifferentiableEnv], cfg: EmbodiedEnvCfg, *, sensors: bool = True
+    ) -> DifferentiableEnv:
+        env = object.__new__(env_cls)
+        env.cfg = cfg
+        env._fake_has_sensors = sensors
+        env.sim = SimpleNamespace(
+            has_native_renderer=(cfg.sim_cfg.render_cfg.renderer != "no-render")
+        )
+        env._setup_scene()
+        return env
+
+    # 1. Task without _camera_observations rejects configured sensors.
+    with pytest.raises(ValueError, match="sensor"):
+        run_setup(_PlainEnv, make_env_cfg(renderer="raster"))
+
+    # 2. Opt-in task with sensors rejects no-render and kinematics mode.
+    with pytest.raises(ValueError, match="native renderer"):
+        run_setup(_OptInCameraEnv, make_env_cfg(renderer="no-render"))
+    with pytest.raises(ValueError, match="kinematics mode"):
+        run_setup(_OptInCameraEnv, make_env_cfg(mode="kinematics", renderer="raster"))
+
+    # 3. Opt-in task with sensors and native renderer enables _reads_cameras.
+    setup_calls.clear()
+    cam_env = run_setup(_OptInCameraEnv, make_env_cfg(renderer="raster"), sensors=True)
+    assert cam_env._reads_cameras is True
+    assert setup_calls == [True]
+
+    # 4. Opt-in task without sensors leaves _reads_cameras=False and accepts no-render.
+    no_cam_env = run_setup(
+        _OptInCameraEnv,
+        make_env_cfg(enable_sensor=False, renderer="no-render"),
+        sensors=False,
+    )
+    assert no_cam_env._reads_cameras is False
+
+    # 5. graph_capture_mode refuses True when _reads_cameras is True and allows it otherwise.
+    cam_env.graph_capture_mode = False
+    assert cam_env.graph_capture_mode is False
+    with pytest.raises(RuntimeError, match="Camera observations cannot be captured"):
+        cam_env.graph_capture_mode = True
+    assert cam_env.graph_capture_mode is False
+
+    no_cam_env.graph_capture_mode = True
+    assert no_cam_env.graph_capture_mode is True
+
+    # 6. _camera_observation requires _reads_cameras=True; when active it publishes,
+    #    syncs render state, and reads sensors in order under no_grad without detaching state.
+    with pytest.raises(RuntimeError, match="_camera_observation requires"):
+        no_cam_env._camera_observation(SimpleNamespace())
+
+    call_log: list[tuple[str, bool]] = []
+    grad_tensor = torch.ones((2, 3), requires_grad=True)
+    state = SimpleNamespace(physical={"joint_q": grad_tensor * 3.0})
+    fake_obs = TensorDict(
+        {"camera": TensorDict({"color": torch.zeros((2, 4, 4, 3))}, batch_size=[2])},
+        batch_size=[2],
+    )
+    cam_env._executor = SimpleNamespace(
+        publish=lambda s: (
+            call_log.append(("publish", torch.is_grad_enabled()))
+            if s is state
+            else pytest.fail("unexpected state")
+        )
+    )
+    cam_env.sim = SimpleNamespace(
+        sync_render_state=lambda: call_log.append(("sync", torch.is_grad_enabled()))
+    )
+    cam_env._get_sensor_obs = lambda: (
+        call_log.append(("read", torch.is_grad_enabled())),
+        fake_obs,
+    )[1]
+
+    obs = cam_env._camera_observation(state)
+    assert obs is fake_obs
+    assert call_log == [("publish", False), ("sync", False), ("read", False)]
+    assert state.physical["joint_q"].requires_grad
 
 
 def test_differentiable_trainer_and_collector_spec_guards(tmp_path: Path) -> None:
