@@ -16,6 +16,8 @@
 
 from __future__ import annotations
 
+import math
+
 import torch
 from tensordict import TensorDict
 
@@ -23,6 +25,74 @@ from embodichain.learning.rl.buffer import transition_view
 from embodichain.learning.rl.policies.policy import _TrainingInputSpec
 
 __all__ = ["compute_gae"]
+
+
+def _clipped_surrogate_per_sample(
+    logratio: torch.Tensor, advantages: torch.Tensor, clip_coefficient: float
+) -> torch.Tensor:
+    """Compute per-sample negative clipped PPO surrogate objective.
+
+    Args:
+        logratio: Per-sample log probability difference ``log pi_new - log pi_old``.
+        advantages: Per-sample advantage estimates.
+        clip_coefficient: PPO ratio clipping width around one.
+
+    Returns:
+        Per-sample negative surrogate tensor matching ``logratio`` shape.
+    """
+    if clip_coefficient < 0:
+        ratio = logratio.exp()
+        return -torch.minimum(
+            ratio * advantages,
+            ratio.clamp(1 - clip_coefficient, 1 + clip_coefficient) * advantages,
+        )
+    lower = math.log1p(-clip_coefficient) if clip_coefficient < 1 else -math.inf
+    bounded_log_ratio = torch.where(
+        advantages >= 0,
+        logratio.clamp_max(math.log1p(clip_coefficient)),
+        logratio.clamp_min(lower),
+    )
+    return -(bounded_log_ratio.exp() * advantages)
+
+
+def _diagonal_gaussian_kl(
+    old_mean: torch.Tensor,
+    old_std: torch.Tensor,
+    new_mean: torch.Tensor,
+    new_std: torch.Tensor,
+) -> torch.Tensor:
+    """Compute exact mean diagonal-Gaussian KL divergence ``KL(old || new)``."""
+    old_s = old_std.clamp_min(1e-8)
+    new_s = new_std.clamp_min(1e-8)
+    return torch.sum(
+        torch.log(new_s / old_s)
+        + (old_s.square() + (old_mean - new_mean).square()) / (2.0 * new_s.square())
+        - 0.5,
+        dim=-1,
+    ).mean()
+
+
+def _adapt_kl_learning_rate(
+    learning_rate: float,
+    mean_kl: float,
+    desired_kl: float,
+    *,
+    min_lr: float,
+    max_lr: float,
+) -> float:
+    """Adjust learning rate multiplicatively against a target KL threshold."""
+    if mean_kl > desired_kl * 2.0:
+        return max(min_lr, learning_rate / 1.5)
+    if 0.0 < mean_kl < desired_kl * 0.5:
+        return min(max_lr, learning_rate * 1.5)
+    return learning_rate
+
+
+def _action_bound_penalty(action_mean: torch.Tensor) -> torch.Tensor:
+    """Compute per-sample squared excess of action means outside ``[-1, 1]``."""
+    over = (action_mean - 1.0).clamp_min(0.0).square()
+    under = (-1.0 - action_mean).clamp_min(0.0).square()
+    return (over + under).sum(dim=-1)
 
 
 def _resolve_training_input_spec(policy: torch.nn.Module) -> _TrainingInputSpec:

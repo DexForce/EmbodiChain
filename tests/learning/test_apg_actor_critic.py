@@ -30,8 +30,11 @@ from gymnasium.spaces import Box
 from embodichain.learning.rl.algo import (
     APGActorCritic,
     APGActorCriticCfg,
+    HybridAPGActorCritic,
+    HybridAPGActorCriticCfg,
     build_algo,
     differentiable_lambda_returns,
+    get_registered_algo_names,
 )
 from embodichain.learning.rl.collector import DifferentiableCollector
 from embodichain.learning.rl.differentiable_trainer import (
@@ -700,6 +703,36 @@ class _BatchedToyEnv:
         )
 
 
+def test_apg_actor_critic_cfg_stays_pure_first_order_and_hybrid_is_registered():
+    """Verify APGActorCriticCfg carries no PPO hybrid knobs and hybrid_apg is registered."""
+    from dataclasses import fields
+
+    pure_fields = {f.name for f in fields(APGActorCriticCfg)}
+    assert not any(name.startswith("ppo_") for name in pure_fields)
+    assert "fo_stop_update" not in pure_fields
+    assert "fo_actor_coef" not in pure_fields
+    assert "critic_follow_ppo_lr" not in pure_fields
+
+    assert "hybrid_apg" in get_registered_algo_names()
+    policy = ActorCritic(
+        1,
+        1,
+        torch.device("cpu"),
+        torch.nn.Linear(1, 1),
+        torch.nn.Linear(1, 1),
+        initial_action_std=0.5,
+    )
+    algo = build_algo(
+        "hybrid_apg",
+        {"ppo_actor_coef": 1.0, "fo_actor_coef": 1.0, "ppo_epochs": 2},
+        policy,
+        torch.device("cpu"),
+    )
+    assert isinstance(algo, HybridAPGActorCritic)
+    assert isinstance(algo, APGActorCritic)
+    assert algo.uses_ppo_actor is True
+
+
 def test_hybrid_fo_zo_ppo_updates_actor_and_round_trips_checkpoint(tmp_path):
     def _make_trainer():
         env = _BatchedToyEnv(num_envs=8, episode_length=8, step_bonus=True)
@@ -711,8 +744,8 @@ def test_hybrid_fo_zo_ppo_updates_actor_and_round_trips_checkpoint(tmp_path):
             torch.nn.Linear(1, 1),
             initial_action_std=0.5,
         )
-        algo = APGActorCritic(
-            APGActorCriticCfg(
+        algo = HybridAPGActorCritic(
+            HybridAPGActorCriticCfg(
                 device="cpu",
                 optimizer=OptimizerCfg(name="adam", learning_rate=1e-3),
                 critic_optimizer=OptimizerCfg(name="adam", learning_rate=5e-3),
@@ -765,8 +798,8 @@ def test_hybrid_zo_only_skips_fo_step_and_updates_via_ppo():
         torch.nn.Linear(1, 1),
         initial_action_std=0.5,
     )
-    algo = APGActorCritic(
-        APGActorCriticCfg(
+    algo = HybridAPGActorCritic(
+        HybridAPGActorCriticCfg(
             device="cpu",
             optimizer=OptimizerCfg(name="adam", learning_rate=1e-3),
             critic_optimizer=OptimizerCfg(name="adam", learning_rate=5e-3),
@@ -805,8 +838,8 @@ def test_hybrid_fo_zo_cuda_graph_updates_multiple_steps():
         torch.nn.Linear(1, 1),
         initial_action_std=0.5,
     )
-    algo = APGActorCritic(
-        APGActorCriticCfg(
+    algo = HybridAPGActorCritic(
+        HybridAPGActorCriticCfg(
             device="cuda",
             optimizer=OptimizerCfg(name="adam", learning_rate=1e-3),
             critic_optimizer=OptimizerCfg(name="adam", learning_rate=5e-3),
@@ -948,23 +981,39 @@ def test_fo_kl_hard_limit_cuda_graph_pure_and_hybrid_gpu():
             torch.nn.Linear(1, 1),
             initial_action_std=0.1,
         )
-        algo = APGActorCritic(
-            APGActorCriticCfg(
-                device="cuda",
-                optimizer=OptimizerCfg(name="adam", learning_rate=0.5),
-                critic_optimizer=OptimizerCfg(name="adam", learning_rate=5e-3),
-                critic_epochs=2,
-                critic_minibatches=2,
-                fo_actor_coef=1.0,
-                ppo_actor_coef=ppo_coef,
-                ppo_epochs=2,
-                ppo_minibatches=2,
-                ppo_actor_lr=1e-3,
-                fo_desired_kl=0.005,
-                fo_kl_hard_limit=0.01,
-                fo_kl_backtrack_attempts=10,
-            ),
-            policy,
+        algo = (
+            APGActorCritic(
+                APGActorCriticCfg(
+                    device="cuda",
+                    optimizer=OptimizerCfg(name="adam", learning_rate=0.5),
+                    critic_optimizer=OptimizerCfg(name="adam", learning_rate=5e-3),
+                    critic_epochs=2,
+                    critic_minibatches=2,
+                    fo_desired_kl=0.005,
+                    fo_kl_hard_limit=0.01,
+                    fo_kl_backtrack_attempts=10,
+                ),
+                policy,
+            )
+            if ppo_coef == 0.0
+            else HybridAPGActorCritic(
+                HybridAPGActorCriticCfg(
+                    device="cuda",
+                    optimizer=OptimizerCfg(name="adam", learning_rate=0.5),
+                    critic_optimizer=OptimizerCfg(name="adam", learning_rate=5e-3),
+                    critic_epochs=2,
+                    critic_minibatches=2,
+                    fo_actor_coef=1.0,
+                    ppo_actor_coef=ppo_coef,
+                    ppo_epochs=2,
+                    ppo_minibatches=2,
+                    ppo_actor_lr=1e-3,
+                    fo_desired_kl=0.005,
+                    fo_kl_hard_limit=0.01,
+                    fo_kl_backtrack_attempts=10,
+                ),
+                policy,
+            )
         )
         trainer = DifferentiableTrainer(
             env=env,

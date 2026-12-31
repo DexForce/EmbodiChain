@@ -155,18 +155,22 @@ threshold checking is enabled. APG also has a pre-clip gradient safety limit.
 Eager and CUDA Graph rollouts (monolithic and split-graph) can additionally
 bound each row by a quantile of the batch's usable row norms with
 `action_adjoint_clip_quantile`; when both limits are active, the smaller one
-applies. `APGActorCritic` supports a slowly updated target critic
-(`target_critic_alpha`, saved with algorithm state), critic LR scheduling tied
-to the actor scheduler (`schedule_critic_learning_rate`), and optional hybrid
-FO+ZO updates (`ppo_actor_coef > 0`, `fo_actor_coef`, `ppo_before_fo`,
-`fo_stop_update`) in both eager and CUDA Graph modes. Setting
-`bptt_options.graph_chunk_steps` splits CUDA Graph capture into per-chunk
-forward and reverse backward graphs sharing one graph memory pool to reduce
-peak VRAM on long horizons or high-DOF scenes; interior chunk boundaries run
-inside `env.checkpoint_replay()` and `fo_stop_update` skips backward-graph
-replay once first-order updates stop. Differentiable algorithms default omitted
-MLP `orthogonal_init` to `True` (`sqrt(2)` hidden, `0.01` output, zero bias);
-`trainer.model_seed` and `trainer.rollout_seed` decouple policy weight
+applies. `APGActorCritic` stays strictly pure first-order and supports a slowly
+updated target critic (`target_critic_alpha`, saved with algorithm state) and
+critic LR scheduling tied to the actor scheduler
+(`schedule_critic_learning_rate`) in both eager and CUDA Graph modes.
+Update-level hybrid FO+ZO training lives in the dedicated subclass
+`HybridAPGActorCritic` (`algo/hybrid_apg.py`, registered as `hybrid_apg`,
+sharing PPO surrogate/KL helpers with `ppo.py` via `algo/common.py`) with
+`ppo_actor_coef`, `fo_actor_coef`, `ppo_before_fo`, `fo_stop_update`, and
+`critic_follow_ppo_lr`. Setting `bptt_options.graph_chunk_steps` splits CUDA
+Graph capture into per-chunk forward and reverse backward graphs sharing one
+graph memory pool to reduce peak VRAM on long horizons or high-DOF scenes;
+interior chunk boundaries run inside `env.checkpoint_replay()` and
+`fo_stop_update` skips backward-graph replay once first-order updates stop.
+Differentiable algorithms (`apg`, `apg_actor_critic`, `hybrid_apg`) default
+omitted MLP `orthogonal_init` to `True` (`sqrt(2)` hidden, `0.01` output, zero
+bias); `trainer.model_seed` and `trainer.rollout_seed` decouple policy weight
 initialization from environment/rollout RNG (varying `rollout_seed` alone keeps
 policy initialization anchored to `trainer.seed`).
 PPO supports adaptive learning rates from Gaussian KL, clipped value loss,

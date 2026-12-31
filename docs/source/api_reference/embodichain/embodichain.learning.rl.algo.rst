@@ -23,6 +23,8 @@ policy, while :func:`compute_gae` provides generalized advantage estimation.
       APG
       APGActorCriticCfg
       APGActorCritic
+      HybridAPGActorCriticCfg
+      HybridAPGActorCritic
       PPOCfg
       PPO
       GRPOCfg
@@ -128,3 +130,17 @@ maintains counters and records metrics. Online model-learning workflows can
 call it between supervised updates. ``train()`` also manages periodic evaluation
 and checkpoints. The PointMass configuration is
 ``embodichain/extensions/tasks/configs/tasks/classic_control/point_mass/agents/apg_actor_critic.yaml``.
+
+Hybrid First-Order + PPO (``hybrid_apg``)
+-----------------------------------------
+
+:class:`HybridAPGActorCritic` (configured via :class:`HybridAPGActorCriticCfg`
+and registered as ``hybrid_apg``) subclasses :class:`APGActorCritic` to combine
+pathwise first-order actor gradients (``fo_actor_coef``) with on-policy clipped
+PPO actor updates (``ppo_actor_coef``) on the same differentiable rollout
+trajectories and shared TD(lambda) critic. Pure first-order
+:class:`APGActorCritic` remains free of PPO-specific fields. Setting
+``ppo_before_fo=True`` runs PPO epochs against the sampling policy before
+applying the preserved first-order step, and ``fo_stop_update`` stops further
+first-order actor updates (skipping split-graph backward replay) once that
+update count is reached.
