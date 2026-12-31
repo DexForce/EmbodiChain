@@ -278,6 +278,50 @@ def test_cli_list_validate_and_report(
     assert (tmp_path / "report.md").is_file()
 
 
+def test_learning_curves_preserve_measured_endpoints_and_gaps(tmp_path: Path) -> None:
+    pytest.importorskip("matplotlib")
+    from embodichain.extensions.benchmarks.model_based_rl._plotting import _figure
+
+    short = dict(
+        task_id="pole",
+        method_id="shac",
+        seed=1,
+        status="passed",
+        stop_reason="validation_threshold",
+        primary_success_rate=0.6,
+        eval_history=[{"step": 12, "wall_time_s": 3.2, "success_rate": 0.9}],
+    )
+    full = dict(
+        task_id="pole",
+        method_id="ppo",
+        seed=1,
+        status="completed",
+        eval_history=[
+            {"step": 8, "wall_time_s": 2.0, "success_rate": 0.0},
+            {"step": 16, "success_rate": 0.85},
+            {"step": 24, "wall_time_s": 7.0, "success_rate": 0.2},
+        ],
+    )
+    figure = _figure("pole", [short, full], {"shac": "blue", "ppo": "red"})
+    samples, seconds = figure.axes
+    assert samples.get_ylim() == seconds.get_ylim()
+    assert list(samples.lines[0].get_xdata()) == [12]
+    assert list(samples.lines[0].get_ydata()) == [0.9]
+    assert list(samples.lines[1].get_ydata()) == [0, 0.85, 0.2]
+    assert list(seconds.lines[0].get_xdata()) == [3.2]
+    assert math.isnan(seconds.lines[1].get_xdata()[1])
+    assert list(seconds.collections[0].get_offsets()[0]) == [3.2, 0.9]
+    report = tmp_path / "results.json"
+    report.write_text(
+        json.dumps(
+            {"runs": [short, full, dict(full, task_id="other", status="crashed")]}
+        )
+    )
+    assert cli_main(["plot", "--input", str(report), "--format", "svg"]) == 0
+    assert [f.name for f in (tmp_path / "curves").iterdir()] == ["pole.svg"]
+    assert "threshold stop" in samples.lines[0].get_label()
+
+
 def test_yaml_specs_follow_configclass_with_missing_validation() -> None:
     from embodichain.extensions.benchmarks.model_based_rl.contracts import (
         MethodSpec,
