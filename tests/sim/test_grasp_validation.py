@@ -660,8 +660,22 @@ def _check_native_trials(physics: str) -> None:
     poses = np.tile(np.diag([1.0, -1.0, -1.0, 1.0]), (3, 1, 1))
     poses[:, 0, 3] = [0.15, -0.15, 0.0]
     poses[:, 2, 3] = 0.035
-    validator = GraspValidator(target, "FrankaPandaHand", num_envs=3, physics=physics)
+    # Match the grasp benchmark's MuJoCo path for these rigid-only arenas.
+    validator = GraspValidator(
+        target,
+        "FrankaPandaHand",
+        num_envs=3,
+        physics=physics,
+        physics_config=(
+            {"solver_cfg": {"solver_type": "dexuni", "coupling": "auto"}}
+            if physics == "newton"
+            else None
+        ),
+    )
     try:
+        if physics == "newton":
+            diagnostics = validator.sim.spawn_result.get_solver_diagnostics()
+            assert diagnostics["features"]["backend"] == "pure_mujoco", diagnostics
         placements = validator.initial.repeat(3, 1, 1)
         settled, centers = validator.drop_objects(
             np.eye(3)[None], 0.02, return_support_centers=True
@@ -695,7 +709,8 @@ def _check_native_trials(physics: str) -> None:
         assert first["failure_stage"] == second["failure_stage"] == "lift"
         assert first["lift_success"] is second["lift_success"] is False
         assert not first["success"] and not second["success"]
-        assert centered["disturbance"]["entered"]
+        assert centered["status"] == "ok" and centered["lift_success"], centered
+        assert centered["disturbance"]["entered"], centered
         assert centered["disturbance"]["duration_s"] == pytest.approx(1.2)
         if physics == "default":
             assert centered["success"]
