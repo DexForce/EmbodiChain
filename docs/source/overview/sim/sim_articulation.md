@@ -304,11 +304,13 @@ as the scalar `1e10`, which the loader handles the same way. To explicitly set
 all joints to that value in a file, use `"max_effort": {".*": 1e10}`.
 
 On the Newton backend, MuJoCo-backed solvers enforce `max_effort` on the joint.
-Setting `joint_drive_props.actuator_effort_limit: true` (with `backend: newton`)
-also authors the limit on the joint's drive actuator, the form of a MuJoCo
-`position` actuator with `forcerange`. The clamped force is the same, but
-implicit integrators treat a saturated drive differently in the two forms, so
-use it when a task must reproduce a model that limits force on the actuator.
+Setting `joint_drive_props.actuator_effort_limit: true` (with `backend: newton`
+and a MuJoCo-backed solver such as `dexuni` or `mujoco_warp`, plus an explicit
+`max_effort` on at least one driven joint) also authors the limit on the
+joint's drive actuator, the form of a MuJoCo `position` actuator with
+`forcerange`. The clamped force is the same, but implicit integrators treat a
+saturated drive differently in the two forms, so use it when a task must
+reproduce a model that limits force on the actuator.
 
 Use `get_joint_drive()` to inspect stiffness, damping, effort limit,
 velocity limit, friction, and armature in that order. Each tensor has shape

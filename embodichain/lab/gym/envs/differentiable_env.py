@@ -132,6 +132,10 @@ class DifferentiableEnv(EmbodiedEnv):
                 raise ValueError(
                     "Named physics parameters and actuators require dynamics mode."
                 )
+            if option.mode == "kinematics" and self._interval_control:
+                raise ValueError(
+                    "Kinematics mode does not support per-interval control."
+                )
             if cfg.sim_cfg.arena_collision_policy != "isolated":
                 raise ValueError(
                     "Per-environment gradients require isolated arena collisions."
@@ -170,6 +174,10 @@ class DifferentiableEnv(EmbodiedEnv):
             if unsupported:
                 raise ValueError(
                     f"Isolated differentiable steps cannot consume {unsupported}."
+                )
+            if cameras and option.mode == "kinematics":
+                raise ValueError(
+                    "Camera observations are not supported in kinematics mode."
                 )
             renderer = cfg.sim_cfg.render_cfg.renderer
             if (
