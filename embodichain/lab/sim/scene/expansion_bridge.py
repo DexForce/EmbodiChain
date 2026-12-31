@@ -169,6 +169,20 @@ def _variants_from_recipe(
     )
 
 
+def _effective_scene_seed(
+    spec: SceneSpec,
+    resolved_params: Mapping[str, Any],
+    scene_seed: int | None,
+) -> int | None:
+    """Resolve the effective scene-build seed matching provider build precedence."""
+    if scene_seed is not None:
+        return int(scene_seed)
+    for key in ("seed", "layout_seed"):
+        if key in resolved_params and resolved_params[key] is not None:
+            return int(resolved_params[key])
+    return spec.runtime.default_seed
+
+
 def prepare_scene_expansion(
     scene: str | SceneSpec,
     *,
@@ -247,9 +261,10 @@ def prepare_scene_expansion(
         include_presentation=False,
         needs_rendering=False,
     )
+    effective_scene_seed = _effective_scene_seed(spec, resolved_params, scene_seed)
     fingerprint = spec.fingerprint(
         params=resolved_params,
-        seed=scene_seed,
+        seed=effective_scene_seed,
         physics_backend=options.physics_backend,
     )
 

@@ -245,6 +245,9 @@ def _obbs_overlap_2d(
     hx2: float,
     hy2: float,
     yaw2: float,
+    *,
+    strict_interior: bool = False,
+    eps: float = 1e-12,
 ) -> bool:
     dx = x2 - x1
     dy = y2 - y1
@@ -258,7 +261,10 @@ def _obbs_overlap_2d(
         dist = abs(dx * ax + dy * ay)
         r1 = hx1 * abs(u1x * ax + u1y * ay) + hy1 * abs(v1x * ax + v1y * ay)
         r2 = hx2 * abs(u2x * ax + u2y * ay) + hy2 * abs(v2x * ax + v2y * ay)
-        if dist > r1 + r2:
+        if strict_interior:
+            if dist >= r1 + r2 - eps:
+                return False
+        elif dist > r1 + r2:
             return False
     return True
 
@@ -330,6 +336,22 @@ class MinPairwiseClearance:
                 half_xy_1[0] + half_xy_2[0] + self.clearance_m
             ) and abs(y1 - y2) < (half_xy_1[1] + half_xy_2[1] + self.clearance_m)
         if yaw_rad_1 is not None and yaw_rad_2 is not None:
+            if _obbs_overlap_2d(
+                x1,
+                y1,
+                half_xy_1[0],
+                half_xy_1[1],
+                yaw_rad_1,
+                x2,
+                y2,
+                half_xy_2[0],
+                half_xy_2[1],
+                yaw_rad_2,
+                strict_interior=True,
+            ):
+                return True
+            if self.clearance_m == 0.0:
+                return False
             return (
                 _obb_distance_2d(
                     x1,

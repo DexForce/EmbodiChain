@@ -508,3 +508,57 @@ def test_min_pairwise_clearance_checks_full_oriented_box_footprints() -> None:
         0.0, 0.0, half, d_clear, d_clear, half, yaw_rad_1=0.0, yaw_rad_2=0.0
     )
     assert not rule.violates(0.0, 0.0, half, d_clear, d_clear, half)
+
+    # Zero clearance must reject interior overlap while still allowing exact edge contact.
+    from embodichain.lab.sim.scene.expansion import (
+        ConstrainedExpansionSpec,
+        EntityPlacementSpec,
+        PlanarRegionConstraint,
+        sample_constrained_variants,
+    )
+
+    sq = (0.125, 0.125)
+    for metric in ("euclidean", "aabb"):
+        zero_rule = MinPairwiseClearance(0.0, metric=metric)
+        assert zero_rule.violates(
+            0.0, 0.0, sq, 0.0, 0.0, sq, yaw_rad_1=0.0, yaw_rad_2=0.0
+        )
+        assert zero_rule.violates(
+            0.0, 0.0, sq, 0.20, 0.0, sq, yaw_rad_1=0.0, yaw_rad_2=0.0
+        )
+        assert not zero_rule.violates(
+            0.0, 0.0, sq, 0.25, 0.0, sq, yaw_rad_1=0.0, yaw_rad_2=0.0
+        )
+
+    # Euclidean sampler at clearance=0 rejects forced complete overlap, accepts edge contact.
+    pin_a = PlanarRegionConstraint(
+        bounds_min_xy=(-0.125, -0.125), bounds_max_xy=(0.125, 0.125)
+    )
+    overlap_spec = ConstrainedExpansionSpec(
+        scene_id="zero-clearance-overlap",
+        placements=(
+            EntityPlacementSpec("a", (0.0, 0.0, 0.0), half_extents_xy=sq, region=pin_a),
+            EntityPlacementSpec("b", (0.0, 0.0, 0.0), half_extents_xy=sq, region=pin_a),
+        ),
+        pairwise_clearance=MinPairwiseClearance(0.0, metric="euclidean"),
+        max_attempts_per_entity=4,
+    )
+    with pytest.raises(RuntimeError, match="exhausted"):
+        sample_constrained_variants(overlap_spec, seed=0, candidate_count=1)
+
+    pin_b_touch = PlanarRegionConstraint(
+        bounds_min_xy=(0.125, -0.125), bounds_max_xy=(0.375, 0.125)
+    )
+    contact_spec = ConstrainedExpansionSpec(
+        scene_id="zero-clearance-contact",
+        placements=(
+            EntityPlacementSpec("a", (0.0, 0.0, 0.0), half_extents_xy=sq, region=pin_a),
+            EntityPlacementSpec(
+                "b", (0.25, 0.0, 0.0), half_extents_xy=sq, region=pin_b_touch
+            ),
+        ),
+        pairwise_clearance=MinPairwiseClearance(0.0, metric="euclidean"),
+        max_attempts_per_entity=4,
+    )
+    contact_src = sample_constrained_variants(contact_spec, seed=0, candidate_count=1)
+    assert len(contact_src) == 1

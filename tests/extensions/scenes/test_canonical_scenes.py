@@ -424,6 +424,35 @@ def test_locomotion_zero_obstacle_oriented_footprint_and_ground_plane_export(
         params=rough_params,
         offline=True,
     )
+    rough_bundle_314 = prepare_scene_expansion(
+        "locomotion-terrain-course",
+        preset_id="obstacle_corridor",
+        seed=0,
+        scene_seed=314,
+        candidate_count=4,
+        params=rough_params,
+        offline=True,
+    )
+    rough_bundle_0 = prepare_scene_expansion(
+        "locomotion-terrain-course",
+        preset_id="obstacle_corridor",
+        seed=0,
+        scene_seed=0,
+        candidate_count=4,
+        params=rough_params,
+        offline=True,
+    )
+    rough_gym_0 = resolve_scene_for_gym(
+        "locomotion-terrain-course",
+        physics_backend="newton",
+        seed=0,
+        params=rough_params,
+        offline=True,
+    )
+    assert rough_bundle.fingerprint == rough_bundle_314.fingerprint
+    assert rough_bundle.fingerprint == rough_gym.fingerprint
+    assert rough_bundle.fingerprint != rough_bundle_0.fingerprint
+    assert rough_bundle_0.fingerprint == rough_gym_0.fingerprint
     x_orig = float(rough_td.vertices[:, 0].min())
     y_orig = float(rough_td.vertices[:, 1].min())
     for variant in rough_bundle.candidate_source:
@@ -706,7 +735,7 @@ def test_robocasa_modular_kitchen_counter_height_updates_anchors_through_gym(
     )
     clear_scene_provider_cache()
     try:
-        from embodichain.lab.gym.utils._component_composition import (
+        from embodichain.lab.gym.utils.composition import (
             resolve_gym_components,
         )
 
@@ -757,12 +786,12 @@ simulation:
                 },
                 base_dir=tmp_path,
             )
-            assert composed["robot"]["init_pos"][2] == pytest.approx(counter_h)
+            assert composed.config["robot"]["init_pos"][2] == pytest.approx(counter_h)
             for anchor_name in ("robot_mount_tabletop", "countertop_prep_center"):
                 assert built.anchors[anchor_name].pos[2] == pytest.approx(counter_h)
                 assert built.fragment is not None
                 assert float(
-                    built.fragment.anchors[anchor_name][2, 3]
+                    built.fragment.anchors[anchor_name][2][3]
                 ) == pytest.approx(counter_h)
                 assert gym_scene.anchors[anchor_name].pos[2] == pytest.approx(counter_h)
     finally:

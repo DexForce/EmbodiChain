@@ -256,20 +256,49 @@ class SimulationSceneExpansionHost:
         return capture_physics_properties(self._view)
 
     def _check_physical_properties(
-        self, *, allow_active_baseline: bool = False
+        self,
+        *,
+        allow_active_baseline: bool = False,
+        allow_baseline_reset: bool = False,
     ) -> None:
         actual = self._measure_physical_properties()
-        expected_map = dict(self._physical_properties)
-        if allow_active_baseline and self._active_physics_expected is not None:
-            expected_map.update(self._active_physics_expected)
-        if any(
-            actual[name].shape != expected.shape
-            or not torch.allclose(actual[name], expected, atol=1e-6, rtol=1e-6)
-            for name, expected in expected_map.items()
-        ):
-            raise ValueError(
-                "Scene physical parameters changed; reconstruct the scene host"
-            )
+        for name, expected_base in self._physical_properties.items():
+            current = actual[name]
+            if current.shape != expected_base.shape:
+                raise ValueError(
+                    "Scene physical parameters changed; reconstruct the scene host"
+                )
+            if (
+                allow_active_baseline
+                and self._active_physics_expected is not None
+                and name in self._active_physics_expected
+            ):
+                expected_active = self._active_physics_expected[name]
+                if current.shape != expected_active.shape:
+                    raise ValueError(
+                        "Scene physical parameters changed; reconstruct the scene host"
+                    )
+                if allow_baseline_reset:
+                    for row_idx in range(len(self._view.env_ids)):
+                        row_cur = current[row_idx]
+                        matches_active = torch.allclose(
+                            row_cur, expected_active[row_idx], atol=1e-6, rtol=1e-6
+                        )
+                        matches_base = torch.allclose(
+                            row_cur, expected_base[row_idx], atol=1e-6, rtol=1e-6
+                        )
+                        if not (matches_active or matches_base):
+                            raise ValueError(
+                                "Scene physical parameters changed; reconstruct the scene host"
+                            )
+                elif not torch.allclose(current, expected_active, atol=1e-6, rtol=1e-6):
+                    raise ValueError(
+                        "Scene physical parameters changed; reconstruct the scene host"
+                    )
+            elif not torch.allclose(current, expected_base, atol=1e-6, rtol=1e-6):
+                raise ValueError(
+                    "Scene physical parameters changed; reconstruct the scene host"
+                )
 
     def _record_active_physics_expected(self, uids: Sequence[str]) -> None:
         keys = {
@@ -510,6 +539,9 @@ class SimulationSceneExpansionHost:
 
         def prepare() -> Mapping[int, ScenePreparationResult]:
             self._check_topology()
+            self._check_physical_properties(
+                allow_active_baseline=True, allow_baseline_reset=True
+            )
             self._restore_active_physics_baseline()
             self._check_physical_properties()
             apply_changes_batch(self._view, changes)
@@ -602,6 +634,9 @@ class SimulationSceneExpansionHost:
         _preflight_restore(self._view, physical, qpos_tolerance=1e-4)
 
         def prepare() -> Mapping[int, ScenePreparationResult]:
+            self._check_physical_properties(
+                allow_active_baseline=True, allow_baseline_reset=True
+            )
             self._restore_active_physics_baseline()
             self._check_physical_properties()
             restore_state(self._view, physical, qpos_tolerance=1e-4)

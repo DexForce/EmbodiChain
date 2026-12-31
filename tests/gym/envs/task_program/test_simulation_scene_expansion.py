@@ -1069,6 +1069,35 @@ def test_host_applies_multimodal_physics_and_joints_restores_baseline_and_reject
         1.0
     )
 
+    # An unauthorized reset-event change to unmodified row 1 (1.0 -> 1.25 kg) must
+    # raise during BOTH preparation and snapshot restore instead of silently resetting row 1.
+    orig_init = env._initialize_episode
+
+    def _mutate_row1_mass(env_ids, **kwargs) -> None:
+        orig_init(env_ids, **kwargs)
+        env.sim.rigid["cube"].body_data.mass[1] = 1.25
+
+    env._initialize_episode = _mutate_row1_mass
+    with pytest.raises(ValueError, match="physical parameters changed"):
+        host({0: pose_only, 1: pose_only})
+    env.sim.rigid["cube"].body_data.mass[1] = 1.0
+    with pytest.raises(ValueError, match="physical parameters changed"):
+        host.restore_initial_states({0: snap_mm, 1: snap_pose})
+
+    # Conversely, a normal backend reset returning modified row 0 to baseline 1.0 kg is allowed.
+    def _reset_to_defaults(env_ids, **kwargs) -> None:
+        orig_init(env_ids, **kwargs)
+        env.sim.rigid["cube"].body_data.mass[0] = 1.0
+        env.sim.rigid["cube"].body_data.inertia[0] = torch.ones(3)
+        env.sim.rigid["cube"].set_friction(torch.tensor([1.0]), env_ids=[0])
+
+    env.sim.rigid["cube"].body_data.mass[1] = 1.0
+    env._initialize_episode = _reset_to_defaults
+    res_default_reset = host({0: multimodal, 1: pose_only})
+    assert res_default_reset[0].validation.accepted
+    assert res_default_reset[1].validation.accepted
+    env._initialize_episode = orig_init
+
     # Next candidate (pose-only on row 0) must restore the 1.0 kg baseline cleanly.
     res_next = host({0: pose_only, 1: pose_only})
     assert res_next[0].validation.accepted
