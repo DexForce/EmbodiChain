@@ -1,0 +1,110 @@
+# ----------------------------------------------------------------------------
+# Copyright (c) 2021-2026 DexForce Technology Co., Ltd.
+#
+# Licensed under the Apache License, Version 2.0 (the "License");
+# you may not use this file except in compliance with the License.
+# You may obtain a copy of the License at
+#
+#     http://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing, software
+# distributed under the License is distributed on an "AS IS" BASIS,
+# WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+# See the License for the specific language governing permissions and
+# limitations under the License.
+# ----------------------------------------------------------------------------
+"""Cross-check the experiment dispatch, coordinates and reset-sensitive rewards."""
+
+from __future__ import annotations
+
+from pathlib import Path
+from types import SimpleNamespace
+
+import pytest
+import torch
+
+from examples.learning.diff_mujoco_rl import isaaclab_assembly_comparison as mapped
+from examples.learning.diff_mujoco_rl import run_rigid_comparison as study
+from examples.learning.diff_mujoco_rl.run_gradient_study import _parse_args
+from examples.learning.diff_mujoco_rl.tasks.p0_nut import _factory_terms
+from examples.learning.diff_mujoco_rl.tasks.p0_pin import (
+    _coordination_cost,
+    _factory_score,
+    _pin_feed_reward,
+)
+from examples.learning.diff_mujoco_rl.tasks.panda_pin import PandaPin
+
+pytestmark = pytest.mark.no_sim
+
+
+def test_fixed_budget_differentiable_pair(tmp_path: Path) -> None:
+    """No legacy PPO, checkpoint, or controller intervention in the training pair."""
+    for task in study._TASKS:
+        apg, shac = [
+            study._diff_command(task, method, tmp_path) for method in ("apg", "shac")
+        ]
+        assert apg[apg.index("--method") + 1] == "apg"
+        assert shac[shac.index("--method") + 1] == "shac"
+        assert [s if s != "apg" else "shac" for s in apg] == shac
+        if task == "cube":
+            assert shac[2].endswith("run_native_cable") and "--cube-model" in shac
+            continue
+        args = _parse_args(shac[3:])
+        assert args.fixed_updates and args.steps == study._STEPS and args.seed == 11
+        assert args.study_control == ("c0" if task in {"pin", "forge_nut"} else None)
+
+
+def test_peg_tip_and_factory_midpoint_conversion() -> None:
+    """The center-to-tip shift must account for a tilted 50 mm shaft."""
+    q = torch.tensor(
+        [[0.0, 0.0, 0.0, 1.0], [0.01, 0.0, 0.0, 0.99994999875]], dtype=torch.float64
+    )
+    base = torch.tensor([[0.0, 0.0, 0.0008], [0.00015, 0.0, 0.024]], dtype=q.dtype)
+    delta = mapped._axis_delta(q)
+    mid = base + 0.025 * delta
+    target = torch.tensor([0.47, 0.0, 0.025], dtype=q.dtype)
+    state = q.new_zeros((2, 16))
+    state[:, 9:12] = target + mid
+    state[:, 12:16] = q[:, [3, 0, 1, 2]]
+    original = _factory_score(state, target)[1]
+    depth = 25 - 1000 * base[:, 2]
+    c = mid[:, :2] * 1000
+    tip = base[:, :2] * 1000
+    zero = q.new_zeros(2)
+    score = original + 0.03 / (1 + tip.square().sum(1) / 0.257**2)
+    score += (
+        0.55
+        * torch.sigmoid((depth + 0.5) / 1.5)
+        / (1 + tip.square().sum(1) / 0.257**2 + c.square().sum(1) / 0.6**2)
+    )
+    score += 0.35 * torch.sigmoid((depth + 1.5) / 0.6) + 0.45 * torch.sigmoid(
+        (depth - 24.08) / 0.12
+    )
+    score -= _coordination_cost(state[:, :3], c, tip, depth)
+    score += _pin_feed_reward(depth, zero, zero, c - tip)
+    torch.testing.assert_close(mapped._peg(base, q), score)
+    state[:, 7:9] = 0.004
+    old = state.clone()
+    old[:, 11] += 0.001
+    ref = PandaPin._reward(SimpleNamespace(target=target), old, state, q * 0, q * 0)
+    torch.testing.assert_close(
+        mapped._forge_peg(base, q, old[:, 9:12] - target, state[:, 7:9]), ref
+    )
+
+
+def test_nut_keeps_signed_gate_and_resets_previous_value() -> None:
+    q = torch.tensor([[0.0, 0.0, 0.0, 1.0]]).expand(2, -1)
+    base = torch.tensor([[0.0, 0.0, 0.0007]]).expand(2, -1)
+    yaw = torch.tensor([-0.2, 0.2])
+    previous = torch.zeros(2)
+    step = torch.ones(2, dtype=torch.long)
+    reference = _factory_terms(
+        base, mapped._axis_delta(q), yaw, torch.full((2,), 0.002)
+    )[1]
+    ordinary = mapped._nut(base, q, yaw, 0.002, step, previous, False)
+    torch.testing.assert_close(ordinary[0] - ordinary[1], reference[0] - reference[1])
+    first = mapped._nut(base, q, yaw, 0.002, step, previous, True)
+    terminal = mapped._nut(base, q, yaw, 0.002, step * 449, previous, True)
+    assert terminal[0] - terminal[1] >= 48
+    again = mapped._nut(base, q, yaw, 0.002, step, previous, True)
+    torch.testing.assert_close(again, first)

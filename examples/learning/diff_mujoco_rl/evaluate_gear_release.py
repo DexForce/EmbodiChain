@@ -102,10 +102,20 @@ def _refine_release(
 def _assess(e: _EvaluationGear, data: dict, out: Path, *, refine: bool = False) -> dict:
     builder = (
         runner.build_actor_critic
-        if data["method"] == "ppo"
+        if data["method"] in ("ppo", "shac")
         else runner.build_actor_only
     )
-    policy = builder(e.obs_dim, e.action_dim, e.device, hidden=(128, 64))
+    policy = builder(
+        e.obs_dim,
+        e.action_dim,
+        e.device,
+        hidden=(128, 64),
+        **(
+            {"actor_obs_norm": False, "critic_obs_norm": False}
+            if data["method"] == "shac"
+            else {}
+        ),
+    )
     policy.load_state_dict(data["actor"])
     policy.eval()
     norm = None
@@ -195,7 +205,7 @@ def main() -> None:
         data["task"] != "forge_gear"
         or data["variant"] != "r14"
         or not data["ordered_contacts"]
-        or data["method"] not in ("apg", "no_load", "ppo")
+        or data["method"] not in ("apg", "shac", "no_load", "ppo")
     ):
         parser.error("Expected an ordered R14 FORGE gear checkpoint")
     torch.manual_seed(data["seed"])

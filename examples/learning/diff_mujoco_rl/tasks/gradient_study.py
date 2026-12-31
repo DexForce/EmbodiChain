@@ -22,67 +22,11 @@ from __future__ import annotations
 from math import isfinite
 
 import torch
+from ._lift_reward import _lift_objective
 from .panda_pin import PandaPin
 from .table_lift import TableLift
 
 __all__ = ["StudyLift", "StudyPin", "ForcePin"]
-
-
-def _lift_objective(
-    prev: torch.Tensor,
-    st: torch.Tensor,
-    parts: tuple[torch.Tensor, ...],
-    act: torch.Tensor,
-    pa: torch.Tensor,
-    loads: torch.Tensor,
-    goal: torch.Tensor,
-    pad_half: float,
-    *,
-    support: torch.Tensor | None = None,
-    start_z: float = 0.025,
-) -> torch.Tensor:
-    a, b, c = parts
-    # Closest opposing cube faces in the actual closing direction. The
-    # support function accounts for rotation of the 50 mm cube (wxyz).
-    axis = torch.nn.functional.normalize(a - b, dim=1)
-    q = st[:, 12:16]
-    v = q[:, 1:]
-    t = 2 * torch.linalg.cross(v, axis)
-    local = axis - q[:, :1] * t + torch.linalg.cross(v, t)
-    radius = (0.025 * local.abs().sum(1) if support is None else support) + pad_half
-    pad_offsets = torch.stack((a - c, b - c), 1)
-    directions = torch.stack((axis, -axis), 1)
-    gaps = pad_offsets - (directions * radius[:, None, None])
-    pair = (gaps.square().sum(2).mean(1) + 1.0e-8).sqrt()
-    center = (a + b) * 0.5 - c
-    # A closed hand over the top face cannot descend through the block.
-    shortfall = (radius - 0.5 * (a - b).norm(dim=1)).relu()
-    over = torch.sigmoid((center[:, 2] - 0.018) / 0.006)
-    approach = (
-        2 * torch.exp(-18 * pair)
-        + 1.5 * torch.exp(-65 * pair)
-        - 1.5 * over * torch.tanh(shortfall / 0.012)
-    )
-    # Smooth load response remains informative between light and firm grip.
-    grip = loads.prod(1)
-    err = (goal - c).norm(dim=1)
-    advance = (goal - prev[:, 9:12]).norm(dim=1) - err
-    height = ((c[:, 2] - start_z) / (0.155 - start_z)).clamp(0, 1)
-    precise = torch.exp(-(err / 0.042).square())
-    still = torch.exp(-st[:, 25:28].square().sum(1) / 0.01)
-    centered = torch.exp(-32 * pair)
-    lateral_slip = (center.square().sum(1) / 0.030**2).clamp(max=2.0)
-    carry = (
-        height * (3.0 + 2.0 * centered)
-        + 4 * torch.exp(-10 * err)
-        + precise * (5.0 + 3.0 * still)
-    )
-    return (
-        approach
-        + grip * (0.6 + carry + 30.0 * advance - 0.3 * lateral_slip)
-        - 0.04 * (act - pa).square().sum(1)
-        - 0.0003 * st[:, 16:23].square().sum(1)
-    )
 
 
 class StudyLift(TableLift):

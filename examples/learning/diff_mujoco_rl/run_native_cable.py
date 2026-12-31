@@ -226,7 +226,7 @@ def _train(args: argparse.Namespace, folder: Path) -> None:
     bounded = args.capture_training or args.bounded_adjoint
     cfg = runner.BenchConfig(
         task_name=task,
-        algo="ppo" if args.method == "ppo" else "apg",
+        algo=args.method if args.method in ("ppo", "shac") else "apg",
         num_envs=args.num_envs,
         eval_envs=args.eval_envs,
         total_steps=args.steps,
@@ -274,9 +274,9 @@ def _train(args: argparse.Namespace, folder: Path) -> None:
         smoke=args.eval_steps < (250 if cube else 150)
         or args.steps < 4_194_304
         or args.eval_envs < 256,
-        lr=cfg.actor_lr if cfg.algo == "apg" else cfg.ppo_lr,
+        lr=cfg.actor_lr if cfg.algo in ("apg", "shac") else cfg.ppo_lr,
         action_adjoint_max_norm=(
-            cfg.action_adjoint_max_norm if cfg.algo == "apg" else None
+            cfg.action_adjoint_max_norm if cfg.algo in ("apg", "shac") else None
         ),
         hidden=cfg.hidden,
         ppo_initial_std=cfg.ppo_initial_std if cfg.algo == "ppo" else None,
@@ -570,7 +570,7 @@ def main() -> None:
     """Run a single algorithm or assemble a CPU-only paired comparison."""
     parser = argparse.ArgumentParser(description=__doc__)
     mode = parser.add_mutually_exclusive_group(required=True)
-    mode.add_argument("--method", choices=(*_METHODS, "no_transfer"))
+    mode.add_argument("--method", choices=(*_METHODS, "no_transfer", "shac"))
     mode.add_argument("--compare", action="store_true")
     parser.add_argument("--out", type=Path, required=True)
     parser.add_argument(
@@ -613,7 +613,7 @@ def main() -> None:
         "--segment-length",
         type=int,
         default=2,
-        help="APG BPTT window in control steps, independent of the update interval",
+        help="APG or SHAC BPTT window in control steps, independent of the update interval",
     )
     parser.add_argument("--intervals", type=int, default=8)
     parser.add_argument(
@@ -653,7 +653,7 @@ def main() -> None:
         parser.error("Each validation interval must contain whole updates")
     if args.seed in (_VALIDATION, _HOLDOUT, _CAPTURE_HOLDOUT):
         parser.error("Training and evaluation streams must be distinct")
-    if args.method not in (_CUBE_METHODS if cube else _METHODS) or (
+    if args.method not in ((*_CUBE_METHODS, "shac") if cube else _METHODS) or (
         cube and args.capture_training
     ):
         parser.error("Method or shaping is incompatible with this task")

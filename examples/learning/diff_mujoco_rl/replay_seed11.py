@@ -39,10 +39,20 @@ __all__ = ["main"]
 def _restore(env, data: dict):
     build = (
         study.runner.build_actor_critic
-        if data["method"] == "ppo"
+        if data["method"] in ("ppo", "shac")
         else study.runner.build_actor_only
     )
-    policy = build(env.obs_dim, env.action_dim, env.device, hidden=(128, 64))
+    policy = build(
+        env.obs_dim,
+        env.action_dim,
+        env.device,
+        hidden=(128, 64),
+        **(
+            {"actor_obs_norm": False, "critic_obs_norm": False}
+            if data["method"] == "shac"
+            else {}
+        ),
+    )
     policy.load_state_dict(data["actor"])
     policy.eval()
     norm = None

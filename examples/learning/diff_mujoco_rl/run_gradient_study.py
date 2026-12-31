@@ -260,13 +260,17 @@ def _run(args, train, ev, folder):
     if args.variant in ("r11", "r12") and method == "short":
         segment = 16
     timed = args.variant in ("timed_assembly", "coordinated_assembly")
-    if timed and method == "apg":
+    if timed and method in ("apg", "shac"):
         # Retain the update batch. Limit the graph spanning fine contact
         # substeps, with a frozen normalizer across the accumulated segments.
         segment = args.study_bptt or 16
     cfg = runner.BenchConfig(
         task_name=args.task,
-        algo="apg" if method in ("apg", *ABLATIONS) else "ppo",
+        algo=(
+            "apg"
+            if method in ABLATIONS
+            else "ppo" if method in ("state", "force") else method
+        ),
         num_envs=args.num_envs,
         eval_envs=args.eval_envs,
         total_steps=args.steps,
@@ -317,11 +321,11 @@ def _run(args, train, ev, folder):
     if seat_study and cfg.algo == "ppo":
         # The 449 endpoint is often more than 30 controls after drift starts.
         cfg.gae_lambda = 0.99
-    if args.gear_feedback and cfg.algo == "apg":
+    if args.gear_feedback and cfg.algo in ("apg", "shac"):
         # Keep the per-row guard for runaway contact adjoints. Ordinary
         # contributions are summed before the actor-wide norm clip at 1.
         cfg.action_adjoint_max_norm = 128.0
-    if factorial and cfg.algo == "apg" and _threaded(args):
+    if factorial and cfg.algo in ("apg", "shac") and _threaded(args):
         # A small physical perturbation can switch the active contact set.
         # Restrict the optimizer step independently of the actuator limits.
         cfg.actor_lr = 0.00030
@@ -351,6 +355,19 @@ def _run(args, train, ev, folder):
         gear_seat=args.gear_seat,
         gear_feedback=args.gear_feedback,
         apg_beta1=cfg.apg_beta1 if cfg.algo == "apg" else None,
+        algorithm=cfg.algo,
+        shac_parameters=(
+            dict(
+                critic_lr=cfg.critic_lr,
+                critic_epochs=cfg.shac_critic_epochs,
+                critic_minibatches=cfg.shac_critic_minibatches,
+                initial_std=cfg.shac_initial_std,
+                gae_lambda=cfg.gae_lambda,
+            )
+            if method == "shac"
+            else None
+        ),
+        fixed_updates=args.fixed_updates,
         training_episode_steps=train.max_episode_steps,
         **(
             dict(
@@ -366,15 +383,16 @@ def _run(args, train, ev, folder):
         ),
         controller=getattr(args, "controller", None),
         load_gradient=(
-            method == "apg"
+            method in ("apg", "shac")
             if args.variant == "r14" and args.task == "forge_gear"
             else None
         ),
         variant=args.variant,
         nut_brake=getattr(train, "nut_brake", "off"),
         pin_drift_recovery=args.pin_drift_recovery,
-        force_grad=method in ("apg", "no_load", "force", "short", "no_wrench"),
-        wrench_grad=method in ("apg", "no_load", "short", "no_force", "state_short"),
+        force_grad=method in ("apg", "shac", "no_load", "force", "short", "no_wrench"),
+        wrench_grad=method
+        in ("apg", "shac", "no_load", "short", "no_force", "state_short"),
         object_transfer=method not in ("ppo", "direct"),
         direct_only=method == "direct",
         friction_scales=getattr(train, "friction_scales", None),
@@ -396,10 +414,10 @@ def _run(args, train, ev, folder):
                 "timed_assembly",
                 "coordinated_assembly",
             )
-            and cfg.algo == "apg"
+            and cfg.algo in ("apg", "shac")
             else None
         ),
-        bptt=cfg.segment_length if cfg.algo == "apg" else None,
+        bptt=cfg.segment_length if cfg.algo in ("apg", "shac") else None,
         update_horizon=horizon,
         ppo_parameters=(
             dict(
@@ -414,16 +432,18 @@ def _run(args, train, ev, folder):
             if method == "ppo"
             else None
         ),
-        lr=cfg.actor_lr if cfg.algo == "apg" else cfg.ppo_lr,
+        lr=cfg.actor_lr if cfg.algo in ("apg", "shac") else cfg.ppo_lr,
         ordered_contacts=True,
         action_adjoint_max_norm=(
-            cfg.action_adjoint_max_norm if cfg.algo == "apg" else None
+            cfg.action_adjoint_max_norm if cfg.algo in ("apg", "shac") else None
         ),
         action_adjoint_norm_units=(
-            "per_environment_return" if cfg.algo == "apg" else None
+            "per_environment_return" if cfg.algo in ("apg", "shac") else None
         ),
         action_hook_limit=(
-            cfg.action_adjoint_max_norm / args.num_envs if cfg.algo == "apg" else None
+            cfg.action_adjoint_max_norm / args.num_envs
+            if cfg.algo in ("apg", "shac")
+            else None
         ),
         source=os.getenv("STUDY_SOURCE"),
         engine=os.getenv("STUDY_ENGINE"),
@@ -593,7 +613,10 @@ def _run(args, train, ev, folder):
         resume()
         return r
 
-    if args.variant in ("r9", "r10", "r10_control", "r11", "r12") and cfg.algo == "apg":
+    if args.variant in ("r9", "r10", "r10_control", "r11", "r12") and cfg.algo in (
+        "apg",
+        "shac",
+    ):
         train.study_trace = _AdjointTrace(folder, horizon)
 
     def after_update(policy, norm):
@@ -803,6 +826,7 @@ def _run(args, train, ev, folder):
         before_update=(
             before_update
             if method == "apg"
+            and not args.fixed_updates
             and (factorial or (args.variant == "r13" and _threaded(args)))
             else None
         ),
@@ -937,7 +961,9 @@ def _parse_args(argv: list[str] | None = None) -> argparse.Namespace:
         choices=["panda", "openarm", *INSERTIONS, *LIFT_VARIANTS, *ASSEMBLY_TASKS],
     )
     parser.add_argument(
-        "--method", required=True, choices=["apg", "ppo", "state", "force", *ABLATIONS]
+        "--method",
+        required=True,
+        choices=["apg", "shac", "ppo", "state", "force", *ABLATIONS],
     )
     parser.add_argument(
         "--variant",
@@ -1038,7 +1064,15 @@ def _parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     )
     parser.add_argument("--study-bptt", type=int, choices=(16, 32, 64))
     parser.add_argument("--seat-study", choices=("original", "compensated"))
+    parser.add_argument(
+        "--fixed-updates",
+        action="store_true",
+        help="Do not restore an earlier APG checkpoint in paired controller comparisons.",
+    )
     args = parser.parse_args(argv)
+    if args.fixed_updates and args.method not in ("apg", "shac"):
+        parser.error("--fixed-updates is for APG and SHAC.")
+
     if args.seat_study and (
         args.task != "forge_nut" or not args.study_control or args.seed != 11
     ):
@@ -1047,17 +1081,19 @@ def _parse_args(argv: list[str] | None = None) -> argparse.Namespace:
         args.variant != "coordinated_assembly"
         or args.task not in ("forge_nut", "pin")
         or args.nut_brake != "off"
-        or args.method not in ("apg", "ppo")
+        or args.method not in ("apg", "shac", "ppo")
     ):
         parser.error(
             "--study-control requires coordinated_assembly without a brake override"
         )
     if args.study_bptt and (
         not args.study_control
-        or args.method != "apg"
+        or args.method not in ("apg", "shac")
         or _study_horizon(args) % args.study_bptt
     ):
-        parser.error("--study-bptt must divide the APG control study update horizon")
+        parser.error(
+            "--study-bptt must divide the differentiable control study update horizon"
+        )
     if args.seat_width_um != 25.0 and (
         not args.study_control or args.task != "forge_nut"
     ):
@@ -1093,7 +1129,7 @@ def _parse_args(argv: list[str] | None = None) -> argparse.Namespace:
             args.controller is None
             or args.task not in ("forge_gear", "forge_nut", "pin")
             or not (
-                args.method in ("apg", "ppo")
+                args.method in ("apg", "shac", "ppo")
                 or (args.task == "forge_gear" and args.method == "no_load")
             )
         ):
@@ -1107,8 +1143,9 @@ def _parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     if args.variant == "r13":
         if args.task not in ("nut", "forge_nut", "cable", "forge_gear", "nist", "pin"):
             parser.error("No R13 setup for this task")
-        if args.method not in ("apg", "ppo", "direct") or (
-            not _threaded(args) and (args.method not in ("apg", "ppo") or args.match)
+        if args.method not in ("apg", "shac", "ppo", "direct") or (
+            not _threaded(args)
+            and (args.method not in ("apg", "shac", "ppo") or args.match)
         ):
             parser.error(
                 "R13 ablations and time matching are defined for threaded tasks only"
@@ -1118,13 +1155,14 @@ def _parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     if args.variant in ("r11", "r12"):
         if args.task not in ("nut", "forge_nut") or args.method not in (
             "apg",
+            "shac",
             "ppo",
             "no_force",
             "no_wrench",
             "short",
         ):
             parser.error(
-                "R11/R12 require threaded assembly with APG, PPO, or a supported ablation"
+                "R11/R12 require threaded assembly with APG, SHAC, PPO, or a supported ablation"
             )
     horizon = _study_horizon(args)
     if min(
@@ -1182,11 +1220,11 @@ def _parse_args(argv: list[str] | None = None) -> argparse.Namespace:
                 in ("guarded_assembly", "timed_assembly", "coordinated_assembly")
                 and args.task not in ("pin", "forge_nut")
             )
-            or args.method not in ("apg", "ppo")
+            or args.method not in ("apg", "shac", "ppo")
             or args.match
         ):
             parser.error(
-                "Paired assembly needs an assembly or pin task, APG or PPO, and equal samples."
+                "Paired assembly needs an assembly or pin task, APG, SHAC or PPO, and equal samples."
             )
         if _threaded(args) and args.num_envs % 2:
             parser.error("Perturbation training uses an even batch size.")
@@ -1205,7 +1243,7 @@ def _parse_args(argv: list[str] | None = None) -> argparse.Namespace:
             or args.method in ("state", "force")
             or args.match
         ):
-            parser.error("Revised studies require a supported APG or PPO task")
+            parser.error("Revised studies require a supported APG, SHAC or PPO task")
         if args.variant in ("single", "history") and args.task not in RGB:
             parser.error("Image comparisons require RGB tasks")
         if args.variant in ("baseline", "control", "reward") and args.task not in CAD:
@@ -1213,9 +1251,9 @@ def _parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     elif (
         args.variant == "original"
         and args.task in (*LIFT_VARIANTS, *ASSEMBLY_TASKS, "forge_pin")
-        and (args.match or args.method not in {"apg", "ppo"})
+        and (args.match or args.method not in {"apg", "shac", "ppo"})
     ):
-        parser.error("Extended tasks support paired APG and PPO only")
+        parser.error("Extended tasks support paired APG, SHAC and PPO only")
     return args
 
 
