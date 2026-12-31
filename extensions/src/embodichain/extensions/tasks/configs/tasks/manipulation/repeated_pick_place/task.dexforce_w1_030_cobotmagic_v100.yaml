@@ -1,0 +1,27 @@
+id: TaskProgramRepeatedPickPlace-DexforceW1V030CobotMagicV100-v1
+environment:
+  component: env.dexforce_w1_030_pika.yaml
+task_program:
+  program: task_program/program.workbench.yaml
+  integration:
+    component: task_program/integration.tabletop.yaml
+    overrides:
+      integration_id: repeated_pick_place_dexforce_w1_030_cobotmagic_v100_v1
+      profile:
+        skill_options:
+          pick:
+            fixed_object_to_eef:
+              # The V100 TCP is at the fingertips. Center the inner pads on the cube.
+              position: [0.0, 0.0, -0.005]
+              rotation_matrix:
+              - [-1.0, 0.0, 0.0]
+              - [0.0, 1.0, 0.0]
+              - [0.0, 0.0, -1.0]
+            lift_height: 0.08
+          place:
+            lift_height: 0.08
+  execution_policy: sequential_ik_verified
+embodiment: dexforce_w1_030_cobotmagic_v100_tabletop
+collection:
+  target_episodes: 1
+device: cpu

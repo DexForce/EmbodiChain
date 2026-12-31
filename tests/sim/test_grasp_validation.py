@@ -479,10 +479,41 @@ def test_window_opens_at_first_pregrasp_and_is_reused(
 
 
 @pytest.mark.parametrize(
-    ("options", "renderer"), [({}, "no-render"), ({"headless": False}, "fast-rt")]
+    ("options", "renderer", "substeps", "coupling"),
+    [
+        ({}, "no-render", 32, None),
+        ({"physics": "newton"}, "no-render", 32, "auto"),
+        (
+            {"physics": "newton", "physics_config": {"num_substeps": 16}},
+            "no-render",
+            16,
+            "auto",
+        ),
+        (
+            {
+                "physics": "newton",
+                "physics_config": {
+                    "solver_cfg": {"solver_type": "dexuni", "coupling": "two_way"}
+                },
+            },
+            "no-render",
+            32,
+            "two_way",
+        ),
+        (
+            {"headless": False, "physics_config": {"num_substeps": 8}},
+            "fast-rt",
+            8,
+            None,
+        ),
+    ],
 )
 def test_validator_starts_without_a_window_and_selects_the_requested_renderer(
-    monkeypatch: pytest.MonkeyPatch, options: dict[str, bool], renderer: str
+    monkeypatch: pytest.MonkeyPatch,
+    options: dict[str, object],
+    renderer: str,
+    substeps: int,
+    coupling: str | None,
 ) -> None:
     manager = Mock(side_effect=RuntimeError("stop before native startup"))
     monkeypatch.setattr(grasp_validation, "SimulationManager", manager)
@@ -491,6 +522,13 @@ def test_validator_starts_without_a_window_and_selects_the_requested_renderer(
     (cfg,) = manager.call_args.args
     assert cfg.headless
     assert cfg.render_cfg.renderer == renderer
+    assert cfg.physics_cfg.num_substeps == substeps
+    assert cfg.physics_cfg.physics_dt == pytest.approx(0.01)
+    if coupling is not None:
+        assert cfg.physics_cfg.solver_cfg == {
+            "solver_type": "dexuni",
+            "coupling": coupling,
+        }
 
 
 @pytest.mark.parametrize(
@@ -652,6 +690,9 @@ def _check_native_trials(physics: str) -> None:
     poses[:, 2, 3] = 0.035
     validator = GraspValidator(target, "FrankaPandaHand", num_envs=3, physics=physics)
     try:
+        if physics == "newton":
+            diagnostics = validator.sim.spawn_result.get_solver_diagnostics()
+            assert diagnostics["features"]["backend"] == "pure_mujoco", diagnostics
         placements = validator.initial.repeat(3, 1, 1)
         settled, centers = validator.drop_objects(
             np.eye(3)[None], 0.02, return_support_centers=True
@@ -685,7 +726,8 @@ def _check_native_trials(physics: str) -> None:
         assert first["failure_stage"] == second["failure_stage"] == "lift"
         assert first["lift_success"] is second["lift_success"] is False
         assert not first["success"] and not second["success"]
-        assert centered["disturbance"]["entered"]
+        assert centered["status"] == "ok" and centered["lift_success"], centered
+        assert centered["disturbance"]["entered"], centered
         assert centered["disturbance"]["duration_s"] == pytest.approx(1.2)
         if physics == "default":
             assert centered["success"]

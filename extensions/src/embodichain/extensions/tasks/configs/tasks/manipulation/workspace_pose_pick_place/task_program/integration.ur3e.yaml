@@ -1,0 +1,22 @@
+integration_id: workspace_pose_pick_place_ur3e_v1
+program_id: workspace_pose_pick_place
+requires:
+  embodiment_contract: single_arm_parallel_gripper
+scene_binding:
+  registry_id: task_program_workspace_pose_pick_place
+  rigid_objects:
+  - entity_id: cube
+    dynamics: dynamic
+    semantic_type: cube
+    affordances:
+    - entity_id: cube_grasp
+      kind: antipodal_grasp
+  - entity_id: goal
+    dynamics: static
+    semantic_type: placement_reference
+profile:
+  skill_options:
+    pick:
+      pre_grasp_distance: 0.08
+      approach_alignment_max_angle: 0.01
+      fixed_object_to_eef: [1.0, 0.0, 0.0, 0.0, 0.0, -1.0, 0.0, 0.0, 0.0, 0.0, -1.0, 0.0, 0.0, 0.0, 0.0, 1.0]

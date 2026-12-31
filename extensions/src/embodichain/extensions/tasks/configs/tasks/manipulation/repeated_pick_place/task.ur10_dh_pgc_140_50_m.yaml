@@ -1,0 +1,18 @@
+id: TaskProgramRepeatedPickPlace-UR10DHPGC14050M-v1
+environment:
+  component: envs/default.yaml
+task_program:
+  program: task_program/program.yaml
+  integration:
+    component: task_program/integration.yaml
+    overrides:
+      profile:
+        skill_options:
+          # A shorter approach keeps the open long fingers clear of the cube.
+          # Let the jaws settle for 0.2 s before lifting at 25 Hz.
+          pick: {pre_grasp_distance: 0.08, grasp_settle_steps: 5}
+  execution_policy: trajectory_open_loop
+embodiment:
+  component: ur10_dh_pgc_140_50_m
+  overrides:
+    init_qpos: [0.0, -1.57, 1.57, -1.57, -1.57, 0.0, 0.0, 0.0]

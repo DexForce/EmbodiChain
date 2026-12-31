@@ -38,7 +38,9 @@ from embodichain.compute.geometry.gripper import closing_ground_clearance
 
 import numpy as np
 import pytest
+from scipy.spatial import ConvexHull
 import torch
+import trimesh
 
 
 class _TwoPadHand:
@@ -371,7 +373,7 @@ def test_robotiq_closing_arc_rejects_floor_interference_missed_by_open_hand():
 @pytest.mark.parametrize(
     "model,side,root,opened,parts",
     [
-        ("franka_panda_hand", None, "fr3_hand", 0.04, 3),
+        ("franka_panda_hand", None, "fr3_hand", 0.04, 15),
         ("dh_pgi_140_80", None, "gripper_base_link_1", 0.0, 3),
         ("cobotmagic_v100_gripper", None, "gripper_base", 0.05, 3),
         ("pika_gripper", None, "GRIPPER_ROOT_LINK", 0.05, 3),
@@ -417,6 +419,35 @@ def test_runtime_tcp_override_changes_output_without_moving_hand_geometry():
         result[:, :3, 3], candidate[:, :3, 3] + torch.tensor([0, 0, 0.02])
     )
     assert not torch.equal(result, default.canonical_to_tcp_poses(candidate))
+
+
+def test_fr3_finger_hulls_preserve_shoulder_clearance_and_pad_grooves() -> None:
+    geometry = build_gripper_collision_geometry(
+        resolve_gripper_defaults("FrankaPandaHand")
+    )
+    for link, side in (("fr3_leftfinger", 1), ("fr3_rightfinger", -1)):
+        parts = [part for part in geometry.provenance["parts"] if part["link"] == link]
+        assert 1 < len(parts) <= 8
+        # At 80 mm opening, probe the shoulder and both grooves in the grasp
+        # frame. The adjacent pad must still make contact at the same depth.
+        probes = np.array(
+            [
+                [side * 0.045, 0.0, 0.080 - 0.1034],
+                [side * 0.0407, 0.004, 0.0],
+                [side * 0.0407, 0.0, 0.004],
+                [side * 0.0407, 0.004, 0.004],
+            ]
+        )
+        margins = []
+        for part in parts:
+            vertices = trimesh.load_mesh(part["mesh_path"]).vertices
+            pose = np.asarray(part["grasp_from_mesh"])
+            planes = ConvexHull(vertices @ pose[:3, :3].T + pose[:3, 3]).equations
+            margins.append((probes @ planes[:, :3].T + planes[:, 3]).max(axis=1))
+        shoulder, across, along, pad = np.min(margins, axis=0)
+        assert shoulder > 0.001
+        assert min(across, along) > 0.0001
+        assert pad < -0.0001
 
 
 def test_native_panda_tcp_uses_y_closing_once_and_retains_contact_origin():

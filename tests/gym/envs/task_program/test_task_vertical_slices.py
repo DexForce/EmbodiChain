@@ -268,6 +268,69 @@ def _configure_packaged_environment(relative_path: Path, *, physics: str | None 
     return payload, config_to_cfg(payload, source_path=path)
 
 
+@pytest.mark.parametrize(
+    "task,variant,default_substeps",
+    [
+        ("workspace_pose_pick_place", "ur3e", 1),
+        ("repeated_pick_place", "dual_ur10_robotiq_arg2f_140", 2),
+        ("repeated_pick_place", "dual_ur10_robotiq_arg2f_140_gensim", 2),
+    ],
+)
+def test_ur_grasp_deployments_isolate_dexuni_contacts_and_preserve_control_rate(
+    task: str, variant: str, default_substeps: int
+) -> None:
+    """The DexUni contact settings must not change the Default 25 Hz controller."""
+    root = Path("tasks/manipulation") / task
+    deployments = _read_payload(root / "catalog.yaml")["deployments"]
+    _, newton = _configure_packaged_environment(
+        root / deployments[f"{variant}_dexuni"]["config"]
+    )
+    _, default = _configure_packaged_environment(root / deployments[variant]["config"])
+
+    for cfg in (newton, default):
+        assert (
+            cfg.sim_cfg.physics_cfg.physics_dt * cfg.sim_steps_per_control
+            == pytest.approx(0.04)
+        )
+
+    physics = newton.sim_cfg.physics_cfg
+    assert isinstance(physics, NewtonPhysicsCfg)
+    assert physics.num_substeps == 32
+    assert physics.solver_cfg["solver_type"] == "dexuni"
+    assert physics.solver_cfg["mujoco_options"]["cone"] == "elliptic"
+    assert newton.rigid_object[0].attrs.collision_props.condim == 4
+
+    assert isinstance(default.sim_cfg.physics_cfg, DefaultPhysicsCfg)
+    assert default.sim_cfg.physics_cfg.num_substeps == default_substeps
+    assert default.rigid_object[0].attrs.collision_props is None
+
+
+def test_ur10_pgc_isolates_newton_follower_and_pad_settings() -> None:
+    """The uncommanded MuJoCo follower must not drive the jaws open."""
+    root = Path("tasks/manipulation/repeated_pick_place")
+    deployments = _read_payload(root / "catalog.yaml")["deployments"]
+    for suffix, backend in (("", DefaultPhysicsCfg), ("_dexuni", NewtonPhysicsCfg)):
+        deployment = deployments["ur10_dh_pgc_140_50_m" + suffix]
+        _, cfg = _configure_packaged_environment(root / deployment["config"])
+        assert isinstance(cfg.sim_cfg.physics_cfg, backend)
+        assert cfg.robot.control_parts["eef"] == ["pgc_FINGER1"]
+        pads = (cfg.robot.link_attrs or {}).get("pads")
+        if backend is NewtonPhysicsCfg:
+            assert pads.attrs.collision_props.condim == 6
+            assert pads.attrs.material_props.rolling_friction > 0
+        else:
+            assert pads is None
+        drive = cfg.robot.joint_drive_props
+        for gains in (drive.stiffness, drive.damping):
+            assert gains["pgc_FINGER1"] > 0
+            if backend is NewtonPhysicsCfg:
+                assert gains["pgc_FINGER2"] == 0
+                assert 0 < gains["Joint1"] == gains["Joint6"] < gains["arm"]
+            else:
+                assert gains["pgc_FINGER2"] == gains["pgc_FINGER1"]
+                assert gains["Joint1"] == gains["Joint6"] == gains["arm"]
+
+
 def test_newton_contact_overlays_are_scoped_in_packaged_manipulation_configs() -> None:
     """Default files stay portable while Newton variants own native contacts."""
     default_payload, default_cfg = _configure_packaged_environment(
@@ -320,8 +383,9 @@ def test_newton_contact_overlays_are_scoped_in_packaged_manipulation_configs() -
         "newton_gripper_contacts"
     ].attrs.material_props
     assert isinstance(robot_material, NewtonRigidBodyMaterialCfg)
-    assert robot_material.ke == pytest.approx(4.0e4)
-    assert robot_material.kd == pytest.approx(4.0e2)
+    assert robot_material.solref == pytest.approx((0.005, 2.0))
+    assert robot_material.solimp == pytest.approx((0.99, 0.995, 0.001, 0.5, 2.0))
+    assert robot_material.solmix == pytest.approx(20.0)
     assert robot_material.torsional_friction == pytest.approx(0.1)
     assert robot_material.rolling_friction == pytest.approx(0.01)
 
@@ -549,9 +613,10 @@ def test_open_drawer_config_owns_registered_lowerer_factory() -> None:
         registration.fingerprint
         == "8c26f478773895d74399f6f50e7784625719062b20ce76dc3c3c94b8ac7a7005"
     )
+    # The grasp generator also signs the PGI v2 source URDF digest.
     assert (
         integration.integration_fingerprint
-        == "7473bf680a4af88a9f5ff69dd807684900c71c5dd219110af897fde89891b1f3"
+        == "ab73688b36c6d80f27e08a67625afe84b4a3fae9950cdf539f510a2b13a4269c"
     )
     assert tuple(registration.catalog.registered_semantic_lowerer_declarations) == (
         _OPEN_DRAWER_CALL_ID,

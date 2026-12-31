@@ -54,14 +54,18 @@ class DH_PGI_140_80(EmbodiChainDataset):
         data_root: Optional cache root; defaults to ``EMBODICHAIN_DATA_ROOT``.
     """
 
+    cache_prefix = "DH_PGI_140_80_v2"
+
     def __init__(self, data_root: str | None = None) -> None:
         data_descriptor = o3d.data.DataDescriptor(
             os.path.join(
-                EMBODICHAIN_DOWNLOAD_PREFIX, _EEF_ASSET_DIRECTORY, "DH_PGI_140_80.zip"
+                EMBODICHAIN_DOWNLOAD_PREFIX,
+                _EEF_ASSET_DIRECTORY,
+                "DH_PGI_140_80_v2.zip",
             ),
-            "05a1a08b13c6250cc12affeeda3a08ba",
+            "9a30c35ff580db39942a81c4e4a1c61b",
         )
-        prefix = type(self).__name__
+        prefix = self.cache_prefix
         path = EMBODICHAIN_DEFAULT_DATA_ROOT if data_root is None else data_root
 
         super().__init__(prefix, data_descriptor, path)

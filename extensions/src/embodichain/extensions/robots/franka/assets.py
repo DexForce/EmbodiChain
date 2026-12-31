@@ -37,14 +37,14 @@ __all__ = ["Franka", "FrankaPandaArm", "FrankaRopePads"]
 
 robot_assets = "robot_assets"
 _FR3_WITH_HAND_SHA256 = (
-    "a4a2d3265dadd69c4c7d8ed9238ae44494c217db6f66f586fcc40e8754ce2315"
+    "078c64747bb7958b18e017711e5d8ef31f571f17c06b6f95394fa56ce7d69b32"
 )
 
 
-def _franka_v4_archive() -> o3d.data.DataDescriptor:
+def _franka_v5_archive() -> o3d.data.DataDescriptor:
     return o3d.data.DataDescriptor(
-        os.path.join(EMBODICHAIN_DOWNLOAD_PREFIX, robot_assets, "FrankaV4.zip"),
-        "0c613d884798e8b084604381641cc8e1",
+        os.path.join(EMBODICHAIN_DOWNLOAD_PREFIX, robot_assets, "FrankaV5.zip"),
+        "8582a7ef93986f9d27e3e6893f026d3d",
     )
 
 
@@ -84,7 +84,7 @@ def _materialize_hand_component(extract_dir: str, data_root: str) -> None:
 
 
 def _write_derivatives(source: Path, data_root: str, files: dict[str, bytes]) -> None:
-    with _dataset_download_lock(data_root, "Franka"):
+    with _dataset_download_lock(data_root, "FrankaV5"):
         for name, value in files.items():
             target = source.parent / name
             if target.exists():
@@ -129,9 +129,11 @@ class Franka(EmbodiChainDataset):
         >>> print(get_data_path("Franka/PandaWithHand/PandaWithHand.urdf"))
     """
 
+    cache_prefix = "FrankaV5"
+
     def __init__(self, data_root: str = None):
-        data_descriptor = _franka_v4_archive()
-        prefix = type(self).__name__
+        data_descriptor = _franka_v5_archive()
+        prefix = self.cache_prefix
         path = EMBODICHAIN_DEFAULT_DATA_ROOT if data_root is None else data_root
 
         super().__init__(prefix, data_descriptor, path)
@@ -139,9 +141,9 @@ class Franka(EmbodiChainDataset):
 
 
 class FrankaRopePads(EmbodiChainDataset):
-    """FR3 with flat rope-grasping pads, derived on demand in the shared V4 cache."""
+    """FR3 with flat rope-grasping pads, derived on demand in the shared V5 cache."""
 
-    cache_prefix = "Franka"
+    cache_prefix = "FrankaV5"
 
     @staticmethod
     def _is_complete(directory: Path) -> bool:
@@ -151,7 +153,7 @@ class FrankaRopePads(EmbodiChainDataset):
         from .rope_pads import apply_rope_pads
 
         root = EMBODICHAIN_DEFAULT_DATA_ROOT if data_root is None else data_root
-        super().__init__(self.cache_prefix, _franka_v4_archive(), root)
+        super().__init__(self.cache_prefix, _franka_v5_archive(), root)
         source = Path(self.extract_dir) / "Panda/PandaWithHand.urdf"
         content = source.read_bytes()
         if hashlib.sha256(content).hexdigest() != _FR3_WITH_HAND_SHA256:

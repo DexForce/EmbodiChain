@@ -151,7 +151,13 @@ Tests target production owners rather than importing tutorial implementations.
 ## Physical grasp validation
 
 `embodichain.lab.sim.affordance.grasp.grasp_validation.GraspValidator` validates
-one object-from-TCP pose per replicated arena. Pass `open_length` in metres per
+one object-from-TCP pose per replicated arena. Gripper trials default to 32
+native solver substeps per 10 ms on both backends. An explicit
+`physics_config.num_substeps` takes precedence. For Newton, grasp validation
+resolves DexUni automatic coupling unless the caller supplies `solver_cfg`.
+Keep the effective solver in both the label key and placement checkpoint
+so trials cannot reuse evidence from implicit two-way coupling. Validation revision 13
+invalidates older label keys and placement checkpoints. Pass `open_length` in metres per
 arena to `validate()` for collision-calibrated closure. Omitting widths retains
 the fixed command. For a one-sided pivot, supply the nominal TCP. Validation
 applies the contact-frame translation and opposite half-angle rotation once.
@@ -180,10 +186,11 @@ representative.
 
 Both deployment labeling commands discover mounted hands and targets from the
 Task Program's sampled-grasp calls. The physical cache key includes mounted
-joint limits, drives, contact settings, the physics backend, closing policy,
-resolved open/grasp commands and final TCP adjustments. Rows with different
-commands use their own labels. `affordance label-grasps --gym-config` writes one object-relative
-pose file per key to `--output-dir` and reuses existing matching files.
+joint limits, drives, contact settings, Newton mimic overrides, the physics
+backend, closing policy, resolved open/grasp commands and final TCP adjustments.
+Rows with different commands use their own labels.
+`affordance label-grasps --gym-config` writes one object-relative pose file
+per key to `--output-dir` and reuses existing matching files.
 With `--record-video`, the NoRender labeling process passes the resolved mesh,
 mounted hand settings and label paths to a fresh FastRT process. The recorder
 filters poses by the calls' approach directions in the replay placement, then
@@ -192,6 +199,10 @@ writes one 8 × 8 MP4 per hand, target and key under `<output-dir>/videos/`.
 `run-task --grasp-labels` finds the matching key in the supplied directories
 or files. `affordance precompute-grasp-cache` prepares full evidence in the
 default cache. Planning reports missing keys before starting a grasp trajectory.
+Only Task20's `prepare_stock_cli.py` adapts its pinned revision 12 grasps.
+The headless Default deployment supplies the matching physical jobs. Preparation
+checks the original files and command digests before writing revision 13 replay
+copies to the private state directory. Keep shared cache lookup revision-specific.
 [Atomic grasp selection](../atomic-actions/affordance-sampling.md) filters the
 final TCP +Z against the live approach direction (default half-angle 20°), then
 checks the calibrated closing axis. It ranks eligible physical labels by
@@ -210,7 +221,8 @@ world. Hands with self-collision disabled use one negative collision group so
 their fingers still receive contact forces from the target. The benchmark
 uses an analytical support plane and multi-point MuJoCo contacts. Per-hand
 `dexuni` settings in the packaged suite configure solver substeps, drives,
-pad response and link masses. The suite derives pad centers of mass and
+pad response and link masses. Both backends include the effective
+`solver_substeps` in the checkpoint key. The suite derives pad centers of mass and
 inertia from collision geometry at the configured mass per pad. Other mass
 overrides scale the source tensor when available. These settings also apply
 to standalone cases. Each case records its calibration

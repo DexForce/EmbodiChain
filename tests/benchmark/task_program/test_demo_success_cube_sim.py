@@ -23,12 +23,14 @@ import json
 import math
 import os
 from pathlib import Path
+import shutil
 import subprocess
 import sys
 
 import pytest
 
 from embodichain.extensions.tasks.configs import get_config_path
+from embodichain.utils.utility import load_config, save_config
 from scripts.benchmark.task_program.demo_success import (
     aggregate_demo_success_trials,
     load_raw_trials,
@@ -45,6 +47,23 @@ _CASE_ID = "repeated_cube_three_cycle_live"
 _SEED = 0
 _NUM_ENVS = 1
 _SUBPROCESS_TIMEOUT_SECONDS = 300
+
+
+def _cube_benchmark_config(tmp_path: Path) -> Path:
+    """Use the same top-down grasp search for cache preparation and execution."""
+    task = shutil.copytree(_CUBE_GYM_CONFIG.parent, tmp_path / "repeated_pick_place")
+    integration = task / "task_program/integration.yaml"
+    config = load_config(integration)
+    # All three picks approach the upright cube from above. Testing the whole
+    # hemisphere would require several extra batches of physical validation.
+    services = config.setdefault("runtime_services", {})
+    generators = services.setdefault("grasp_pose_generator_overrides", {})
+    generators.setdefault("eef", {}).update(
+        validation_support_up_axis=[0.0, 0.0, 1.0],
+        validation_approach_directions=[[0.0, 0.0, -1.0]],
+    )
+    save_config(integration, config)
+    return task / _CUBE_GYM_CONFIG.name
 
 
 def _run_with_measurements() -> None:
@@ -87,7 +106,8 @@ def test_live_repeated_cube_completes_three_trajectory_cycles(
         headless_video_environment,
     )
 
-    prepare_grasp_cache(_CUBE_GYM_CONFIG)
+    gym_config = _cube_benchmark_config(tmp_path)
+    prepare_grasp_cache(gym_config)
     measurements = tmp_path / "cube_positions.json"
     raw_path = tmp_path / "cube_raw.json"
     report_path = tmp_path / "cube_report.md"
@@ -100,7 +120,7 @@ def test_live_repeated_cube_completes_three_trajectory_cycles(
             str(measurements),
             "--run-simulation",
             "--gym_config",
-            str(_CUBE_GYM_CONFIG),
+            str(gym_config),
             "--task-program",
             str(_CUBE_TASK_PROGRAM),
             "--case-id",

@@ -83,6 +83,14 @@ _DEPLOYMENTS = {
         )
         for scene in ("office", "discoverse", "robosimgs")
     },
+    **{
+        Path(f"tasks/manipulation/workspace_pose_pick_place/task.ur3e{suffix}.yaml"): (
+            "workspace_pose_pick_place",
+            "task_program_workspace_pose_pick_place",
+            "ur3e_dh_pgi_140_80",
+        )
+        for suffix in ("", ".dexuni")
+    },
     Path("tasks/manipulation/repeated_pick_place/task.tianji_marvin.yaml"): (
         "repeated_tabletop_cube_pick_place",
         "repeated_pick_place_tabletop",
@@ -122,6 +130,18 @@ _DEPLOYMENTS = {
         "repeated_cube_pick_place",
         "task_program_repeated_pick_place",
         "ur5_dh_pgi_140_80",
+    ),
+    Path("tasks/manipulation/repeated_pick_place/task.ur10_dh_pgc_140_50_m.yaml"): (
+        "repeated_cube_pick_place",
+        "task_program_repeated_pick_place",
+        "ur10_dh_pgc_140_50_m",
+    ),
+    Path(
+        "tasks/manipulation/repeated_pick_place/task.ur10_dh_pgc_140_50_m.dexuni.yaml"
+    ): (
+        "repeated_cube_pick_place",
+        "task_program_repeated_pick_place",
+        "ur10_dh_pgc_140_50_m",
     ),
     Path("tasks/manipulation/repeated_pick_place/task.franka.yaml"): (
         "repeated_cube_pick_place",
@@ -180,6 +200,10 @@ for _variant in (
     _DEPLOYMENTS[
         Path(f"tasks/manipulation/repeated_pick_place/task.{_variant}.yaml")
     ] = ("repeated_cube_pick_place_workbench", "robotiq140_tabletop", _variant)
+    if _variant.startswith("dual_ur10_"):
+        _DEPLOYMENTS[
+            Path(f"tasks/manipulation/repeated_pick_place/task.{_variant}.dexuni.yaml")
+        ] = ("repeated_cube_pick_place_workbench", "robotiq140_tabletop", _variant)
 for _variant in ("so101_follower", "so101_follower.dexuni"):
     _DEPLOYMENTS[
         Path(f"tasks/manipulation/repeated_pick_place/task.{_variant}.yaml")
@@ -217,6 +241,19 @@ for _task, (_program, _scene) in _DUAL_ARM_PROGRAMS.items():
             Path(f"tasks/manipulation/{_task}/task.{_variant}.yaml"),
             (_program, _scene, _variant),
         )
+_DEPLOYMENTS[
+    Path("tasks/manipulation/repeated_pick_place/task.dexforce_w1_030_pika.dexuni.yaml")
+] = (*_DUAL_ARM_PROGRAMS["repeated_pick_place"], "dexforce_w1_030_pika")
+for _suffix in ("", ".dexuni"):
+    _DEPLOYMENTS[
+        Path(
+            "tasks/manipulation/repeated_pick_place/"
+            f"task.dexforce_w1_030_cobotmagic_v100{_suffix}.yaml"
+        )
+    ] = (
+        *_DUAL_ARM_PROGRAMS["repeated_pick_place"],
+        "dexforce_w1_030_cobotmagic_v100_tabletop",
+    )
 _DEPLOYMENTS[Path("tasks/manipulation/hand_over/task.dual_ur5.yaml")] = (
     "tabletop_hand_over",
     "tabletop_handover",
@@ -409,6 +446,7 @@ _RESOURCE_PATHS = frozenset(
         Path("components/embodiments/franka_panda.yaml"),
         Path("components/embodiments/tianji_marvin.yaml"),
         Path("components/embodiments/ur5_dh_pgi_140_80.yaml"),
+        Path("components/embodiments/ur10_dh_pgc_140_50_m.yaml"),
         Path("tasks/manipulation/hand_over/env.yaml"),
         Path("tasks/manipulation/hand_over/README.md"),
         Path("tasks/manipulation/hand_over/envs/tabletop.default.yaml"),

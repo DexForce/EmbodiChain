@@ -23,7 +23,9 @@ max_episode_steps: 2400
 embodiment:
   component: so101_follower
   overrides:
-    init_pos: [0.0, 0.0, 0.08]
+    # Keep both stations in the five-axis arm's pitch plane.
+    init_pos: [0.239, -0.202, 0.08]
+    init_rot: [0.0, 0.0, 90.0]
     init_qpos: [-0.002, -0.02, 0.099, 1.492, 0.047, 0.65]
 light:
   direct:
@@ -123,6 +125,10 @@ task_program:
           pick:
             prefer_least_joint_motion: true
             pre_grasp_distance: 0.04
+            # Leave 1.5 mm of clearance at the fixed finger before the moving jaw closes.
+            grasp_frame_to_eef:
+              position: [0.0015, 0.0, 0.0]
+              quaternion_xyzw: [0.0, 0.0, 0.0, 1.0]
             approach_alignment_max_angle: 0.0872664626
             lift_height: 0.044
             hand_interp_steps: 20

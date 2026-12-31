@@ -28,9 +28,22 @@ from embodichain.utils import configclass
 __all__ = ["GraspSamplingCfg"]
 
 DEFAULT_NUM_ENVS = 2400
-VALIDATION_REVISION = 12
+# Revision 13 uses 32 native substeps per 10 ms for physical grasp trials.
+VALIDATION_REVISION = 13
 DEFAULT_PRELOAD_RATIO = 0.1
 DEFAULT_TCP_APPROACH_TOLERANCE_DEG = 20.0
+
+
+def _validation_physics_config(
+    physics: str, config: dict[str, object] | None
+) -> dict[str, object] | None:
+    """Resolve the same solver for rigid trials, label keys and placement checkpoints."""
+    if physics != "newton":
+        return config
+    # Let DexUni solve the hand and target together unless the caller chose a solver.
+    return {"solver_cfg": {"solver_type": "dexuni", "coupling": "auto"}} | (
+        config or {}
+    )
 
 
 def _closing_policy(closing_mode: str, preload_ratio: float) -> dict:

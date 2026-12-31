@@ -443,8 +443,10 @@ class GraspBenchmark(EmbodiChainDataset):
         data_root: Optional cache root; defaults to ``EMBODICHAIN_DATA_ROOT``.
     """
 
+    cache_prefix = "GraspBenchmark_rest6cm_v2"
+
     def __init__(self, data_root: str | None = None) -> None:
-        filename = f"{obj_assets}/GraspBenchmark-rest6cm.zip"
+        filename = f"{obj_assets}/GraspBenchmark-rest6cm-v2.zip"
         hub_prefix = (
             "https://huggingface.co/datasets/DexForceAI/embodichain_data/resolve/main/"
         )
@@ -452,9 +454,9 @@ class GraspBenchmark(EmbodiChainDataset):
         # Newly uploaded assets can precede mirror synchronization.
         if EMBODICHAIN_DOWNLOAD_PREFIX != hub_prefix:
             urls.append(f"{hub_prefix}{filename}")
-        descriptor = o3d.data.DataDescriptor(urls, "54d8c45ab3124aab63a1fd65e97f8c82")
+        descriptor = o3d.data.DataDescriptor(urls, "1c2dd1ff4e66a686b51035233cd83fe7")
         super().__init__(
-            type(self).__name__,
+            self.cache_prefix,
             descriptor,
             EMBODICHAIN_DEFAULT_DATA_ROOT if data_root is None else data_root,
         )

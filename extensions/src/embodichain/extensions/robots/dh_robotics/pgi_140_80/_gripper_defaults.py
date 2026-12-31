@@ -55,7 +55,7 @@ _DEFAULTS = {
             "gripper_finger2_joint_1": [0.0, 0.04],
         },
         "mesh_paths": {},
-        "source_sha256": "09997a476916af8a9bca51d2cb110bd044275eec6a0707ab84d4bc67c2476b1f",
+        "source_sha256": "a3f1a7dcb5ee7b0a2f205177a0985528f93c751e1dff4931486804c4a4806b66",
         "catalog_id": "DHPGI14080",
         "model_id": "dh_pgi_140_80",
         "min_opening_width": 0.005,

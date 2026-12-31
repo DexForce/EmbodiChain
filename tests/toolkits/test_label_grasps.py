@@ -600,7 +600,10 @@ def test_stable_orientations_ignore_translation_and_nearby_rotations() -> None:
 
 
 def test_label_cache_key_uses_effective_validation_directions(tmp_path: Path) -> None:
-    from embodichain.lab.sim.affordance.grasp.cache import ValidatedGraspCache
+    from embodichain.lab.sim.affordance.grasp.cache import (
+        ValidatedGraspCache,
+        _cache_key,
+    )
     from embodichain.toolkits.graspkit.pg_grasp import ParallelJawGraspCollisionCfg
 
     hand = tmp_path / "hand.urdf"
@@ -628,6 +631,8 @@ def test_label_cache_key_uses_effective_validation_directions(tmp_path: Path) ->
         keys.append(key)
     assert keys[0] == keys[1]
     assert keys[0] != keys[2]
+    # Revision 12 generated physical evidence with only four substeps.
+    assert keys[-1] != _cache_key(hand, *mesh, signature | {"schema": 12})
 
     # The same world approach on a reoriented handle needs fresh physical trials.
     cache.validation_support_up_axis = (0.0, -1.0, 0.0)
@@ -636,6 +641,19 @@ def test_label_cache_key_uses_effective_validation_directions(tmp_path: Path) ->
     assert key != keys[-1]
     cache.validation_support_up_axis = (-0.0, -2.0, 0.0)
     assert cache._label_job(*mesh, None, None)[0] == key
+
+    # Implicit and explicit MuJoCo selection share evidence. Older Newton
+    # signatures omitted the solver and used two-way coupling.
+    assert "validation_physics_config" not in signature["config"]
+    cache.physics = "newton"
+    implicit, _, signature, _ = cache._label_job(*mesh, None, None)
+    previous = signature["config"].copy()
+    previous.pop("validation_physics_config", None)
+    assert implicit != _cache_key(hand, *mesh, signature | {"config": previous})
+    cache.validation_physics_config = {
+        "solver_cfg": {"solver_type": "dexuni", "coupling": "auto"}
+    }
+    assert cache._label_job(*mesh, None, None)[0] == implicit
 
 
 def test_placement_budget_covers_support_modes_before_extra_yaws() -> None:

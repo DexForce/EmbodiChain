@@ -282,7 +282,7 @@ def test_dexuni_hand_override_applies_only_to_active_pads(
     suite, _, _ = cli._load_suite(Path(cli.__file__).with_name("suite.yaml"))
     configured = suite["grippers"][gripper].get("dexuni", {})
     assert options["physics_config"]["num_substeps"] == configured.get(
-        "solver_substeps", 4
+        "solver_substeps", 32
     )
     options["prepare_hand_collision"](hand, ["jaw"])
 

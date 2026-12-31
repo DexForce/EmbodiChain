@@ -4,6 +4,7 @@
 # used the upright can for both hands. The closing axis spans the can's X diameter.
 # Rechecked with GraspValidator revision 12. A missing half-turn is marked -1.
 engine: 0.7.0
+validation_revision: 12
 labels:
   # Tianji Marvin, left
   86c55e364a62503bb596091649a96627-cd05a439475a392c6f37b12052a79b38:

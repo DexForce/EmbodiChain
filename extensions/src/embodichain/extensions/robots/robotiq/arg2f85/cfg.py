@@ -28,7 +28,6 @@ if TYPE_CHECKING:
     from typing import Dict, List, Sequence
     from embodichain.lab.sim.cfg import (
         AssetPhysicsMode,
-        RigidBodyPhysicsCfg,
         LinkPhysicsOverrideCfg,
         ArticulationRootPropertiesCfg,
         JointDrivePropertiesCfg,
@@ -40,8 +39,14 @@ if TYPE_CHECKING:
     from embodichain.lab.sim.sensors import SensorCfg
 
 
+from embodichain.lab.sim.cfg import (
+    NewtonCollisionPropertiesCfg,
+    NewtonRigidBodyMaterialCfg,
+    RigidBodyPhysicsCfg,
+)
 from embodichain.lab.sim.cfg.gripper import ParallelJawGripperCfg
 from embodichain.utils import configclass
+from .._gripper_physics import _configure_pad_contacts
 from ._gripper_defaults import get_gripper_defaults
 
 __all__ = ["RobotiqArg2F85Cfg"]
@@ -55,3 +60,24 @@ class RobotiqArg2F85Cfg(ParallelJawGripperCfg):
     def get_gripper_defaults(cls, variant: str | None = None) -> dict[str, object]:
         """Return model-owned data without resolving the source asset."""
         return get_gripper_defaults(variant)
+
+    def _build_defaults(self, init_dict: dict | None = None) -> None:
+        super()._build_defaults(init_dict)
+        # Lower the reflected inertia for standalone full-closure grasps.
+        # Mounted hands retain the inertia calibrated with the host arm.
+        self.joint_drive_props.armature = 0.0001
+        _configure_pad_contacts(
+            self,
+            init_dict,
+            RigidBodyPhysicsCfg(
+                collision_props=NewtonCollisionPropertiesCfg(condim=4),
+                material_props=NewtonRigidBodyMaterialCfg(
+                    static_friction=1.0,
+                    dynamic_friction=1.0,
+                    torsional_friction=0.01,
+                    solref=(0.005, 1.0),
+                    solimp=(0.98, 0.99, 0.001, 0.5, 2.0),
+                    solmix=10.0,
+                ),
+            ),
+        )

@@ -19,6 +19,7 @@
 from __future__ import annotations
 
 import argparse
+import math
 
 import torch
 
@@ -149,6 +150,11 @@ def create_dual_robot(
     is_horizontal: bool = False,
 ) -> Robot:
     """Mount PGC-140-50 for the stick, or Robotiq 2F-140 for the soda can."""
+    # Move the receiver out of the stick's long axis. An end-on approach
+    # puts the PGC palm in the way of the shaft during closure.
+    right_home = None
+    if is_horizontal and robot_type == "ur5" and not sim.is_newton_backend:
+        right_home = tuple(map(math.radians, (-25, -120, 120, -90, -90, 0)))
     return add_dual_tutorial_robot(
         sim,
         robot_type=robot_type,
@@ -157,6 +163,7 @@ def create_dual_robot(
         gripper="pgc_140_50" if is_horizontal else "robotiq_2f_140",
         solver="pytorch" if robot_type == "franka" else "ur",
         ur_ik_nearest_weight=(1.0, 4.0, 1.0, 1.0, 1.0, 1.0),
+        right_arm_home=right_home,
         hand_stiffness=1e3,
         hand_damping=1e2,
         hand_max_effort=1e4,
@@ -216,6 +223,17 @@ def create_handover_object(
     )
 
 
+def _approach_ring(
+    count: int, downward_degrees: float
+) -> tuple[tuple[float, float, float], ...]:
+    """Distribute validation directions uniformly around the support normal."""
+    z = -math.tan(math.radians(downward_degrees))
+    return tuple(
+        (math.cos(i * math.tau / count), math.sin(i * math.tau / count), z)
+        for i in range(count)
+    )
+
+
 def run_handover_demo(
     args: argparse.Namespace,
     sim: SimulationManager,
@@ -244,12 +262,27 @@ def run_handover_demo(
         robot, hand_control_part="right_eef", close_qpos=close_qpos
     )
 
+    up = directions = None
+    pickup_tolerance = 25.0 if is_horizontal else None
+    side_receive = is_horizontal and args.robot == "ur5" and not sim.is_newton_backend
+    if side_receive:
+        # A near-vertical pickup limits twist before the receiver closes.
+        # Cover both arms across the stick's different resting faces.
+        pickup_tolerance = 8.0
+        directions = ((0.0, 0.0, -1.0), *_approach_ring(4, 70), *_approach_ring(8, 50))
+    elif (
+        not is_horizontal
+        and args.robot in ("ur5", "franka")
+        and not sim.is_newton_backend
+    ):
+        # Both hands approach the upright can 30 degrees below horizontal.
+        up = (0.0, 1.0, 0.0)
+        directions = _approach_ring(8, 30)
     handover_options = HandOverOptions(
         pre_grasp_distance=HANDOVER_PRE_GRASP_DISTANCE,
         lift_height=HANDOVER_LIFT_HEIGHT,
         hand_interp_steps=HANDOVER_HAND_INTERP_STEPS,
-        # On this resting face the validated end grasps approach obliquely.
-        pickup_approach_tolerance_deg=25.0 if is_horizontal else None,
+        pickup_approach_tolerance_deg=pickup_tolerance,
     )
     generators = {
         side
@@ -261,6 +294,8 @@ def run_handover_demo(
             force_refresh=args.force_reannotate,
             tcp_symmetry=getattr(args, "tcp_symmetry", "z_roll_180"),
             approach_direction_samples=getattr(args, "grasp_approach_samples", 4),
+            validation_support_up_axis=up,
+            validation_approach_directions=directions,
             gripper_data=(
                 HORIZONTAL_GRIPPER_MODEL if is_horizontal else HANDOVER_GRIPPER_MODEL
             ),
@@ -270,6 +305,13 @@ def run_handover_demo(
             ("right", (right_open, right_close)),
         )
     }
+    if side_receive:
+        # Leave room in the candidate pool for both ends. The central 20%
+        # of the stick is unavailable to either hand during the exchange.
+        for generator in generators.values():
+            generator.validated_labels.algorithm.update(
+                angle_weight=0.95, center_weight=0.05
+            )
     engine = create_simulation_atomic_skill_engine(
         motion_generator=motion_gen,
         scene_entities=(obj,),
@@ -297,7 +339,9 @@ def run_handover_demo(
         # Release close to the support to avoid bouncing off the table.
         settled_z = obj.get_local_pose(to_matrix=True)[0, 2, 3].item()
         final_pose[2, 3] = settled_z + (
-            HORIZONTAL_RELEASE_CLEARANCE if is_horizontal else 0.004
+            HORIZONTAL_RELEASE_CLEARANCE
+            if is_horizontal and not side_receive
+            else 0.004
         )
     compiled = _compile_demo(
         engine,
@@ -365,6 +409,14 @@ def run(args: argparse.Namespace) -> None:
     with sample_simulation(
         args,
         arena_space=3.0,
+        # Match physical label validation during the loaded stick transfer.
+        default_num_substeps=(
+            32
+            if getattr(args, "is_horizontal", False)
+            and args.robot == "ur5"
+            and args.physics == "default"
+            else None
+        ),
     ) as sim:
         _simulate(sim, args)
 

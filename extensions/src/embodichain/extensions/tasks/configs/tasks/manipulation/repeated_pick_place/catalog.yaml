@@ -15,21 +15,35 @@ deployments:
     config: task.ur5.yaml
   ur5_objective:
     config: task.ur5.objective.yaml
+  ur10_dh_pgc_140_50_m:
+    config: task.ur10_dh_pgc_140_50_m.yaml
+  ur10_dh_pgc_140_50_m_dexuni:
+    config: task.ur10_dh_pgc_140_50_m.dexuni.yaml
   tianji_marvin:
     config: task.tianji_marvin.yaml
   dual_ur5_dh_pgi_140_80:
     config: task.dual_ur5_dh_pgi_140_80.yaml
   dexforce_w1_030_pika:
     config: task.dexforce_w1_030_pika.yaml
+  dexforce_w1_030_pika_dexuni:
+    config: task.dexforce_w1_030_pika.dexuni.yaml
+  dexforce_w1_030_cobotmagic_v100:
+    config: task.dexforce_w1_030_cobotmagic_v100.yaml
+  dexforce_w1_030_cobotmagic_v100_dexuni:
+    config: task.dexforce_w1_030_cobotmagic_v100.dexuni.yaml
   so101_follower:
     config: task.so101_follower.yaml
   so101_follower_dexuni:
     config: task.so101_follower.dexuni.yaml
   dual_ur10_robotiq_arg2f_140:
     config: task.dual_ur10_robotiq_arg2f_140.yaml
+  dual_ur10_robotiq_arg2f_140_dexuni:
+    config: task.dual_ur10_robotiq_arg2f_140.dexuni.yaml
   dual_franka_robotiq_arg2f_140:
     config: task.dual_franka_robotiq_arg2f_140.yaml
   dual_ur10_robotiq_arg2f_140_gensim:
     config: task.dual_ur10_robotiq_arg2f_140_gensim.yaml
+  dual_ur10_robotiq_arg2f_140_gensim_dexuni:
+    config: task.dual_ur10_robotiq_arg2f_140_gensim.dexuni.yaml
   dual_franka_robotiq_arg2f_140_gensim:
     config: task.dual_franka_robotiq_arg2f_140_gensim.yaml

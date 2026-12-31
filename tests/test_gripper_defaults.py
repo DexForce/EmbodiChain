@@ -37,6 +37,7 @@ from embodichain.robot_registry import (
     [
         ("FrankaPandaHand", None, 0.08, 0.04, 0.0),
         ("DHPGI14080", None, 0.1, 0.0, 0.024),
+        ("DH_PGC_140_50_M", "antipodal", 0.053, 0.0, 0.025),
         ("CobotMagicV100Gripper", None, 0.1, 0.05, 0.0),
         ("PikaGripper", None, 0.094, 0.05, 0.0),
         ("SO101Follower", None, 0.032, 0.65, 0.0),
@@ -96,6 +97,211 @@ def test_native_joint_space_grippers_do_not_declare_grasp_geometry(
         for joint, position in command.items():
             lo, hi = defaults["qpos_limits"][joint]
             assert lo <= position <= hi
+
+
+@pytest.mark.slow
+@pytest.mark.parametrize(
+    "name",
+    [
+        "ZH_CTM2F110",
+        "CobotMagicV70",
+        "AgxGripper",
+        "DH_AG95",
+        "DH_PGC_140_50",
+        "DH_PGC_140_50_M",
+        "WheelTecFA2F",
+    ],
+)
+def test_joint_space_hand_can_be_staged_without_changing_its_native_commands(
+    name: str,
+) -> None:
+    from embodichain.robot_registry import resolve_robot_cfg
+
+    native = resolve_robot_cfg(name, {})
+    hand = type(native).standalone_gripper()
+    assert hand.joint_commands == native.joint_commands
+    assert native.init_qpos_joint_names == native.control_parts["eef"]
+    assert hand.init_qpos is None and hand.init_qpos_joint_names is None
+    assert len(hand.pad_links) == 2
+    assert set(hand.pad_links) <= set(hand.collision_links)
+    assert hand.root_from_contact_frame[2][3] > 0
+    assert type(hand).from_dict(hand.to_dict()).to_dict() == hand.to_dict()
+
+
+@pytest.mark.slow
+def test_pgc_long_finger_preload_is_local_to_the_validation_backend() -> None:
+    from embodichain.extensions.robots import DHPGC14050MCfg
+    from embodichain.robot_registry import resolve_robot_cfg
+
+    default = DHPGC14050MCfg.standalone_gripper()
+    newton = DHPGC14050MCfg.standalone_gripper(physics="newton")
+    antipodal = resolve_robot_cfg("DH_PGC_140_50_M", variant="antipodal")
+    assert antipodal.init_qpos_joint_names is None
+    assert tuple(antipodal.pad_links) == tuple(default.pad_links)
+    assert antipodal.joint_commands == default.joint_commands == newton.joint_commands
+    assert (
+        antipodal.root_from_contact_frame
+        == default.root_from_contact_frame
+        == newton.root_from_contact_frame
+    )
+    assert newton.joint_drive_props.stiffness < default.joint_drive_props.stiffness
+    assert (
+        default.link_attrs["jaw_contacts"].attrs.material_props.dynamic_friction is None
+    )
+    assert (
+        newton.link_attrs["jaw_contacts"].attrs.material_props.dynamic_friction == 1.25
+    )
+    assert DHPGC14050MCfg.from_dict(newton.to_dict()).to_dict() == newton.to_dict()
+
+
+@pytest.mark.parametrize("name", ["DH_PGC_140_50", "DH_PGC_140_50_M"])
+def test_pgc_inward_prismatic_axes_open_at_zero(name: str) -> None:
+    commands = resolve_gripper_defaults(name)["joint_commands"]
+    assert list(commands["open"].values()) == [0.0, 0.0]
+    assert list(commands["grasp"].values()) == [0.025, 0.025]
+
+
+@pytest.mark.parametrize(
+    "name,variant",
+    [
+        ("CobotMagicV100Gripper", None),
+        ("DHPGI14080", None),
+        ("PikaGripper", None),
+        ("TianjiMarvinGripper", "left"),
+        ("TianjiMarvinGripper", "right"),
+    ],
+)
+def test_standalone_pad_contacts_respect_explicit_physics(
+    name: str, variant: str | None, tmp_path: Path
+) -> None:
+    from embodichain.robot_registry import resolve_robot_cfg
+
+    path = tmp_path / "hand.urdf"
+    path.write_text('<robot name="hand"><link name="base"/></robot>')
+    source = {"fpath": str(path)}
+    hand = resolve_robot_cfg(name, source, variant=variant)
+    contacts = hand.link_attrs["jaw_contacts"]
+    assert tuple(contacts.link_names_expr) == tuple(hand.pad_links)
+    assert contacts.attrs.collision_props.condim == 4
+    assert contacts.attrs.material_props.torsional_friction == 0.01
+    if name == "TianjiMarvinGripper":
+        assert hand.joint_drive_props.armature == 0.064
+    custom = resolve_robot_cfg(
+        name,
+        {**source, "link_attrs": None, "joint_drive_props": {"armature": 0.02}},
+        variant=variant,
+    )
+    assert custom.link_attrs is None
+    assert custom.joint_drive_props.armature == 0.02
+
+
+def test_zh_full_close_drive_and_pad_overrides_are_model_local(tmp_path: Path) -> None:
+    from embodichain.robot_registry import resolve_robot_cfg
+
+    # Supplying a source lets this test exercise resolution without downloading.
+    path = tmp_path / "standalone.urdf"
+    path.write_text('<robot name="test"><link name="base_link"/></robot>')
+    source = {"fpath": str(path)}
+    hand = resolve_robot_cfg("ZH_CTM2F110", source)
+    assert hand.joint_drive_props.armature == 0.001
+    assert hand.joint_drive_props.max_effort == 1.0
+    assert hand.link_attrs["zh_pads"].attrs.collision_props.priority == 1
+    custom = resolve_robot_cfg(
+        "ZH_CTM2F110",
+        {**source, "joint_drive_props": {"armature": 0.002}, "link_attrs": None},
+    )
+    assert custom.joint_drive_props.armature == 0.002
+    assert custom.link_attrs is None
+    assert "armature" not in resolve_gripper_defaults("DH_AG95")["joint_drive_props"]
+
+
+def test_robotiq_140_full_closure_is_standalone_only(tmp_path: Path) -> None:
+    from embodichain.robot_registry import resolve_robot_cfg
+
+    path = tmp_path / "standalone.urdf"
+    path.write_text('<robot name="test"><link name="base_link"/></robot>')
+    hand = resolve_robot_cfg("RobotiqArg2F140", {"fpath": str(path)})
+    drives = hand.joint_drive_props
+    assert (drives.stiffness, drives.damping, drives.max_effort) == (10.0, 0.2, 0.5)
+    assert drives.armature == 0.0002
+    pads = hand.link_attrs["newton_gripper_contacts"].attrs
+    assert pads.collision_props.condim == 6
+    assert pads.material_props.rolling_friction == 0.04
+    mounted = resolve_gripper_defaults("RobotiqArg2F140")["joint_drive_props"]
+    assert mounted == {
+        "drive_type": "force",
+        "stiffness": 1000.0,
+        "damping": 100.0,
+        "max_effort": 40.0,
+    }
+
+
+@pytest.mark.parametrize("name", ["RobotiqArg2F85", "RobotiqArg2F140", "ZH_CTM2F110"])
+def test_joint_only_config_can_omit_pads(tmp_path: Path, name: str) -> None:
+    from embodichain.robot_registry import resolve_robot_cfg
+
+    path = tmp_path / "standalone.urdf"
+    path.write_text('<robot name="test"><link name="base_link"/></robot>')
+    hand = resolve_robot_cfg(
+        name,
+        {"fpath": str(path), "pad_links": None, "grasp_generators": []},
+    )
+    assert hand.pad_links is None
+    assert not hand.link_attrs
+
+
+@pytest.mark.parametrize(
+    "name,group,links",
+    [
+        (
+            "RobotiqArg2F85",
+            "newton_gripper_contacts",
+            ["left_inner_finger_pad", "right_inner_finger_pad"],
+        ),
+        (
+            "RobotiqArg2F140",
+            "newton_gripper_contacts",
+            ["left_inner_finger_pad", "right_inner_finger_pad"],
+        ),
+        ("ZH_CTM2F110", "zh_pads", ["left_pad", "right_pad"]),
+        (
+            "AgibotG2",
+            "omnipicker_pads",
+            [
+                "gripper_l_inner_link4",
+                "gripper_l_outer_link4",
+                "gripper_r_inner_link4",
+                "gripper_r_outer_link4",
+            ],
+        ),
+    ],
+)
+def test_pad_defaults_yield_to_custom_link_groups(
+    tmp_path: Path, name: str, group: str, links: list[str]
+) -> None:
+    from embodichain.lab.sim.cfg import LinkPhysicsOverrideCfg
+    from embodichain.lab.sim.utility.sim_utils import _resolve_link_physics_groups
+    from embodichain.robot_registry import resolve_robot_cfg
+
+    path = tmp_path / "local.urdf"
+    path.write_text('<robot name="test"><link name="base_link"/></robot>')
+
+    def resolve(groups):
+        return resolve_robot_cfg(
+            name, {"fpath": str(path), "link_attrs": groups}
+        ).link_attrs
+
+    assert resolve(None) is None
+    custom = {"attrs": {"material_props": {"dynamic_friction": 0.45}}}
+    groups = resolve({"custom": {**custom, "link_names_expr": [links[0]]}})
+    assigned = _resolve_link_physics_groups(links, groups)
+    assert assigned[links[0]].attrs.material_props.dynamic_friction == 0.45
+    assert all(assigned[pad] is groups[group] for pad in links[1:])
+    groups = resolve({"custom": LinkPhysicsOverrideCfg(link_names_expr=[".*"])})
+    assert set(groups) == {"custom"}
+    groups = resolve({group: custom})
+    assert groups[group].attrs.material_props.dynamic_friction == 0.45
+    assert groups[group].attrs.collision_props.condim is not None
 
 
 def test_gripper_generator_requires_complete_contact_geometry() -> None:

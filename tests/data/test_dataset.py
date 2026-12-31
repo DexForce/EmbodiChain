@@ -297,11 +297,11 @@ def test_get_data_path_accepts_dataset_root_without_subpath(
 @pytest.mark.parametrize(
     "name,prefix,model",
     [
-        ("FrankaRj45", "Franka", "Panda/Fr3Rj45V1.urdf"),
-        ("FrankaRopePads", "Franka", "Panda/Fr3RopePadsV1.urdf"),
+        ("FrankaRj45", "FrankaV5", "Panda/Fr3Rj45V1.urdf"),
+        ("FrankaRopePads", "FrankaV5", "Panda/Fr3RopePadsV1.urdf"),
         ("KUKA", "KUKAV2", "KR6_R700_sixx/KR6_R700_sixx.urdf"),
         ("Hans", "HansV2", "E05/E05.urdf"),
-        ("UniversalRobots", "UniversalRobotsV4", "UR5/UR5.urdf"),
+        ("UniversalRobots", "UniversalRobotsV5", "UR5/UR5.urdf"),
         ("RoboPartyRP1", "RoboPartyRP1", "rp1.urdf"),
         ("RoboPartyRPO", "RoboPartyRPO", "rpo.urdf"),
     ],
@@ -325,7 +325,7 @@ def test_offline_lookup_uses_prepared_model_directory(
     monkeypatch.setattr(constants, "EMBODICHAIN_DEFAULT_DATA_ROOT", str(tmp_path))
     monkeypatch.setattr(cls, "__init__", unexpected_download)
     with _asset_access(offline=True):
-        if prefix == "Franka":
+        if name in {"FrankaRj45", "FrankaRopePads"}:
             (target.parent / "PandaWithHand.urdf").touch()
             with pytest.raises(FileNotFoundError, match=name):
                 dataset_module.get_data_path(name)

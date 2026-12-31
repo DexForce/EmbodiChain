@@ -43,7 +43,7 @@ from embodichain.lab.sim.utility._gripper_setup import (
     _gripper_scene_cfg,
     _stage,
 )
-from .config import DEFAULT_PRELOAD_RATIO
+from .config import DEFAULT_PRELOAD_RATIO, _validation_physics_config
 
 if TYPE_CHECKING:
     from dexsim.spawn import ArticulationDesc, ObjectDesc
@@ -107,8 +107,9 @@ class GraspValidator:
         gripper_urdf: Optional standalone URDF to mount using this hand's
             catalog calibration and joint controls.
         physics: GPU backend, either ``default`` or ``newton``. Default (PhysX)
-            hard-couples every URDF mimic joint. Newton runs DexUni with
-            two-way coupling between the hand and target.
+            hard-couples every URDF mimic joint. Newton defaults to DexUni
+            with automatic coupling so compatible rigid trials solve the hand
+            and target together in MuJoCo.
         headless: Set to False to open a native window when the first grasp
             starts and watch arena 0 in real time.
         render_cfg: Optional renderer configuration, including for offscreen cameras.
@@ -138,6 +139,9 @@ class GraspValidator:
             optional disturbance. The default observes three seconds.
         settle_on_init: Set to False when sampling placements by free fall before validation.
         physics_config: Optional native substeps and Newton solver settings for the trials.
+            Both backends default to 32 substeps per 10 ms interval. Set
+            ``num_substeps`` to override the integration resolution. An explicit
+            ``solver_cfg`` replaces the Newton solver defaults.
         prepare_target_collision: Optional callback to configure the resolved target's
             collision geometry once before the scene creates its replicated arenas.
         prepare_hand_collision: Optional callback receiving the resolved hand and
@@ -196,7 +200,7 @@ class GraspValidator:
                 physics,
                 headless,
                 render_cfg,
-                physics_config,
+                _validation_physics_config(physics, physics_config),
                 arena_collision_policy=arena_collision_policy,
             )
         )

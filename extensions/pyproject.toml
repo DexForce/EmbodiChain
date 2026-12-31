@@ -65,6 +65,7 @@ include = ["embodichain", "embodichain.extensions", "embodichain.extensions.*"]
     "**/*.yaml",
     "**/*.yml",
     "**/*.urdf",
+    "robots/agibot/g2/*_visacd.obj",
     "**/README.md",
     "**/LICENSE",
     "**/LICENSE.*",

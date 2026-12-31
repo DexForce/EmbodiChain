@@ -1249,6 +1249,7 @@ class ValidatedGraspCache:
             GraspSamplingCfg,
             VALIDATION_REVISION,
             _normalize_validation_directions,
+            _validation_physics_config,
         )
 
         hand = self.hand
@@ -1270,6 +1271,8 @@ class ValidatedGraspCache:
             )
             if k in hand
         }
+        if self.physics == "newton" and "root_props" in hand:
+            description["root_props"] = hand["root_props"]
         defaults = GraspSamplingCfg()
         up = self.validation_support_up_axis
         sampling = GraspSamplingCfg(
@@ -1326,8 +1329,11 @@ class ValidatedGraspCache:
             config["validation_approach_directions"] = (
                 self.validation_approach_directions
             )
-        if self.validation_physics_config is not None:
-            config["validation_physics_config"] = self.validation_physics_config
+        physics_config = _validation_physics_config(
+            self.physics, self.validation_physics_config
+        )
+        if physics_config is not None:
+            config["validation_physics_config"] = physics_config
         settings = dict(
             algorithm=algorithm.to_dict(),
             collision=self.collision_cfg.to_dict(),

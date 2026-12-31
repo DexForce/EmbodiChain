@@ -1,0 +1,80 @@
+embodiment_id: dexforce_w1_030_cobotmagic_v100_tabletop
+simulation:
+  class_type: DexforceW1
+  version: v030
+  with_default_eef: false
+  uid: DexforceW1V030CobotMagicV100
+  urdf_cfg:
+    fname: DexforceW1V030_cobotmagic_v100
+    name_case: {joint: upper, link: lower}
+  init_pos: [0.25, 0.0, 0.0]
+  init_rot: [0.0, 0.0, 0.0]
+  init_qpos: [
+    -0.15, 0.3, -0.15, 0.0, 0.0, 0.0, 0.0, 0.6981317007977318,
+    -1.25, 1.25, 0.0, 0.0, -1.7, 1.7, -0.32, -0.32, 0.3, -0.3, 0.0, 0.0,
+    0.05, 0.05, 0.05, 0.05
+  ]
+  root_props:
+    fixed_base: true
+  joint_drive_props:
+    stiffness: {left_eef: 1000.0, right_eef: 1000.0, head: 10000000.0}
+    damping: {left_eef: 100.0, right_eef: 100.0, head: 10000.0}
+    # Match the V100 prismatic joints in the source URDF.
+    max_effort: {left_eef: 10.0, right_eef: 10.0}
+    max_velocity: {left_eef: 0.25, right_eef: 0.25}
+  link_attrs:
+    v100_pads:
+      link_names_expr: ['(left|right)_link[78]']
+      attrs:
+        material_props: {static_friction: 2.0, dynamic_friction: 2.0}
+sensor: []
+skill_profile:
+  contract_id: dual_arm_parallel_gripper
+  profile_id: dexforce_w1_030_cobotmagic_v100_tabletop
+  resources:
+  - resource_id: left
+    endpoints:
+    - endpoint_id: motion
+      control_part: left_arm
+      capabilities: [kinematics.batch_inverse, motion.cartesian_pose, kinematics.forward]
+    - endpoint_id: grasp
+      control_part: left_eef
+      capabilities: [interaction.grasp]
+      command_preset: left_parallel_gripper
+      gripper: left_eef
+  - resource_id: right
+    endpoints:
+    - endpoint_id: motion
+      control_part: right_arm
+      capabilities: [kinematics.batch_inverse, motion.cartesian_pose, kinematics.forward]
+    - endpoint_id: grasp
+      control_part: right_eef
+      capabilities: [interaction.grasp]
+      command_preset: right_parallel_gripper
+      gripper: right_eef
+  command_presets: []
+  runtime_services:
+    control_part_evidence:
+      kind: joint_position_constraint
+      control_parts: [left_eef, right_eef]
+      open_qpos: [0.05, 0.05]
+      minimum_displacement: 0.004
+grippers:
+  left_eef:
+    class_type: CobotMagicV100Gripper
+    mode: mounted
+    motion_part: left_arm
+    control_part: left_eef
+    component_type: left_hand
+    transform: &gripper_mount
+    - [-1.0, 0.0, 0.0, 0.0]
+    - [0.0, -1.0, 0.0, 0.0]
+    - [0.0, 0.0, 1.0, 0.0]
+    - [0.0, 0.0, 0.0, 1.0]
+  right_eef:
+    class_type: CobotMagicV100Gripper
+    mode: mounted
+    motion_part: right_arm
+    control_part: right_eef
+    component_type: right_hand
+    transform: *gripper_mount

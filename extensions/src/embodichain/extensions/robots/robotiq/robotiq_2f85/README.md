@@ -6,7 +6,7 @@ Manufacturer references establish product affiliation separately from asset prov
 
 - **Manufacturer / brand:** Robotiq; [official product or brand reference](https://robotiq.com/products/adaptive-grippers).
 - **Asset-declared model:** 2F-85, separate legacy archive.
-- **Model matching:** The official product page documents 2F-85. The exact packaged URDF release is unverified; this archive remains separate from `Robotiq_V2.zip`.
+- **Model matching:** The official product page documents 2F-85. The exact packaged URDF release is unverified; this archive remains separate from `Robotiq_V3.zip`.
 - **Original asset production / publication:** Unverified. No original model author, upstream repository/revision or manufacturer URDF publication has been established.
 - **Current distribution:** EmbodiChain's [`eef_assets/Robotiq2F85.zip`](https://huggingface.co/datasets/DexForceAI/embodichain_data/resolve/main/eef_assets/Robotiq2F85.zip); MD5 `53ecbf2c953f43f1134aa7223e592292`. The configured `EMBODICHAIN_DOWNLOAD_PREFIX` selects the mirror; the asset ID and cache prefix remain `Robotiq2F85`.
 - **Known modifications:** No asset modification record has been located. This does not establish an unmodified manufacturer release.

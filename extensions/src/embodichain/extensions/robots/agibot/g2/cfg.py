@@ -18,15 +18,22 @@
 
 from __future__ import annotations
 
+from collections.abc import Mapping
 from typing import TYPE_CHECKING, Any
 
 import re
+import xml.etree.ElementTree as ET
+
 import torch
 
 from embodichain.data import get_data_path
 from embodichain.lab.sim.cfg import (
     ArticulationRootPropertiesCfg,
     JointDrivePropertiesCfg,
+    LinkPhysicsOverrideCfg,
+    NewtonCollisionPropertiesCfg,
+    NewtonRigidBodyMaterialCfg,
+    ParallelJawGripperCfg,
     RigidBodyPhysicsCfg,
     RobotCfg,
 )
@@ -44,11 +51,13 @@ __all__ = ["AgibotG2Cfg"]
 class AgibotG2Cfg(RobotCfg):
     """Configure the full wheeled G2 with two seven-axis CRS arms.
 
-    Native joint names, limits, mass and COM come from the pinned official
-    model. Two nonphysical source inertia tensors have documented minimal
+    Native joint names, limits and mass come from the pinned official
+    model. OmniPicker link2 uses VisACD hulls and estimated inertia.
+    Two nonphysical source inertia tensors have documented minimal
     repairs in the asset lock. Each OmniPicker exposes eight joints, including
     seven mimic followers, and one independent command in [-pi/4, 0]
-    (open to closed).
+    (open to closed). The grippers use simulation-tuned leader gains,
+    joint armature, and pad contacts. All followers remain passive.
     The tree uses upstream mimic approximations instead of GenieSim-specific
     closed-loop constraints. The root is fixed by default for manipulation;
     set ``root_props.fixed_base=False`` for a free mobile base. Steering uses
@@ -78,6 +87,82 @@ class AgibotG2Cfg(RobotCfg):
         cfg._build_defaults(init_dict)
         cfg._prepare_effort_overrides(init_dict)
         return merge_robot_cfg(cfg, init_dict)
+
+    @classmethod
+    def standalone_gripper(cls, variant: str) -> ParallelJawGripperCfg:
+        """Build one OmniPicker for physical grasp validation.
+
+        Args:
+            variant: Mounted hand to extract, either ``"left"`` or ``"right"``.
+
+        Returns:
+            The native eight-joint hand with standalone leader gains and
+            the original pad contacts and follower settings.
+
+        Raises:
+            ValueError: The requested side is unknown.
+        """
+        from embodichain.data.urdf import materialize_urdf_subtree
+        from embodichain.lab.sim.utility.gripper_binding import _native_joint_drives
+
+        if variant not in ("left", "right"):
+            raise ValueError("OmniPicker variant must be 'left' or 'right'.")
+        robot = cls.from_dict({})
+        prefix = f"gripper_{variant[0]}_"
+        root = prefix + "base_link"
+        path = materialize_urdf_subtree(robot.fpath, root)
+        tree = ET.parse(path)
+        names = robot.control_parts[f"{variant}_eef"]
+        drives = _native_joint_drives(
+            robot.joint_drive_props,
+            [joint for group in robot.control_parts.values() for joint in group],
+            robot.control_parts,
+            {name: name for name in names},
+        )
+        # On the independent stage a width-based command leaves little
+        # travel for preload. Increase only the leader gain and preserve its
+        # damping ratio. The mounted drive and all followers stay unchanged.
+        drives["stiffness"][names[0]] = 12.0
+        drives["damping"][names[0]] = 0.45
+        # All seven followers mimic the first joint directly in the G2 URDF.
+        limit = tree.find(f"joint[@name='{names[0]}']/limit")
+        opened = {names[0]: float(limit.attrib["lower"])}
+        for name in names[1:]:
+            mimic = tree.find(f"joint[@name='{name}']/mimic")
+            opened[name] = opened[names[0]] * float(mimic.attrib["multiplier"])
+
+        return ParallelJawGripperCfg(
+            uid=f"G2{variant.title()}",
+            model_id=f"g2_{variant}",
+            variant=variant,
+            fpath=str(path),
+            root_link=root,
+            min_opening_width=0.013,
+            max_opening_width=0.087,
+            collision_links=tuple(
+                link.attrib["name"] for link in tree.findall("link[collision]")
+            ),
+            pad_links=(prefix + "inner_link4", prefix + "outer_link4"),
+            control_parts={"eef": names},
+            solver_cfg={},
+            joint_commands={"open": opened, "grasp": dict.fromkeys(names, 0.0)},
+            root_props=robot.root_props,
+            link_attrs=robot.link_attrs,
+            joint_drive_props=JointDrivePropertiesCfg.from_dict(drives),
+            default_root_from_tcp=[
+                [1.0, 0.0, 0.0, 0.0],
+                [0.0, 1.0, 0.0, 0.0],
+                [0.0, 0.0, 1.0, 0.128],
+                [0.0, 0.0, 0.0, 1.0],
+            ],
+            # Measure the gap along base Y on the flatter proximal pad surfaces.
+            root_from_contact_frame=[
+                [0.0, -1.0, 0.0, 0.0],
+                [1.0, 0.0, 0.0, 0.0],
+                [0.0, 0.0, 1.0, 0.100],
+                [0.0, 0.0, 0.0, 1.0],
+            ],
+        )
 
     def _prepare_effort_overrides(self, init_dict: dict[str, Any]) -> None:
         """Let explicit caller rules replace the selected model effort caps."""
@@ -177,8 +262,9 @@ class AgibotG2Cfg(RobotCfg):
             )
             for side, label in (("left", "l"), ("right", "r"))
         }
-        # Source-authored torso/head/arm/leader gains. Followers are constrained
-        # by mimic lowering and must not receive competing position drives.
+        # Keep the source arm, torso and head gains. The full-close hand
+        # command needs a compliant leader so contact can stop the fingers.
+        # Mimic constraints carry the load without competing follower drives.
         stiffness = {
             "torso": 1e5,
             "head": 1e3,
@@ -218,21 +304,73 @@ class AgibotG2Cfg(RobotCfg):
                 stiffness[joint], damping[joint] = kp, kd
                 max_effort[joint] = effort
             leader = self.control_parts[f"{side}_eef"][0]
-            stiffness[leader], damping[leader], modes[leader] = 1000.0, 10.0, "position"
+            stiffness[leader], damping[leader], modes[leader] = 6.0, 0.32, "position"
         self.joint_drive_props = JointDrivePropertiesCfg(
             drive_type="force",
             target_mode=modes,
             stiffness=stiffness,
             damping=damping,
             max_effort=max_effort,
+            # Effective inertia conditions the lightweight follower joints.
+            armature={"left_eef": 0.002, "right_eef": 0.002},
         )
         self.root_props = ArticulationRootPropertiesCfg(
             fixed_base=True,
             self_collision_enabled=False,
             min_position_iters=16,
             min_velocity_iters=4,
+            newton_mimic_solref=(0.005, 1.0),
+            newton_mimic_solimp=(0.999, 0.9999, 0.001, 0.5, 2.0),
         )
         self.attrs = RigidBodyPhysicsCfg()
+        # Keep caller-defined contact groups in charge of their own pads.
+        pads = [
+            f"gripper_{side}_{finger}_link4"
+            for side in ("l", "r")
+            for finger in ("inner", "outer")
+        ]
+        groups = (init_dict or {}).get("link_attrs")
+        if isinstance(groups, Mapping):
+            for name, group in groups.items():
+                if name == "omnipicker_pads":
+                    continue
+                patterns = (
+                    group.get("link_names_expr", ())
+                    if isinstance(group, Mapping)
+                    else getattr(group, "link_names_expr", ())
+                )
+                if isinstance(patterns, str):
+                    patterns = [patterns]
+                pads = [
+                    pad
+                    for pad in pads
+                    if not any(re.fullmatch(pattern, pad) for pattern in patterns)
+                ]
+        self.link_attrs = {
+            "omnipicker_pads": LinkPhysicsOverrideCfg(
+                link_names_expr=["gripper_[lr]_(inner|outer)_link4"],
+                attrs=RigidBodyPhysicsCfg(
+                    # Use the pad surface as the rest plane to keep contact
+                    # under lateral motion on the Default backend.
+                    collision_props=NewtonCollisionPropertiesCfg(
+                        contact_offset=0.002, rest_offset=0.0, condim=6, priority=1
+                    ),
+                    material_props=NewtonRigidBodyMaterialCfg(
+                        static_friction=1.2,
+                        dynamic_friction=1.2,
+                        solimp=(0.995, 0.9999, 0.001, 0.5, 2.0),
+                        ke=40000.0,
+                        kd=400.0,
+                        torsional_friction=0.1,
+                        rolling_friction=0.01,
+                    ),
+                ),
+            )
+        }
+        if not pads:
+            self.link_attrs = None
+        elif len(pads) < 4:
+            self.link_attrs["omnipicker_pads"].link_names_expr = pads
         # Source wheel centers are at Z=0.03 m with 0.07 m collision radii.
         # Raise the fixed root 4 cm plus 1 mm clearance above the default ground.
         self.init_pos = [0.0, 0.0, 0.041]

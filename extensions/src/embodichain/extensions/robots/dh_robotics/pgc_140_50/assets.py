@@ -89,14 +89,17 @@ class DH_PGC_140_50_M(EmbodiChainDataset):
         data_root: Optional cache root; defaults to ``EMBODICHAIN_DATA_ROOT``.
     """
 
+    cache_prefix = "DH_PGC_140_50_M_visacd_v1"
+
     def __init__(self, data_root: str | None = None) -> None:
         data_descriptor = o3d.data.DataDescriptor(
             os.path.join(
-                EMBODICHAIN_DOWNLOAD_PREFIX, _EEF_ASSET_DIRECTORY, "DH_PGC_140_50_M.zip"
+                EMBODICHAIN_DOWNLOAD_PREFIX,
+                _EEF_ASSET_DIRECTORY,
+                "DH_PGC_140_50_M_visacd_v1.zip",
             ),
-            "3a9ab5f32639e03afb38dc033b44bb62",
+            "89b6a7600ec86e01b673b8b1bcb0469d",
         )
-        prefix = type(self).__name__
         path = EMBODICHAIN_DEFAULT_DATA_ROOT if data_root is None else data_root
 
-        super().__init__(prefix, data_descriptor, path)
+        super().__init__(self.cache_prefix, data_descriptor, path)

@@ -82,7 +82,7 @@ def test_atomic_cli_plans_and_replays_nominal_scene(
         str(output),
     ]
     log_path = tmp_path / f"{skill}_{robot}.log"
-    # HandOver can run 64,000 physical grasp trials before the first replay.
+    # HandOver can run 8,000 physical grasp trials before the first replay.
     run_atomic_example(command, log_path, timeout=2400 if skill == "handover" else 600)
     manifest = json.loads((output / "expansion_manifest.json").read_text())
     assert manifest["status"] == "executed"

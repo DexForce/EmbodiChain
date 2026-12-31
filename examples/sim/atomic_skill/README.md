@@ -38,6 +38,8 @@ scenes currently require UR5. Unsupported selectors fail before simulation.
 The standalone cube PickUp prepares physical labels for the mounted hand before
 planning. The first run validates candidates on the cube mesh. Repeating the
 same command reuses the labels. Add `--force_reannotate` to regenerate them.
+On the Default backend, UR5 and Franka prepare top-down grasps for the
+upright cube in Place. The standalone PickUp still supports custom approaches.
 
 ```bash
 python -m examples.sim.atomic_skill.pickup --robot ur5 --headless --renderer no-render
@@ -263,12 +265,23 @@ minutes. Open the video and compare pickup, transfer and placement.
 embodichain run-example sim/atomic_skill/handover --n_sample 256 --headless --auto_play --auto_play_video_path outputs/handover.mp4
 ```
 
-The HandOver can scene uses Robotiq 2F-140. The standalone horizontal-stick
-variant selects two DH PGC-140-50 grippers, their short-pad TCPs and a 50 mm
-grasp model. The stick rests with its local +Z face on the table. Its
-pickup accepts approaches within 25° of vertical so the oblique end grasps
-remain eligible. The receiving hand releases 12 mm above the measured
-resting height to limit rolling. Run it with either planner.
+The HandOver can scene uses Robotiq 2F-140. On the Default backend, UR5
+and Franka prepare labels at eight headings 45° apart, each tilted 30°
+below horizontal to match the two arms' approaches.
+
+The standalone horizontal-stick variant uses two DH PGC-140-50 grippers,
+their short-pad TCPs and a 50 mm grasp model. The stick rests with its local
++Z face on the table. Both hands must grasp outside the central 20% of the
+stick.
+
+With UR5 on Default, the receiver starts to one side so its palm can clear
+the stick. Label preparation favors jaw alignment over proximity to the
+center. It samples a vertical approach and two rings of directions tilted
+50° and 70° below horizontal. The pickup arm approaches within 8° of
+vertical to limit twist. Playback uses 32 substeps per 10 ms, and the
+receiver opens 4 mm above the measured resting height to limit rolling.
+Other horizontal-stick configurations use a 25° pickup cone and 12 mm
+release clearance. Run the scene with either planner.
 
 ```bash
 embodichain run-example sim/atomic_skill/handover --is_horizontal --planner trapezoidal --headless --auto_play
@@ -410,8 +423,9 @@ reason and release simulation/recording resources.
 ### Physical regression tests
 
 Each measured scene starts with a fresh label directory.
-The regular GPU cases use a smaller sampling budget for PickUp and the
-upright can. Include the slow cases for full-budget can and stick handoffs.
+The regular GPU cases sample top-down grasps for PickUp and four diagonal
+headings on one placement for the upright can. Include the slow cases for
+full-budget can and stick handoffs.
 
 ```bash
 python -m pytest --run-gpu -m gpu -q tests/examples/atomic_skill/test_grasp_outcomes.py

@@ -1,5 +1,6 @@
 <?xml version="1.0"?>
 <!-- Derived from AgiBot Genie G2, Apache-2.0. See LICENSE and source.lock.json. -->
+<!-- OmniPicker link2 collision and inertial proxies derived by EmbodiChain. -->
 <robot name="g2_crs_omnipicker">
   <material name="default">
     <color rgba="0.752941176470588 0.752941176470588 0.752941176470588 1" />
@@ -1053,9 +1054,9 @@
   </joint>
   <link name="gripper_l_inner_link2">
     <inertial>
-      <origin rpy="0.00083638041 -0.0068908483 -0.3308201" xyz="0.014869 -0.0036066 0.00029307" />
+      <origin rpy="0 0 0" xyz="-0.0158394484602 0.00651658256998 6.59977321082e-05" />
       <mass value="0.022591" />
-      <inertia ixx="4.8113168e-06" ixy="0" ixz="0" iyy="2.9805385e-05" iyz="0" izz="2.5403463e-05" />
+      <inertia ixx="5.62439057371e-06" ixy="5.13230397747e-07" ixz="-7.80259815951e-09" iyy="7.23470235636e-06" iyz="-1.59597050689e-10" izz="2.34994822866e-06" />
     </inertial>
     <visual>
       <origin rpy="0 0 0" xyz="0 0 0" />
@@ -1063,10 +1064,10 @@
         <mesh filename="meshes/gripper/omnipicker/inner_link2.dae" />
       </geometry>
     </visual>
-    <collision name="gripper_l_inner_link2_convex_0">
+    <collision name="gripper_l_inner_link2_visacd">
       <origin rpy="0 0 0" xyz="0 0 0" />
       <geometry>
-        <mesh filename="meshes/gripper/omnipicker/convex/inner_link2.STL" />
+        <mesh filename="meshes/gripper/omnipicker/convex/inner_link2_visacd.obj" />
       </geometry>
     </collision>
   </link>
@@ -1161,9 +1162,9 @@
   </joint>
   <link name="gripper_l_outer_link2">
     <inertial>
-      <origin rpy="0.0016738527 -0.011168778 0.33285961" xyz="0.016268 0.0040555 0.00030323" />
+      <origin rpy="0 0 0" xyz="-0.0148882946963 -0.00628261844249 1.7830979144e-05" />
       <mass value="0.025142" />
-      <inertia ixx="6.6962753e-06" ixy="0" ixz="0" iyy="3.5571481e-05" iyz="0" izz="2.9443722e-05" />
+      <inertia ixx="7.21931909516e-06" ixy="-5.65149157409e-07" ixz="-4.79152363082e-10" iyy="8.9205576467e-06" iyz="2.58467570546e-09" izz="2.52932200718e-06" />
     </inertial>
     <visual>
       <origin rpy="0 0 0" xyz="0 0 0" />
@@ -1171,10 +1172,10 @@
         <mesh filename="meshes/gripper/omnipicker/outer_link2.dae" />
       </geometry>
     </visual>
-    <collision name="gripper_l_outer_link2_convex_0">
+    <collision name="gripper_l_outer_link2_visacd">
       <origin rpy="0 0 0" xyz="0 0 0" />
       <geometry>
-        <mesh filename="meshes/gripper/omnipicker/convex/outer_link2.STL" />
+        <mesh filename="meshes/gripper/omnipicker/convex/outer_link2_visacd.obj" />
       </geometry>
     </collision>
   </link>
@@ -1318,9 +1319,9 @@
   </joint>
   <link name="gripper_r_inner_link2">
     <inertial>
-      <origin rpy="0.00083638041 -0.0068908483 -0.3308201" xyz="0.014869 -0.0036066 0.00029307" />
+      <origin rpy="0 0 0" xyz="-0.0158394484602 0.00651658256998 6.59977321082e-05" />
       <mass value="0.022591" />
-      <inertia ixx="4.8113168e-06" ixy="0" ixz="0" iyy="2.9805385e-05" iyz="0" izz="2.5403463e-05" />
+      <inertia ixx="5.62439057371e-06" ixy="5.13230397747e-07" ixz="-7.80259815951e-09" iyy="7.23470235636e-06" iyz="-1.59597050689e-10" izz="2.34994822866e-06" />
     </inertial>
     <visual>
       <origin rpy="0 0 0" xyz="0 0 0" />
@@ -1328,10 +1329,10 @@
         <mesh filename="meshes/gripper/omnipicker/inner_link2.dae" />
       </geometry>
     </visual>
-    <collision name="gripper_r_inner_link2_convex_0">
+    <collision name="gripper_r_inner_link2_visacd">
       <origin rpy="0 0 0" xyz="0 0 0" />
       <geometry>
-        <mesh filename="meshes/gripper/omnipicker/convex/inner_link2.STL" />
+        <mesh filename="meshes/gripper/omnipicker/convex/inner_link2_visacd.obj" />
       </geometry>
     </collision>
   </link>
@@ -1426,9 +1427,9 @@
   </joint>
   <link name="gripper_r_outer_link2">
     <inertial>
-      <origin rpy="0.0016738527 -0.011168778 0.33285961" xyz="0.016268 0.0040555 0.00030323" />
+      <origin rpy="0 0 0" xyz="-0.0148882946963 -0.00628261844249 1.7830979144e-05" />
       <mass value="0.025142" />
-      <inertia ixx="6.6962753e-06" ixy="0" ixz="0" iyy="3.5571481e-05" iyz="0" izz="2.9443722e-05" />
+      <inertia ixx="7.21931909516e-06" ixy="-5.65149157409e-07" ixz="-4.79152363082e-10" iyy="8.9205576467e-06" iyz="2.58467570546e-09" izz="2.52932200718e-06" />
     </inertial>
     <visual>
       <origin rpy="0 0 0" xyz="0 0 0" />
@@ -1436,10 +1437,10 @@
         <mesh filename="meshes/gripper/omnipicker/outer_link2.dae" />
       </geometry>
     </visual>
-    <collision name="gripper_r_outer_link2_convex_0">
+    <collision name="gripper_r_outer_link2_visacd">
       <origin rpy="0 0 0" xyz="0 0 0" />
       <geometry>
-        <mesh filename="meshes/gripper/omnipicker/convex/outer_link2.STL" />
+        <mesh filename="meshes/gripper/omnipicker/convex/outer_link2_visacd.obj" />
       </geometry>
     </collision>
   </link>

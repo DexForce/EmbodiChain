@@ -139,10 +139,17 @@ def _write_handover_labels(env: Any, output_dir: Path) -> None:
                 vertices, triangles, target.validation_attrs, source.pose_adjustment
             )
             # Match every physical input with the recording, including the scaled
-            # mesh, collision shape, hand commands and TCP. The installed engine
-            # version can differ from the one used to validate the fixture.
+            # mesh, collision shape, hand commands and TCP. This replay uses
+            # archived commands from the recorded engine and validator revision.
             recorded_key = _cache_key(
-                urdf, vertices, triangles, signature | {"engine": recorded["engine"]}
+                urdf,
+                vertices,
+                triangles,
+                signature
+                | {
+                    "engine": recorded["engine"],
+                    "schema": recorded["validation_revision"],
+                },
             )
             labels = recorded["labels"][recorded_key].copy()
             for field in ("grasp_pose", "open_length", "target_gap", "close_qpos"):

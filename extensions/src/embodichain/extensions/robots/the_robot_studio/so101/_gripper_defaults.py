@@ -69,6 +69,27 @@ def get_gripper_defaults(variant: str | None = None) -> dict[str, object]:
         "root_from_contact_frame": root_from_contact_frame,
         "collision_links": links,
         "pad_links": links.copy(),
+        # With a single mesh contact per jaw, the block can pivot even
+        # while both pads carry a normal force. Keep this Newton-only.
+        "link_attrs": {
+            "jaw_contacts": {
+                "link_names_expr": links.copy(),
+                "attrs": {
+                    "collision_props": {
+                        "backend": "newton",
+                        "priority": 1,
+                        "condim": 6,
+                    },
+                    "material_props": {
+                        "backend": "newton",
+                        "solref": [0.005, 1.0],
+                        "solimp": [0.995, 0.9999, 0.001, 0.5, 2.0],
+                        "torsional_friction": 0.02,
+                        "rolling_friction": 0.005,
+                    },
+                },
+            },
+        },
         "min_opening_width": 0.020,
         "max_opening_width": 0.032,
         "control_parts": {"eef": ["gripper"]},

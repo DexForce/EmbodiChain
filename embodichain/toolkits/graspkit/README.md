@@ -171,26 +171,27 @@ remain separate, preserving their existing samples and provenance.
 
 ## Versioned geometry sources
 
-The source archives are the official assets selected by
-the asset registry and `extensions/src/embodichain/extensions/robots/`, pinned here to dataset revision
-`48317bd8733182f36d306cc2a7a60ae5e47ed2c9`. Their MD5 checksums were verified
-against the download registry. These presets
-describe those simulation assets; the CobotMagic V70 variant needs its own ID.
+The asset registry selects the source archives. Historical links below use
+dataset revision `48317bd8733182f36d306cc2a7a60ae5e47ed2c9`. Franka V5 and
+Robotiq V3 use versioned filenames and the checksums below. CobotMagic V70
+needs its own ID.
 
 ### Franka Panda hand
 
-Source: [FrankaV4.zip](https://huggingface.co/datasets/DexForceAI/embodichain_data/blob/48317bd8733182f36d306cc2a7a60ae5e47ed2c9/robot_assets/FrankaV4.zip).
-Archive MD5: `0c613d884798e8b084604381641cc8e1`.
+Source [FrankaV5.zip](https://huggingface.co/datasets/DexForceAI/embodichain_data/blob/main/robot_assets/FrankaV5.zip)
+with MD5 `8582a7ef93986f9d27e3e6893f026d3d`.
 
 URDF: `Panda/PandaWithHand.urdf`, SHA-256
-`a4a2d3265dadd69c4c7d8ed9238ae44494c217db6f66f586fcc40e8754ce2315`.
+`078c64747bb7958b18e017711e5d8ef31f571f17c06b6f95394fa56ce7d69b32`.
 The packaged Panda model names its hand links `fr3_*` and selects the white
 Franka Hand meshes. Both finger joints declare 0–0.04 m travel, giving the
 nominal 0.08 m full opening. The finger joints open along hand-frame Y and
 approach along hand-frame Z. Their mesh origins and offsets are retained in
-the collision template.
+the collision template. V5 uses seven `finger_*.stl` parts per finger.
+Three follow the carrier and four preserve the intersecting pad grooves.
+The original `finger.stl` remains a reference mesh.
 
-Collision meshes under `Panda/meshes/robot_ee/franka_hand_white/collision/`:
+Reference meshes under `Panda/meshes/robot_ee/franka_hand_white/collision/`:
 
 | File | Measured extent (m) | SHA-256 |
 | --- | --- | --- |
@@ -281,8 +282,8 @@ These are simulation mesh dimensions, not hardware specifications.
 ## Robotiq 2F-85
 
 The `robotiq_2f85` aperture model uses a 1 mm planning cutoff and 85 mm maximum
-opening. Full open-hand collision geometry is read from `Robotiq_V2.zip`
-(MD5 `9bcbf92946b200c903938d59323e7b2c`), including all linkage meshes and the
+opening. Full open-hand collision geometry is read from `Robotiq_V3.zip`
+(MD5 `d1255635da8021c16bd66c7d4c22d380`), including all linkage meshes and the
 authored box-shaped rubber pads. It does not fit scalar envelopes to meshes.
 The nominal root-to-TCP is Z=0.15 m, native Y opens, and canonical X opens;
 `root_from_tcp` can explicitly supply another calibrated runtime TCP without

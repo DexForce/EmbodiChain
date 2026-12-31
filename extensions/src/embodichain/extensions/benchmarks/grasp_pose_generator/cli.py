@@ -81,7 +81,7 @@ _BASE_PROTOCOL = dict(
     clearance_m=0.02,
     hold_s=_HOLD_STEPS * _PHYSICS_DT_S,
     physics_dt_s=_PHYSICS_DT_S,
-    solver_substeps=4,
+    solver_substeps=32,
 )
 _DISTURBANCE_PROTOCOL = dict(
     amplitude_m=0.03,
@@ -559,8 +559,7 @@ def _run_case(spec, method, source, root, out, args):
 
     enable_disturbance = _enable_disturbance(spec)
     spec = dict(spec, enable_disturbance=enable_disturbance)
-    # Only effective DexUni settings enter the fingerprint. Explicit defaults and
-    # PhysX runs can reuse their existing results.
+    # Only effective DexUni settings enter the fingerprint.
     configured = spec.pop("dexuni", {})
     dexuni = (
         _dexuni_settings(spec["gripper"], configured)
@@ -610,6 +609,8 @@ def _run_case(spec, method, source, root, out, args):
         "version": _PROTOCOL_VERSION,
         "candidate_limit": candidate_limit,
         "arena_limit": args.num_envs,
+        # Include the effective integration resolution even without a hand override.
+        "solver_substeps": _BASE_PROTOCOL["solver_substeps"],
         **_physics_protocol(args.physics, pair_capacity, dexuni=dexuni),
         "gripper_defaults": defaults,
         "dexsim": version("dexsim-engine"),
@@ -619,7 +620,7 @@ def _run_case(spec, method, source, root, out, args):
     if gripper_urdf is not None:
         protocol["gripper_files"] = gripper_files
     closing = _closing_settings(args, source is None)
-    # Fixed commands keep their v10 keys, including pose-only external cases.
+    # Only width-based closing adds a preload policy to the checkpoint key.
     if closing["closing_mode"] == "open_length":
         protocol.update(closing)
     case["protocol"] = _trial_protocol(

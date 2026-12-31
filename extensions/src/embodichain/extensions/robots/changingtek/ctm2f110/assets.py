@@ -54,14 +54,17 @@ class ZH_CTM2F110(EmbodiChainDataset):
         data_root: Optional cache root; defaults to ``EMBODICHAIN_DATA_ROOT``.
     """
 
+    cache_prefix = "ZH_CTM2F110_inertia_v1"
+
     def __init__(self, data_root: str | None = None) -> None:
         data_descriptor = o3d.data.DataDescriptor(
             os.path.join(
-                EMBODICHAIN_DOWNLOAD_PREFIX, _EEF_ASSET_DIRECTORY, "ZH_CTM2F110.zip"
+                EMBODICHAIN_DOWNLOAD_PREFIX,
+                _EEF_ASSET_DIRECTORY,
+                "ZH_CTM2F110_inertia_v1.zip",
             ),
-            "0e7c3310425609797fe010b2a76fe465",
+            "0593d6ec2d9f46bbb0795f8f8448a797",
         )
-        prefix = type(self).__name__
         path = EMBODICHAIN_DEFAULT_DATA_ROOT if data_root is None else data_root
 
-        super().__init__(prefix, data_descriptor, path)
+        super().__init__(self.cache_prefix, data_descriptor, path)

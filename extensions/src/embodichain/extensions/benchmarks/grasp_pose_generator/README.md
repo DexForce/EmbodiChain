@@ -319,14 +319,14 @@ suite. Newton derives each link's center of mass and inertia tensor from
 its collision shapes at uniform density, scaled to the specified mass.
 The gripper's `pad_links` select the two links. On Robotiq hands these are
 the inner finger pads. The Marvin retains a separate scale correction for
-its base (about 0.57 kg). Both Marvin variants use four solver substeps per 10 ms.
+its base (about 0.57 kg). Both Marvin variants use 32 solver substeps per 10 ms.
 
 Both Robotiq hands use 16 substeps per 10 ms. Their DexUni settings limit
 each driven joint to 0.4 N·m and use a stiffer pad response to prevent the
 fingers from ejecting light targets during closure. The pad and joint settings
 are independent for the 2F-85 and 2F-140.
 
-Franka, DH, CobotMagic and Pika use four substeps with
+Franka, DH, CobotMagic and Pika use 32 substeps with
 `pad_solref=[-30000, -350]` to reduce sustained fingertip penetration.
 
 SO101 uses 16 substeps per 10 ms, stiffness of 15 N·m/rad and damping of
@@ -366,7 +366,7 @@ a new checkpoint with `--resume`.
   Negative entries use MuJoCo's direct stiffness and damping format.
   Use `null` to retain the source pad material.
 - `solver_substeps` sets the number of integration steps per 10 ms. The
-  common default is four. `stiffness`, `damping` and `max_effort` within
+  common default is 32 for PhysX and DexUni. `stiffness`, `damping` and `max_effort` within
   `dexuni` override the hand drive settings for this solver. Damping is
   expressed in N·s/m for prismatic joints or N·m·s/rad for revolute joints.
 
@@ -444,8 +444,9 @@ Each object-instance/gripper/placement/seed/method
 case freezes its ranked poses before validation. A checkpoint includes the
 protocol version, backend, asset fingerprints, settings and candidate/arena limits.
 For generated poses, `--resume` also matches the closing mode and effective
-preload ratio. Partial runs reuse the saved joint commands by rank. Fixed
-mode and external poses retain their original v10 checkpoint keys. When
+preload ratio. Partial runs reuse the saved joint commands by rank. The
+checkpoint key now includes the effective solver substep count on both
+backends. Cases using the previous four-substep default run again. When
 reusing an output directory across policies, select the current files by
 `case_inventory[].trial_id_prefix` in `report.json`. The DexUni checkpoint
 key includes the VisACD target collision policy and the coupling setting.

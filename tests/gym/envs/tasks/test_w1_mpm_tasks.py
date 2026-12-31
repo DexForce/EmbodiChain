@@ -130,14 +130,24 @@ def test_w1_workbench_task_resolves_and_preflights(
             "(?:LEFT|RIGHT)_JOINT[78]": 50.0,
             "dough_roller_axle": 0.00015,
         }
+    pads = cfg.robot.link_attrs["v100_pads"]
+    assert set(pads.link_names_expr) == {
+        "left_link7",
+        "left_link8",
+        "right_link7",
+        "right_link8",
+    }
+    assert pads.attrs.collision_props.condim == 4
+    assert pads.attrs.material_props.torsional_friction == 0.01
+    assert pads.attrs.material_props.dynamic_friction is None
     if task == "cut_bread":
-        assert set(cfg.robot.link_attrs) == {"knife_handle", "knife_blade"}
+        assert set(cfg.robot.link_attrs) == {"knife_handle", "knife_blade", "v100_pads"}
         blade = cfg.robot.link_attrs["knife_blade"].attrs
         assert blade.mass_props.mass == pytest.approx(0.17488333110803905)
         assert blade.collision_props.has_particle_collision is True
         assert blade.material_props.dynamic_friction == pytest.approx(0.03)
     else:
-        assert not cfg.robot.link_attrs
+        assert set(cfg.robot.link_attrs) == {"v100_pads"}
     assert [volume.uid for volume in cfg.deformable_object] == [material_uid]
     assert (material_uid, "mass") in cfg.mpm_metrics
     registration = spec.task_program_registration

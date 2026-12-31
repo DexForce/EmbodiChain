@@ -109,7 +109,7 @@ information and ask the asset maintainer to confirm it.
 For example, the current `BrainCoHandRevo1` inputs use
 `BrainCoRightHand/BrainCoRightHand.urdf` and `BrainCoRightHand/Collision/*.obj`.
 The [registered definition](../../../../extensions/src/embodichain/extensions/robots/brainco/revo1/assets.py)
-points to `eef_assets/BrainCoHandRevo01.zip` in the
+points to `eef_assets/BrainCoHandRevo01_visacd_v1.zip` in the
 [DexForceAI/embodichain_data dataset on main](https://huggingface.co/datasets/DexForceAI/embodichain_data/tree/main/eef_assets).
 Preserve both hands and their relative paths. An authorized maintainer submits
 the revised asset, synchronizes the descriptor checksum and provenance record,

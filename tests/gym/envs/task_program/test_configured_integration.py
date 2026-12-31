@@ -1009,6 +1009,51 @@ def test_mounted_leader_override_moves_native_mimic_in_validation(
     )
 
 
+@pytest.mark.parametrize(
+    ("setting", "value"),
+    [
+        # Robotiq 85 equality settings must work independently of the stabilizer.
+        ("newton_mimic_solref", (0.005, 1.0)),
+        ("newton_mimic_solimp", (0.999, 0.9999, 0.001, 0.5, 2.0)),
+        ("newton_mimic_stabilizer", True),
+    ],
+)
+def test_mounted_mimic_settings_reach_only_newton_label_jobs(
+    handover_label_jobs,
+    setting: str,
+    value: tuple[float, ...] | bool,
+) -> None:
+    from embodichain.lab.sim.affordance.grasp.labeling import _resolve_hand
+    from embodichain.lab.sim.cfg import ArticulationRootPropertiesCfg
+
+    robot, key, jobs = (
+        handover_label_jobs.robot,
+        handover_label_jobs.key,
+        handover_label_jobs.jobs,
+    )
+    default_key = key("left_eef")
+    assert "root_props" not in jobs[-1]["config"]["gripper"]["description"]
+    robot.body_data = SimpleNamespace(is_newton_backend=True)
+    baseline = key("left_eef")
+    assert "root_props" not in jobs[-1]["config"]["gripper"]["description"]
+
+    setattr(robot.cfg.root_props, setting, value)
+    assert key("left_eef") != baseline
+    job = jobs[-1]
+    hand, _ = _resolve_hand(job["config"]["gripper"], Path(job["urdf"]))
+    assert isinstance(hand.root_props, ArticulationRootPropertiesCfg)
+    assert hand.root_props.fixed_base is True
+    actual = getattr(hand.root_props, setting)
+    if isinstance(value, tuple):
+        assert tuple(actual) == value
+        assert hand.root_props.newton_mimic_stabilizer is False
+    else:
+        assert actual is value
+
+    robot.body_data.is_newton_backend = False
+    assert key("left_eef") == default_key
+
+
 def test_validation_worker_compiles_newton_passive_damping(
     handover_label_jobs,
     tmp_path: Path,
@@ -1204,7 +1249,8 @@ def test_execution_policy_overrides_are_closed_and_use_existing_value_validation
 def test_configured_workbench_program_overrides(filename: str) -> None:
     """Both SO101 deployments calibrate the workbench's three-round program."""
     path = _CONFIG_DIRECTORY / "repeated_pick_place" / filename
-    config = load_config(path)["task_program"]
+    scene = load_config(path)
+    config = scene["task_program"]
     selector = config["program"]
     assert selector["component"] == "task_program/program.workbench.yaml"
     assert config["execution_policy"] == "task_program/execution_policy.so101.yaml"
@@ -1218,6 +1264,14 @@ def test_configured_workbench_program_overrides(filename: str) -> None:
 
     assert program.program_id == workbench.program_id
     assert program.program.count == workbench.program.count == 3
+    # The hinged jaw tilts the TCP. Both stations must be straight ahead
+    # for the five-axis arm to reach them with that tilt.
+    robot = _physical_components(path, scene).config["robot"]
+    assert tuple(robot["init_rot"]) == (0.0, 0.0, 90.0)
+    base_x, base_y, _ = robot["init_pos"]
+    for pose in program.targets["rest_pose"].values:
+        assert pose.position[0] == base_x
+        assert pose.position[1] > base_y
     for name, z in (("drop_pose", 0.0995), ("rest_pose", 0.0925)):
         assert [pose.position for pose in program.targets[name].values] == [
             (0.239, 0.052, z),
@@ -5592,10 +5646,18 @@ def test_unrelated_task_program_identities_keep_pre_cable_program_values():
     declaration["runtime_services"]["grasp_pose_generator_overrides"] = {
         part: {"closing_mode": "fixed"} for part in ("left_eef", "right_eef")
     }
+    # Both grasp generators include the PGI URDF digest in the integration
+    # fingerprint. Keep the pre-cable asset identity with the archived options.
+    profile = deepcopy(physical.embodiment_skill_profile)
+    assert profile is not None
+    generators = profile["runtime_services"]["grasp_pose_generators"]
+    pgi_sha256 = "09997a476916af8a9bca51d2cb110bd044275eec6a0707ab84d4bc67c2476b1f"
+    for part in ("left_eef", "right_eef"):
+        generators[part]["gripper"]["source_sha256"] = pgi_sha256
     config["task_program"]["integration"] = {"inline": declaration}
     deployment = _load_configured_task_program_deployment(
         task_program=config["task_program"],
-        skill_profile=physical.embodiment_skill_profile,
+        skill_profile=profile,
         base_dir=path.parent,
     )
     integration = deployment.integration

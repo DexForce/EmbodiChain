@@ -185,16 +185,23 @@ resolve the existing `Panda/Panda.urdf`; embodiments mount the derived hand
 explicitly. Source and derived digests are recorded together.
 
 `FrankaPandaArm` is a separate pinned original-Panda asset in
-`embodichain.extensions.robots.franka.assets`; `FrankaV4` remains the historical FR3 asset.
+`embodichain.extensions.robots.franka.assets`; FR3 uses `FrankaV5.zip`.
+`Franka`, `FrankaRopePads` and `FrankaRj45` share the `FrankaV5` cache.
+The native hand uses seven convex parts per finger. Keep the benchmark copy
+in sync when revising the source. The Robotiq 85 mm linkage parameters now
+come from `Robotiq_V3`. Preserve the Panda arm-base overlay when mounting it.
 The original-Panda derivative normalizes only authored rounded right angles,
 checks the upstream URDF digest and writes derivation evidence under the shared
 dataset lock. Its identity must stay distinct from the FR3 archive; see the
 [vendor provenance](../../../extensions/src/embodichain/extensions/robots/franka/README.md).
 
-`UniversalRobots` selects the V4 archive with corrected UR3/UR3e material
-colors. Its versioned `UniversalRobotsV4` cache directory changes source paths
-so URDF assembly also refreshes previously copied mesh materials; public
-`UniversalRobots/...` asset references remain unchanged.
+`UniversalRobots` selects `robot_assets/UniversalRobots_v5.zip`. V5 updates
+mass, center of mass and central inertia for the six moving links of UR3e,
+UR5, UR5e, UR10 and UR10e in the existing link frames. Preserve each model's
+joint dimensions when converting the manufacturer's DH centers. UR3 and the
+V4 materials are unchanged. The `UniversalRobotsV5` cache prefix and source
+URDF digests refresh assemblies with mounted grippers. Public
+`UniversalRobots/...` references remain unchanged.
 
 Demo classes live in `assets/demo_assets.py` and are exported through the existing
 asset registry. `TabletopFourBases/scene_export` resolves the four-support rigid

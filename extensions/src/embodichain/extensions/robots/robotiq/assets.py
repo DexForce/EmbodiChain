@@ -58,14 +58,15 @@ class Robotiq(EmbodiChainDataset):
         data_root: Optional cache root; defaults to ``EMBODICHAIN_DATA_ROOT``.
     """
 
+    cache_prefix = "Robotiq_V3"
+
     def __init__(self, data_root: str | None = None) -> None:
         data_descriptor = o3d.data.DataDescriptor(
             os.path.join(
-                EMBODICHAIN_DOWNLOAD_PREFIX, _EEF_ASSET_DIRECTORY, "Robotiq_V2.zip"
+                EMBODICHAIN_DOWNLOAD_PREFIX, _EEF_ASSET_DIRECTORY, "Robotiq_V3.zip"
             ),
-            "9bcbf92946b200c903938d59323e7b2c",
+            "d1255635da8021c16bd66c7d4c22d380",
         )
-        prefix = type(self).__name__
         path = EMBODICHAIN_DEFAULT_DATA_ROOT if data_root is None else data_root
 
-        super().__init__(prefix, data_descriptor, path)
+        super().__init__(self.cache_prefix, data_descriptor, path)

@@ -16,7 +16,7 @@ python -m embodichain run-task \
 ```
 
 The deployment defaults to `no-render`. The robot asset is derived from the
-pinned `FrankaV4.zip` bundle with flat finger pads. To populate the asset
+pinned `FrankaV5.zip` bundle with flat finger pads. To populate the asset
 cache ahead of an offline run, use `python -m embodichain data download --name
 FrankaRopePads`. Set `EMBODICHAIN_DATA_ROOT` before launching if you use a different
 cache directory.

@@ -13,7 +13,7 @@
     "drive",
     "collision_checking"
   ],
-  "urdf_sha256": "030cd24e00c25ea856fe2040307905ef58526228da48753a9ba49004c5bc1b6f",
+  "urdf_sha256": "c10b3b5ca6ab8c0890201bc20ec1aa70160bf38b64e6d61d8b65b4f4b5a1165b",
   "files": {
     "genie_sim_robot_model-6d5b2159806ae0e64b432b638e9ee288d8bddc8f/LICENSE": "fe2a94ac8aa581692d25e4dd5f3513875f5457b33f54cd79e2eb33d5afdd459e",
     "genie_sim_robot_model-6d5b2159806ae0e64b432b638e9ee288d8bddc8f/README.md": "2c4d371e6c396b6c98f52bed9e6eeaaecab88542eaa2e764b1fa70804942bae6",
@@ -99,7 +99,9 @@
     "genie_sim_robot_model-6d5b2159806ae0e64b432b638e9ee288d8bddc8f/robots/genie/g2/xacro/common_properties.xacro": "480b9e848312956be3f478a7c803ad6dac14915cd1ecf4a639af3b7ec3ce3d57",
     "genie_sim_robot_model-6d5b2159806ae0e64b432b638e9ee288d8bddc8f/robots/genie/g2/xacro/gripper.omnipicker.urdf.xacro": "b20d8691b03a256ad3481380b71fd1e1eaa11495673f4bf7fd7377f67238d183",
     "genie_sim_robot_model-6d5b2159806ae0e64b432b638e9ee288d8bddc8f/robots/genie/g2/xacro/gripper.swiftpicker.urdf.xacro": "c87d7caafce2a50d18417836db891b2ac4a6d418db89515046b7b25654ee0ab5",
-    "genie_sim_robot_model-6d5b2159806ae0e64b432b638e9ee288d8bddc8f/robots/genie/g2/xacro/gripper.wuji.urdf.xacro": "7b7c556cdc68686fc7b942c711dee2e6cce190d318e16afe6ad013022c285d9e"
+    "genie_sim_robot_model-6d5b2159806ae0e64b432b638e9ee288d8bddc8f/robots/genie/g2/xacro/gripper.wuji.urdf.xacro": "7b7c556cdc68686fc7b942c711dee2e6cce190d318e16afe6ad013022c285d9e",
+    "genie_sim_robot_model-6d5b2159806ae0e64b432b638e9ee288d8bddc8f/robots/genie/g2/meshes/gripper/omnipicker/convex/inner_link2_visacd.obj": "f180ce96f471134d9fccc4b2253d8ffd01145e585eaec74be41aec7bb328443d",
+    "genie_sim_robot_model-6d5b2159806ae0e64b432b638e9ee288d8bddc8f/robots/genie/g2/meshes/gripper/omnipicker/convex/outer_link2_visacd.obj": "cf84b0c7f1d5514f6697d78cf4372f0d2148c52e4ee22c64785214b867c963f3"
   },
   "inertia_repairs": {
     "body_link4": {
@@ -127,6 +129,36 @@
         4.960603415345995e-05
       ],
       "method": "nearest diagonal physical tensor with relative triangle margin 1e-6"
+    }
+  },
+  "omnipicker_link2": {
+    "inner": {
+      "mass_kg": 0.022591,
+      "com": "-0.0158394484602 0.00651658256998 6.59977321082e-05",
+      "inertia": {
+        "ixx": "5.62439057371e-06",
+        "ixy": "5.13230397747e-07",
+        "ixz": "-7.80259815951e-09",
+        "iyy": "7.23470235636e-06",
+        "iyz": "-1.59597050689e-10",
+        "izz": "2.34994822866e-06"
+      },
+      "mesh": "meshes/gripper/omnipicker/convex/inner_link2_visacd.obj",
+      "hull_count": 5
+    },
+    "outer": {
+      "mass_kg": 0.025142,
+      "com": "-0.0148882946963 -0.00628261844249 1.7830979144e-05",
+      "inertia": {
+        "ixx": "7.21931909516e-06",
+        "ixy": "-5.65149157409e-07",
+        "ixz": "-4.79152363082e-10",
+        "iyy": "8.9205576467e-06",
+        "iyz": "2.58467570546e-09",
+        "izz": "2.52932200718e-06"
+      },
+      "mesh": "meshes/gripper/omnipicker/convex/outer_link2_visacd.obj",
+      "hull_count": 5
     }
   }
 }

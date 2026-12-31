@@ -1761,6 +1761,102 @@ def test_ur_robot_from_dict(robot_type):
     assert isinstance(restored.solver_cfg["arm"], URSolverCfg)
 
 
+def test_ur5_assembled_arm_mass_properties() -> None:
+    """Check UR's nominal masses and local centers after URDF assembly."""
+    cfg = URRobotCfg.from_dict({"robot_type": "ur5"})
+    arm = ET.parse(cfg.urdf_cfg.assemble_urdf())
+    # UR5 DH centers expressed in the asset's link frames, in meters.
+    expected = {
+        "shoulder_link": (3.7, [0, 0.00193, -0.02561]),
+        "upper_arm_link": (8.393, [0, -0.02249, 0.2125]),
+        "forearm_link": (2.33, [0, 0.01035, 0.24225]),
+        "wrist_1_link": (1.219, [0, 0.0912, 0.01634]),
+        "wrist_2_link": (1.219, [0, 0.01634, 0.09285]),
+        "wrist_3_link": (0.1879, [0, 0.081141, 0]),
+    }
+    for name, (mass, center) in expected.items():
+        inertial = arm.find(f"link[@name='{name}']/inertial")
+        assert float(inertial.find("mass").get("value")) == pytest.approx(mass)
+        xyz = np.fromstring(inertial.find("origin").get("xyz"), sep=" ")
+        np.testing.assert_allclose(xyz, center, atol=1e-7, err_msg=name)
+        if name.startswith("wrist_"):
+            # Each wrist fits within 85 mm of its center of mass. V4's
+            # largest radii of gyration were over 400 mm.
+            inertia = inertial.find("inertia")
+            diagonal = [float(inertia.get(key)) for key in ("ixx", "iyy", "izz")]
+            assert 0 < min(diagonal) <= max(diagonal) < mass * 0.085**2, name
+
+
+@pytest.mark.parametrize(
+    ("robot_type", "masses", "forearm_com", "forearm_iyz"),
+    [
+        (
+            "ur3e",
+            (1.98, 3.4445, 1.437, 0.871, 0.805, 0.261),
+            (0, -0.0032, 0.163),
+            3.31e-5,
+        ),
+        (
+            "ur5e",
+            (3.761, 8.058, 2.846, 1.37, 1.3, 0.365),
+            (0, 0.0195, 0.242),
+            -0.00137272,
+        ),
+        ("ur10", (7.1, 12.7, 4.27, 2.0, 2.0, 0.365), (0, 0.018959, 0.3323), -0.00916),
+        (
+            "ur10e",
+            (7.369, 13.051, 3.989, 2.1, 1.98, 0.615),
+            (0, 0.029, 0.331),
+            -0.00916,
+        ),
+    ],
+)
+def test_ur_family_assembled_inertials(
+    robot_type: str,
+    masses: tuple[float, ...],
+    forearm_com: tuple[float, float, float],
+    forearm_iyz: float,
+) -> None:
+    """Check the nominal UR model in joint frames after assembly and URDF parsing."""
+    import pinocchio as pin
+
+    cfg = URRobotCfg.from_dict({"robot_type": robot_type})
+    model = pin.buildModelFromUrdf(str(cfg.urdf_cfg.assemble_urdf()))
+    links = list(model.inertias)[1:]
+    np.testing.assert_allclose([link.mass for link in links], masses)
+    np.testing.assert_allclose(links[2].lever, forearm_com, atol=1e-8)
+    # A diagonal-only export loses the forearm's coupling about the y and z axes.
+    assert links[2].inertia[1, 2] == pytest.approx(forearm_iyz)
+    for link in links:
+        i_min, i_mid, i_max = np.linalg.eigvalsh(link.inertia)
+        assert i_min > 0 and i_max <= i_min + i_mid
+
+
+@pytest.mark.parametrize("variant", ["ur5_dh_pgi_140_80", "ur5_dh_pgi_140_80_rgbd"])
+def test_ur5_pgi_wrist_and_pad_settings_survive_composition(variant: str) -> None:
+    from embodichain.extensions.tasks.configs import get_config_path
+    from embodichain.lab.gym.utils.composition import resolve_gym_components
+    from embodichain.lab.gym.utils.gym_utils import _robot_cfg_from_dict
+    from embodichain.lab.sim.utility.gripper_binding import prepare_robot_grippers
+
+    path = Path(get_config_path(f"components/embodiments/{variant}.yaml"))
+    assembly = resolve_gym_components(
+        {"embodiment": {"component": str(path)}}, base_dir=path.parent
+    )
+    cfg = _robot_cfg_from_dict(assembly.config["robot"])
+    prepare_robot_grippers(cfg)
+    assert cfg.root_props.min_position_iters == 32
+    assert cfg.root_props.min_velocity_iters == 8
+    assert cfg.joint_drive_props.armature["joint4"] == pytest.approx(0.03)
+    pads = cfg.link_attrs["newton_gripper_contacts"].attrs.material_props
+    assert isinstance(pads, NewtonRigidBodyMaterialCfg)
+    assert pads.solref == pytest.approx([0.005, 2.0])
+    assert pads.solimp == pytest.approx([0.99, 0.995, 0.001, 0.5, 2.0])
+    assert pads.solmix == pytest.approx(20.0)
+    bare = URRobotCfg.from_dict({"robot_type": "ur5"})
+    assert not bare.joint_drive_props.armature
+
+
 def test_ur_robot_default_type_is_ur10():
     cfg = URRobotCfg.from_dict({})
     assert cfg.robot_type == "ur10"
@@ -1853,6 +1949,25 @@ def test_original_panda_robotiq_tcp_linkage_limits_and_model_isolation(
     tcp = flange @ torch.tensor(cfg.solver_cfg["arm"].tcp, dtype=flange.dtype)
     torch.testing.assert_close(
         tcp[0, :3, 3], torch.tensor([0.088, 0.0, 0.758]), atol=1e-6, rtol=0
+    )
+    # Keep the mounted inertia and torque cap on all six joints, independent
+    # of the standalone hand's full-closure calibration.
+    from embodichain.robot_registry import resolve_robot_cfg
+
+    hand_cfg = resolve_robot_cfg("RobotiqArg2F85")
+    drives = restored.joint_drive_props
+    assert hand_cfg.joint_drive_props.armature == 0.0001
+    for joint in hand_cfg.control_parts["eef"]:
+        assert drives.max_effort[joint] == hand_cfg.joint_drive_props.max_effort == 0.25
+        assert drives.armature[joint] == 0.001
+    assert (
+        tuple(restored.root_props.newton_mimic_solref)
+        == hand_cfg.root_props.newton_mimic_solref
+    )
+    contacts = "newton_gripper_contacts"
+    assert (
+        tuple(restored.link_attrs[contacts].attrs.material_props.solref)
+        == hand_cfg.link_attrs[contacts].attrs.material_props.solref
     )
     # The embodiment owns the tool while the underlying config owns only arm joints.
     assert set(panda.FrankaCfg.from_dict({"arm_model": "panda"}).control_parts) == {

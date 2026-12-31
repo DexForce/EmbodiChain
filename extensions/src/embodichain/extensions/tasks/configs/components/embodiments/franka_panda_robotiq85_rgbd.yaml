@@ -5,7 +5,7 @@ simulation:
   arm_model: panda
   uid: FrankaPandaRobotiq85
   urdf_cfg:
-    fname: panda_robotiq85_c1b75df16cfc
+    fname: panda_robotiq85_ca96bb8660d4
   init_qpos:
   - 0.0
   - -0.569
@@ -43,216 +43,28 @@ simulation:
     fixed_base: true
     min_position_iters: 64
     min_velocity_iters: 16
+    newton_mimic_solref: [0.005, 1.0]
+    newton_mimic_solimp: [0.999, 0.9999, 0.001, 0.5, 2.0]
   joint_drive_props:
-    stiffness:
-      .*finger_joint|.*knuckle_joint: 200.0
+    # Use the shared 2F-85 drives. Limit wrist oscillation on the loaded arm.
     damping:
-      .*finger_joint|.*knuckle_joint: 5.0
-    max_effort:
-      .*finger_joint|.*knuckle_joint: 0.25
-    max_velocity:
-      .*finger_joint|.*knuckle_joint: 2.0
+      Joint[1-7]: 1000.0
   link_attrs:
-    left_outer_knuckle:
-      link_names_expr:
-      - left_outer_knuckle
+    newton_gripper_contacts:
+      link_names_expr: [left_inner_finger_pad, right_inner_finger_pad]
       attrs:
-        mass_props:
-          mass: 0.00853198276973456
-          com_position:
-          - -0.000200000000003065
-          - 0.0199435877845359
-          - 0.0292245259211331
-          inertia:
-          - - 2.89328108496468e-06
-            - -1.57935047237396e-19
-            - -1.93980378593255e-19
-          - - -1.57935047237396e-19
-            - 1.86719750325683e-06
-            - -1.21858577871575e-06
-          - - -1.93980378593255e-19
-            - -1.21858577871575e-06
-            - 1.2190523890725e-06
-    right_outer_knuckle:
-      link_names_expr:
-      - right_outer_knuckle
-      attrs:
-        mass_props:
-          mass: 0.00853198276973456
-          com_position:
-          - -0.000200000000003065
-          - 0.0199435877845359
-          - 0.0292245259211331
-          inertia:
-          - - 2.89328108496468e-06
-            - -1.57935047237396e-19
-            - -1.93980378593255e-19
-          - - -1.57935047237396e-19
-            - 1.86719750325683e-06
-            - -1.21858577871575e-06
-          - - -1.93980378593255e-19
-            - -1.21858577871575e-06
-            - 1.2190523890725e-06
-    left_outer_finger:
-      link_names_expr:
-      - left_outer_finger
-      attrs:
-        mass_props:
-          mass: 0.022614240507152
-          com_position:
-          - 0.00030115855001899
-          - 0.0373907951953854
-          - -0.0208027427000385
-          inertia:
-          - - 1.52518312458173e-05
-            - 9.76583423954399e-10
-            - -5.43838577022588e-10
-          - - 9.76583423954399e-10
-            - 6.17694243867776e-06
-            - 6.78636130740228e-06
-          - - -5.43838577022588e-10
-            - 6.78636130740228e-06
-            - 1.16494917907219e-05
-    right_outer_finger:
-      link_names_expr:
-      - right_outer_finger
-      attrs:
-        mass_props:
-          mass: 0.022614240507152
-          com_position:
-          - 0.00030115855001899
-          - 0.0373907951953854
-          - -0.0208027427000385
-          inertia:
-          - - 1.52518312458173e-05
-            - 9.76583423954399e-10
-            - -5.43838577022588e-10
-          - - 9.76583423954399e-10
-            - 6.17694243867776e-06
-            - 6.78636130740228e-06
-          - - -5.43838577022588e-10
-            - 6.78636130740228e-06
-            - 1.16494917907219e-05
-    left_inner_knuckle:
-      link_names_expr:
-      - left_inner_knuckle
-      attrs:
-        mass_props:
-          mass: 0.0271177346495152
-          com_position:
-          - 0.000123011831763771
-          - 0.0507850843201817
-          - 0.00103968640075166
-          inertia:
-          - - 2.61910379223783e-05
-            - -2.43616858946493e-07
-            - -6.37789906117122e-09
-          - - -2.43616858946493e-07
-            - 2.8270243746167e-06
-            - -5.37200748039765e-07
-          - - -6.37789906117122e-09
-            - -5.37200748039765e-07
-            - 2.83695868220296e-05
-    right_inner_knuckle:
-      link_names_expr:
-      - right_inner_knuckle
-      attrs:
-        mass_props:
-          mass: 0.0271177346495152
-          com_position:
-          - 0.000123011831763771
-          - 0.0507850843201817
-          - 0.00103968640075166
-          inertia:
-          - - 2.61910379223783e-05
-            - -2.43616858946493e-07
-            - -6.37789906117122e-09
-          - - -2.43616858946493e-07
-            - 2.8270243746167e-06
-            - -5.37200748039765e-07
-          - - -6.37789906117122e-09
-            - -5.37200748039765e-07
-            - 2.83695868220296e-05
-    left_inner_finger:
-      link_names_expr:
-      - left_inner_finger
-      attrs:
-        mass_props:
-          mass: 0.0104003125914103
-          com_position:
-          - 0.000299999999999317
-          - 0.0160078233491243
-          - -0.0136945669206257
-          inertia:
-          - - 2.71909453810971e-06
-            - 1.35402465472579e-21
-            - -7.1817349065268e-22
-          - - 1.35402465472579e-21
-            - 7.69100314106116e-07
-            - 6.74715432769696e-07
-          - - -7.1817349065268e-22
-            - 6.74715432769696e-07
-            - 2.30315190420171e-06
-    right_inner_finger:
-      link_names_expr:
-      - right_inner_finger
-      attrs:
-        mass_props:
-          mass: 0.0104003125914103
-          com_position:
-          - 0.000299999999999317
-          - 0.0160078233491243
-          - -0.0136945669206257
-          inertia:
-          - - 2.71909453810971e-06
-            - 1.35402465472579e-21
-            - -7.1817349065268e-22
-          - - 1.35402465472579e-21
-            - 7.69100314106116e-07
-            - 6.74715432769696e-07
-          - - -7.1817349065268e-22
-            - 6.74715432769696e-07
-            - 2.30315190420171e-06
-    left_inner_finger_pad:
-      link_names_expr:
-      - left_inner_finger_pad
-      attrs:
-        mass_props:
-          mass: 0.005
-          com_position:
-          - 0.0
-          - 0.0
-          - 0.0
-          inertia:
-          - - 6.027385416666666e-07
-            - 0.0
-            - 0.0
-          - - 0.0
-            - 7.876041666666667e-07
-            - 0.0
-          - - 0.0
-            - 0.0
-            - 2.1846770833333334e-07
-    right_inner_finger_pad:
-      link_names_expr:
-      - right_inner_finger_pad
-      attrs:
-        mass_props:
-          mass: 0.005
-          com_position:
-          - 0.0
-          - 0.0
-          - 0.0
-          inertia:
-          - - 6.027385416666666e-07
-            - 0.0
-            - 0.0
-          - - 0.0
-            - 7.876041666666667e-07
-            - 0.0
-          - - 0.0
-            - 0.0
-            - 2.1846770833333334e-07
+        collision_props:
+          backend: newton
+          condim: 4
+        material_props:
+          backend: newton
+          static_friction: 1.0
+          dynamic_friction: 1.0
+          torsional_friction: 0.01
+          solref: [0.005, 1.0]
+          solimp: [0.98, 0.99, 0.001, 0.5, 2.0]
+          solmix: 10.0
+    # The 2F-85 URDF supplies all ten finger and linkage inertials.
     base_link:
     arm_base_link:
       link_names_expr:

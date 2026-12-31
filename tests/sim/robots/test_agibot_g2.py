@@ -65,9 +65,21 @@ def test_g2_native_joint_and_mimic_contract() -> None:
             moving[independent[0]].find("limit").get("lower")
         ) == pytest.approx(-np.pi / 4)
         assert float(moving[independent[0]].find("limit").get("upper")) == 0.0
+        drive = cfg.joint_drive_props
+        assert drive.stiffness[independent[0]] == 6.0
+        assert drive.damping[independent[0]] == 0.32
+        assert drive.armature[f"{side}_eef"] == 0.002
         for name in cfg.control_parts[f"{side}_eef"]:
             if name in mimics:
                 assert cfg.joint_drive_props.target_mode[f"{side}_eef"] == "none"
+    assert not cfg.root_props.newton_mimic_stabilizer
+    pads = cfg.link_attrs["omnipicker_pads"].attrs
+    assert pads.collision_props.rest_offset == 0.0
+    assert pads.collision_props.contact_offset == 0.002
+    assert pads.collision_props.condim == 6
+    assert pads.collision_props.priority == 1
+    assert pads.material_props.solimp[0] == 0.995
+    assert pads.material_props.dynamic_friction == 1.2
     for part, names in cfg.control_parts.items():
         for name in names:
             effort = cfg.joint_drive_props.max_effort.get(
@@ -117,7 +129,10 @@ def test_g2_roundtrip_and_local_overrides_do_not_download(
         "uid": "local_g2",
         "root_props": {"fixed_base": False},
         "solver_cfg": {"left_arm": {"tcp": tcp}},
-        "joint_drive_props": {"max_effort": effort_rules},
+        "joint_drive_props": {
+            "max_effort": effort_rules,
+            "armature": {"left_eef": 0.001},
+        },
         "sensors": [],
     }
     original = deepcopy(overrides)
@@ -127,6 +142,8 @@ def test_g2_roundtrip_and_local_overrides_do_not_download(
     assert restored._pk_urdf_path == str(_URDF)
     assert restored.root_props.fixed_base is False
     assert restored.uid == "local_g2"
+    assert restored.joint_drive_props.armature["left_eef"] == 0.001
+    assert restored.joint_drive_props.armature["right_eef"] == 0.002
     np.testing.assert_array_equal(restored.solver_cfg["left_arm"].tcp, tcp)
     from embodichain.lab.sim.spawn.descriptors import _joint_property_matches
 
@@ -149,6 +166,40 @@ def test_g2_roundtrip_and_local_overrides_do_not_download(
         )
         assert actual == expected
     assert overrides == original
+
+
+@pytest.mark.no_sim
+def test_standalone_omnipickers_keep_the_native_stroke_and_pad_frames(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    # Only the joint tree is needed. Keep the subtree extraction offline.
+    tree = ET.parse(_URDF)
+    for mesh in tree.iter("mesh"):
+        mesh.set("filename", str(_URDF.with_name("inner_link2_visacd.obj")))
+    path = tmp_path / "g2.urdf"
+    tree.write(path)
+    monkeypatch.setattr(g2, "get_data_path", lambda _: str(path))
+    for side, prefix in (("left", "gripper_l_"), ("right", "gripper_r_")):
+        hand = AgibotG2Cfg.standalone_gripper(side)
+        links = ET.parse(hand.fpath).findall("link")
+        assert all(link.get("name").startswith(prefix) for link in links)
+        assert set(hand.pad_links) <= set(hand.collision_links)
+        assert hand.default_root_from_tcp[2][3] == 0.128
+        assert hand.root_from_contact_frame[2][3] == 0.100
+        assert np.array_equal(
+            np.asarray(hand.root_from_contact_frame)[:3, 0], [0, 1, 0]
+        )
+        leader, *followers = hand.control_parts["eef"]
+        assert len(followers) == 7
+        assert hand.joint_drive_props.stiffness[leader] == 12.0
+        assert hand.joint_drive_props.damping[leader] == 0.45
+        opened = hand.joint_commands["open"]
+        assert opened[leader] == pytest.approx(-np.pi / 4)
+        for name in followers:
+            mimic = tree.find(f"joint[@name='{name}']/mimic")
+            assert opened[name] == pytest.approx(
+                opened[leader] * float(mimic.get("multiplier"))
+            )
 
 
 @pytest.mark.no_sim

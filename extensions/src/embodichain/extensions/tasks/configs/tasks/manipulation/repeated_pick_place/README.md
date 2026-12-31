@@ -25,17 +25,35 @@ Requesting an unavailable backend fails before simulator construction. A task
 with one `environment.component` uses `--physics` only to confirm that file's
 backend.
 
+The UR10 with the long-finger DH PGC-140-50-M uses the default
+`trajectory_open_loop` policy to plan each pick and place at runtime with
+inverse kinematics. The policy projects grasp and release effects. Check
+the cube's simulated pose after each lift and release to confirm the transfer.
+Both deployments reuse the original program and scenes. The DexUni deployment
+also enables MuJoCo multi-point contacts during grasp validation so that the
+cube rests on a face when generating candidates. For the loaded turn it
+reduces the gains on Joint1 and Joint6, leaves the second finger passive
+under the mimic constraint and adds rolling friction at the pads. Both
+deployments use the full hemisphere of grasp candidates.
+
 | Deployment | Robot component | Physics | Configuration |
 |---|---|---|---|
 | franka | franka_panda | default or newton | `task.franka.yaml` |
 | ur5 | ur5_dh_pgi_140_80 | default or newton | `task.ur5.yaml` |
+| ur10_dh_pgc_140_50_m | ur10_dh_pgc_140_50_m | default | `task.ur10_dh_pgc_140_50_m.yaml` |
+| ur10_dh_pgc_140_50_m_dexuni | ur10_dh_pgc_140_50_m | newton (DexUni) | `task.ur10_dh_pgc_140_50_m.dexuni.yaml` |
 | tianji_marvin | tianji_marvin | default | `task.tianji_marvin.yaml` |
 | dexforce_w1_030_pika | dexforce_w1_030_pika | default | `task.dexforce_w1_030_pika.yaml` |
+| dexforce_w1_030_pika_dexuni | dexforce_w1_030_pika_dexuni | newton (DexUni) | `task.dexforce_w1_030_pika.dexuni.yaml` |
+| dexforce_w1_030_cobotmagic_v100 | dexforce_w1_030_cobotmagic_v100_tabletop | default | `task.dexforce_w1_030_cobotmagic_v100.yaml` |
+| dexforce_w1_030_cobotmagic_v100_dexuni | dexforce_w1_030_cobotmagic_v100_tabletop_dexuni | newton (DexUni) | `task.dexforce_w1_030_cobotmagic_v100.dexuni.yaml` |
 | so101_follower | so101_follower | default | `task.so101_follower.yaml` |
 | so101_follower_dexuni | so101_follower | newton (DexUni) | `task.so101_follower.dexuni.yaml` |
 | dual_franka_robotiq_arg2f_140 | dual_franka_robotiq_arg2f_140 | default | `task.dual_franka_robotiq_arg2f_140.yaml` |
 | dual_ur10_robotiq_arg2f_140 | dual_ur10_robotiq_arg2f_140 | default | `task.dual_ur10_robotiq_arg2f_140.yaml` |
+| dual_ur10_robotiq_arg2f_140_dexuni | dual_ur10_robotiq_arg2f_140 | newton (DexUni) | `task.dual_ur10_robotiq_arg2f_140.dexuni.yaml` |
 | dual_ur10_robotiq_arg2f_140_gensim | dual_ur10_robotiq_arg2f_140_gensim | default | `task.dual_ur10_robotiq_arg2f_140_gensim.yaml` |
+| dual_ur10_robotiq_arg2f_140_gensim_dexuni | dual_ur10_robotiq_arg2f_140_gensim | newton (DexUni) | `task.dual_ur10_robotiq_arg2f_140_gensim.dexuni.yaml` |
 | dual_franka_robotiq_arg2f_140_gensim | dual_franka_robotiq_arg2f_140_gensim | default | `task.dual_franka_robotiq_arg2f_140_gensim.yaml` |
 
 Inspect the available deployments:
@@ -121,6 +139,14 @@ Both SO101 deployments share `task_program/program.workbench.yaml` and
 `task_program/execution_policy.so101.yaml`. Each deployment sets its placement
 poses and validator thresholds in `task_program.program.overrides`.
 
+The base faces along world +Y. Both cube stations lie straight ahead, 150 mm
+and 254 mm from the base. This lets the five-axis arm pitch the wrist to
+match the tilted grasp of the hinged jaw at either station. Keep the stations
+on this line when moving the workbench. Default uses a 30 mm pre-grasp
+distance to keep the fixed jaw clear during approach. DexUni uses 40 mm
+and offsets the TCP by 1.5 mm along the grasp frame's +X axis before
+physical validation. This gives the fixed jaw room to pass the cube.
+
 The SO101 deployments use the integrated fixed and rotating fingers, with an
 independent contact frame and the source `gripper_frame_link` TCP. GraspKit
 generates antipodal candidates for the task's downward approach. The labeler
@@ -128,14 +154,22 @@ tests closure and retention before `PickUp` ranks the reachable poses. Run
 both stages on CUDA.
 
 ```bash
-task=embodichain/extensions/tasks/configs/tasks/manipulation/repeated_pick_place/task.so101_follower.yaml
+task=extensions/src/embodichain/extensions/tasks/configs/tasks/manipulation/repeated_pick_place/task.so101_follower.yaml
 embodichain affordance precompute-grasp-cache --gym-config "$task"
-embodichain run-task --gym_config "$task"
+embodichain run-task --gym-config "$task" --device cuda:0 --headless \
+  --renderer no-render --filter-dataset-saving --disable-sensor --max_episodes 1
 ```
 
-For DexUni, set `task` to `task.so101_follower.dexuni.yaml` in the same directory.
-Prepare its labels separately so the validator uses the DexUni contact solver
-and the same 0.5 ms solver step as the task.
+For DexUni, run the following from the repository root. The TCP adjustment
+changes the cache key, so prepare new labels even if you previously generated
+them for this cube. Validation uses the same 0.5 ms MuJoCo step as the task.
+
+```bash
+task=extensions/src/embodichain/extensions/tasks/configs/tasks/manipulation/repeated_pick_place/task.so101_follower.dexuni.yaml
+embodichain affordance precompute-grasp-cache --gym-config "$task"
+embodichain run-task --gym-config "$task" --device cuda:0 --headless \
+  --renderer no-render --filter-dataset-saving --disable-sensor --max_episodes 1
+```
 
 ## Configured trajectory expansion
 
@@ -250,17 +284,28 @@ D405-equivalent nominal optics and mesh-estimated mounts; these are simulation
 defaults, not hardware calibration. Add `--disable-sensor` to skip acquisition.
 Dataset recording remains controlled separately by `--filter-dataset-saving`.
 
-## Pika and ARG2F-140 workcells
+## W1 and ARG2F-140 workcells
 
 Select a deployment for the complete robot/tool/workcell combination. A matching
 `dual_arm_parallel_gripper` contract identifies capabilities; it does not qualify
 a different robot's base position, grasp offset or workspace.
 
-- `task.dexforce_w1_030_pika.yaml` uses sequential seeded IK, an object-aligned
-  top grasp, and two reachable positions in the left-arm workbench lane. It
-  retains the native hand commands and 8 N drive limit. Each pickup must lift
-  the cube at least 4 cm; each placement must finish within 2 cm of its target
-  and within 15 degrees of upright.
+- Both W1 V030/Pika deployments use the left arm and solve IK from the cube's
+  current pose on each pickup. The top grasp is defined relative to the cube,
+  so neither deployment needs a grasp cache. Both retain the native hand
+  commands and 8 N drive limit. Each pickup must lift the cube at least 4 cm.
+  Each placement must finish within 2 cm of its target and 15 degrees of upright.
+  The DexUni deployment enables the mimic stabilizer so the second finger
+  follows the first during closure. It adds 0.05 kg·m² of armature to the
+  rotary arm joints only. The MuJoCo solver uses 32 substeps per 10 ms step
+  and four physics steps per command, preserving the 25 Hz control rate.
+- W1 V030 with CobotMagic V100 uses the same workbench, left-arm IK policy and
+  three-round program as W1/Pika. Each V100 TCP lies at the fingertips,
+  143 mm from the flange. The top grasp places the TCP 5 mm below the live
+  cube center, leaving about 20 mm of table clearance. Each finger has a
+  10 N effort limit. The Newton deployment uses the same armature and mimic
+  settings as W1/Pika on MuJoCo. The separate V100 component for MPM tasks
+  keeps its own control profile.
 - `task.dual_franka_robotiq_arg2f_140.yaml` selects a worktable and fixed arm-base
   supports matching the frozen robot installation.
 - `task.dual_ur10_robotiq_arg2f_140.yaml` places the base on 40 cm supports and
@@ -281,10 +326,17 @@ a different robot's base position, grasp offset or workspace.
 The ARG2F-140 deployments share a known-cube grasp selection and program,
 with independent physical environments and robot placement. The object-frame
 pose selects a center top grasp with surface clearance; it is not an extra
-hand-frame conversion. They use 400 Hz Default physics, a 25 Hz control clock,
-and position/velocity controller targets. The smaller physics interval improves
-coupled-linkage contact stability; GenSim drive/friction changes are confined
-to the new embodiment variants.
+hand-frame conversion. All use a 25 Hz control clock and position/velocity
+controller targets. On Default, the UR10 deployments split each 400 Hz simulation
+step into two native steps for 800 Hz contact integration (32 per command).
+This reduces cube displacement during closure with the V5 arm dynamics.
+The Franka deployments retain 400 Hz contact integration.
+
+For Newton, select `dual_ur10_robotiq_arg2f_140_dexuni` or
+`dual_ur10_robotiq_arg2f_140_gensim_dexuni`. Both use DexUni with MuJoCo and
+the same robot and program as their Default counterparts. The shared
+`envs/dual_ur10_robotiq140.dexuni.yaml` enables torsional friction on the cube
+and runs four 10 ms simulation steps per command with 32 MuJoCo substeps each.
 
 `sequential_ik_verified.yaml` seeds each keyframe from its preceding solution and
 retimes to the existing velocity/acceleration limits. This avoids the large

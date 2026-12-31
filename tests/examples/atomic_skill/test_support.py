@@ -35,6 +35,7 @@ import torch
 
 pytestmark = pytest.mark.no_sim
 
+from embodichain.data import get_data_path
 from embodichain.lab.sim.atomic_skills import (
     ArticulationAffordanceGeometry,
     TimedTrajectory,
@@ -559,8 +560,8 @@ def test_franka_tutorial_config_uses_ur5_gripper_component() -> None:
     assert franka_cfg.urdf_cfg.components["hand"]["urdf_path"] == (
         ur5_cfg.urdf_cfg.components["hand"]["urdf_path"]
     )
-    assert franka_cfg.urdf_cfg.components["arm"]["urdf_path"].endswith(
-        "/Franka/Panda/Panda.urdf"
+    assert franka_cfg.urdf_cfg.components["arm"]["urdf_path"] == get_data_path(
+        "Franka/Panda/Panda.urdf"
     )
     assert franka_cfg.init_qpos[-2:] == [0.0, 0.0]
     assert franka_cfg.init_rot == FRANKA_TUTORIAL_BASE_ROTATION

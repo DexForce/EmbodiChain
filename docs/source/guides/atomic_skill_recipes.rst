@@ -417,6 +417,18 @@ standalone demonstrations, supported backends and recording options. The cube
 MoveHeldObject scene uses ``--skill move_held_object``; the distinct paper-cup
 sequence is ``sim/atomic_skill/move_held_object_cup``.
 
+On the Default backend, the UR5 and Franka examples prepare top-down grasps
+for the upright cube in Place. For the upright can, HandOver samples eight
+headings at 45° intervals, each tilted 30° below horizontal to match the two
+arms' approaches.
+
+In the Default UR5 horizontal-stick example, the receiver starts to one side
+to clear the stick. Label preparation favors jaw alignment to keep candidates at both
+ends. The pickup arm approaches within 8° of vertical, and the receiver
+opens 4 mm above the measured resting height. This scene runs 32 physics
+substeps per 10 ms. Planning still checks the final TCP direction against
+the live object pose.
+
 For an existing grasp trajectory, replay the UR10 and BrainCo Revo1 on
 DexUni directly from the checkout. The scene sends position targets for six
 arm joints and six active finger joints. The four passive finger joints

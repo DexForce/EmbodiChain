@@ -90,10 +90,10 @@ calibration. The mount coordinates above remain nominal simulation parameters.
 
 ## Task deployments
 
-All nine deployments use `physics: default`, CPU simulation state, and the same
-embodiment. Native camera rendering and DLSS RR continue to use the GPU.
-Each lives under `configs/tasks/manipulation/<task>/task.dexforce_w1_030_pika.yaml`
-in `embodichain.extensions.tasks`. Existing default deployments remain selected by default.
+The nine Default deployments use CPU simulation state and the same embodiment.
+Native camera rendering and DLSS RR continue to use the GPU. Each lives under
+`configs/tasks/manipulation/<task>/task.dexforce_w1_030_pika.yaml` in
+`embodichain.extensions.tasks`.
 
 | Task | Gym ID prefix | Capability |
 | --- | --- | --- |
@@ -107,27 +107,34 @@ in `embodichain.extensions.tasks`. Existing default deployments remain selected 
 | `tableware/place_object_drawer` | `PlaceObjectDrawer` | Environment and success predicate |
 | `tableware/stack_cups` | `StackCups` | Environment and success predicate |
 
-Every ID appends `-DexforceW1V030Pika-v1` to its prefix. The four environment-only
-tasks retain their existing evaluation methods and do not supply expert plans.
+Default IDs append `-DexforceW1V030Pika-v1` to the prefixes above.
+The additional `repeated_pick_place/task.dexforce_w1_030_pika.dexuni.yaml`
+deployment uses `TaskProgramRepeatedPickPlace-DexforceW1V030Pika-DexUni-v1`
+and runs on CUDA. Its [Newton embodiment](dexforce_w1_030_pika_dexuni.yaml)
+enables the Pika mimic stabilizer and adds 0.05 kg·m² of armature to J1–J7
+on each arm. This is a simulation setting for stabilizing the grasp under
+load. It leaves the finger drives, mounts, cameras and skill profile unchanged.
+The task keeps the same program and validation criteria.
+
+The four environment-only tasks retain their existing evaluation methods and
+do not supply expert plans.
 Pouring uses mouth-controlled preparation, tilt, return and withdrawal, with
 the existing bottle/cup final-pose validators.
 Its environment preserves the authored Hybrid renderer and the existing bottle/
 cup frames. The handover deployment uses a standing 60×60×240 mm bar. The
 source grasps its upper portion and the receiving hand takes the lower
 portion after lift, leaving separate contact regions for the Pika palms.
-Its transfer flow and measured assurance
-remain the same. Deployments reuse the shared execution policies with explicit
-overrides bounding joint speed at 0.5 rad/s and retain the original
-projected/verified distinction. Handover disables the approximate
+Both repeated pick/place deployments use the `sequential_ik_verified`
+policy's 0.2 rad/s joint speed limit. Handover disables the approximate
 planning collision world while retaining physical contacts and measured gates.
 
 The work surfaces share a 0.90 m top height; object spawns and fixed program
 targets follow the same support height. All deployments inherit the upright
 ready pose and face the workbench. Repeated pick/place uses the left-hand
-workspace at `[0.68, 0.22]` and `[0.76, 0.12]` m in world XY. Stacking
-uses `[0.70, 0.24]` and `[0.70, 0.08]` m, with bounded reset jitter to keep
-both targets in that workspace. Cube grasps approach 30° forward of vertical
-so the wrists can reach without raising the elbows above the shoulders.
+workspace at `[0.68, 0.22]` and `[0.60, 0.22]` m in world XY and approaches
+vertically. Stacking uses `[0.70, 0.24]` and `[0.70, 0.08]` m, with bounded
+reset jitter to keep both targets in that workspace. Its grasp approaches
+30° forward of vertical.
 The upright handover bar is centered at `[0.62, 0]` m, shared by both arms.
 Pouring starts from the shared ready pose and derives a 60° tilt direction
 from the live cup position. Robot +Y is left, so this layout makes the right
@@ -141,15 +148,17 @@ top; its origin is 0.85 m high to match the 0.90 m working surface.
 The mouth-controlled pouring deployment reserves 6000 steps at 100 Hz for
 preparation, tilt, return and release, including the recording buffer budget.
 
-The workbench layout passes reset and hold checks for all nine environments.
-Expert qualification on seeds 0, 1 and 2 passes all 15 runs, including the
+The nine Default environments pass reset and hold checks. On Default,
+expert qualification on seeds 0, 1 and 2 passes all 15 runs, including the
 handover receiving and release evidence gates and the existing final task
 validators. These seeds qualify the configured simulation scenarios; they do
 not establish arbitrary scene or hardware robustness.
 
 ```bash
-embodichain run-task --gym_config embodichain/extensions/tasks/configs/tasks/manipulation/repeated_pick_place/task.dexforce_w1_030_pika.yaml --headless --seed 0
-embodichain run-task --gym_config embodichain/extensions/tasks/configs/tasks/manipulation/tableware/blocks_ranking_size/task.dexforce_w1_030_pika.yaml --preview
+tasks=extensions/src/embodichain/extensions/tasks/configs/tasks/manipulation
+embodichain run-task --gym-config "$tasks/repeated_pick_place/task.dexforce_w1_030_pika.yaml" --headless --seed 0
+embodichain run-task --gym-config "$tasks/repeated_pick_place/task.dexforce_w1_030_pika.dexuni.yaml" --headless --seed 0
+embodichain run-task --gym-config "$tasks/tableware/blocks_ranking_size/task.dexforce_w1_030_pika.yaml" --preview
 ```
 
 Use `--disable-sensor` to skip acquisition. Existing recorders in RGB block

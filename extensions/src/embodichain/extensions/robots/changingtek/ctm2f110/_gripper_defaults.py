@@ -38,14 +38,6 @@ def get_gripper_defaults(variant: str | None = None) -> dict[str, object]:
             "rightfinger_joint": [0.0, 1.0],
         },
         open_positions={
-            "leftinn_joint": 0.0,
-            "left_kckle_joint": 0.0,
-            "rightinn_joint": 0.0,
-            "right_kckle_joint": 0.0,
-            "leftfinger_joint": 0.0,
-            "rightfinger_joint": 0.0,
-        },
-        close_positions={
             "leftinn_joint": -1.0,
             "left_kckle_joint": 1.0,
             "rightinn_joint": -1.0,
@@ -53,6 +45,19 @@ def get_gripper_defaults(variant: str | None = None) -> dict[str, object]:
             "leftfinger_joint": 1.0,
             "rightfinger_joint": 1.0,
         },
-        effort=1000.0,
+        # At 0.036 rad the pads clear each other by about 0.045 mm.
+        close_positions={
+            "leftinn_joint": -0.036,
+            "left_kckle_joint": 0.036,
+            "rightinn_joint": -0.036,
+            "right_kckle_joint": 0.036,
+            "leftfinger_joint": 0.036,
+            "rightfinger_joint": 0.036,
+        },
+        # Tune the full-close drive for compliant contact on both backends.
+        stiffness=0.75,
+        damping=0.075,
+        effort=1.0,
         velocity=2.0,
+        armature=0.001,
     )

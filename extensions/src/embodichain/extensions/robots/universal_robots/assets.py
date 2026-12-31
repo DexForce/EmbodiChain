@@ -34,8 +34,8 @@ robot_assets = "robot_assets"
 class UniversalRobots(EmbodiChainDataset):
     """Dataset class for the Universal Robots.
 
-    V4 corrects the legacy UR3/UR3e material palette without changing robot
-    geometry, collision meshes, kinematics or inertial properties.
+    V5 updates the moving-link inertials of UR3e, UR5, UR5e, UR10 and UR10e
+    in their existing URDF frames and retains the V4 material corrections.
 
     Reference:
         https://www.universal-robots.com/products/ur-series/
@@ -64,10 +64,10 @@ class UniversalRobots(EmbodiChainDataset):
 
     # Assembly signatures include URDF paths, not referenced mesh contents.
     # A versioned source directory also invalidates old assembled materials.
-    cache_prefix = "UniversalRobotsV4"
+    cache_prefix = "UniversalRobotsV5"
 
     def __init__(self, data_root: str = None):
-        filename = f"{robot_assets}/UniversalRobots_v4.zip"
+        filename = f"{robot_assets}/UniversalRobots_v5.zip"
         hub_prefix = (
             "https://huggingface.co/datasets/DexForceAI/embodichain_data/resolve/main/"
         )
@@ -75,7 +75,7 @@ class UniversalRobots(EmbodiChainDataset):
         if EMBODICHAIN_DOWNLOAD_PREFIX != hub_prefix:
             urls.append(f"{hub_prefix}{filename}")
         data_descriptor = o3d.data.DataDescriptor(
-            urls, "a92eda28a1d2f9034252cdb2936ceffc"
+            urls, "0b675c049d4218057671a707b8531bc7"
         )
         path = EMBODICHAIN_DEFAULT_DATA_ROOT if data_root is None else data_root
 

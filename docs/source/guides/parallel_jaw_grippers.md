@@ -14,6 +14,7 @@ previewed independently with `embodichain preview-robot --robot DHPGI14080`.
 |---|---|
 | `FrankaPandaHand` | Pinned FR3/Panda Hand subtree |
 | `DHPGI14080` | DH PGI-140-80 |
+| `DH_PGC_140_50_M` with `variant: antipodal` | DH PGC-140-50-M with long fingers |
 | `CobotMagicV100Gripper` | V100 hand subtree, distinct from V70 |
 | `PikaGripper` | Standalone Pika hand including its root adapter |
 | `TianjiMarvinGripper` | Explicit `left` or `right` variant |
@@ -24,6 +25,13 @@ previewed independently with `embodichain preview-robot --robot DHPGI14080`.
 simulation drive defaults are presets, not manufacturer actuator calibration.
 Embedded hands are materialized as content-addressed source subtrees only when
 used independently; original assets are retained and derivatives record hashes.
+
+The `ur10_dh_pgc_140_50_m` embodiment selects `variant: antipodal` for
+`repeated_pick_place`. This variant places the TCP and contact frame 170 mm
+along the hand's positive Z axis and declares a 5–53 mm opening range for
+`antipodal_parallel_jaw`. The mounted `eef` commands `FINGER1` through
+`control_joint_names: [FINGER1]`. The URDF makes `FINGER2` follow it.
+Omitting the variant preserves the joint-space preset below.
 
 ## Joint-space presets
 
@@ -38,7 +46,7 @@ separate calibration.
 | `AgxGripper` | AgileX AGX Gripper | 1 + 2 |
 | `DH_AG95` | DH-Robotics AG-95 | 1 + 5 |
 | `DH_PGC_140_50` | DH-Robotics PGC-140-50 | 1 + 1 |
-| `DH_PGC_140_50_M` | DH-Robotics PGC-140-50-M | 1 + 1 |
+| `DH_PGC_140_50_M` without a variant | DH-Robotics PGC-140-50-M | 1 + 1 |
 | `WheelTecFA2F` | WHEELTEC FA2F | 1 + 1 |
 | `ZH_CTM2F110` | ChangingTek CTM2F110 | 2 + 4 |
 
@@ -46,6 +54,109 @@ separate calibration.
 embodichain preview-robot --robot CobotMagicV70 --viser
 embodichain preview-robot --robot DH_AG95 --viser
 ```
+
+Both PGC-140-50 models open at 0 m and close at 0.025 m. Positive
+displacement moves each finger toward the other. Existing callers that
+previously reversed the two commands should remove that workaround.
+
+## Standalone hands for GraspValidator
+
+Pass the prepared hand object to retain its contact frame and physical
+settings. This matters for embedded hands. Loading a subtree by its catalog
+name reads the static joint description and skips model-specific pad settings.
+Select the side when building the hand. Leave `variant` unset on the validator
+when passing an object.
+
+```python
+from embodichain.extensions.robots import ChangingTekCTM2F110Cfg
+from embodichain.lab.sim.affordance.grasp.grasp_validation import GraspValidator
+
+hand = ChangingTekCTM2F110Cfg.standalone_gripper()
+validator = GraspValidator(object_cfg, hand, num_envs=len(poses), physics="newton")
+try:
+    results = validator.validate(poses)
+finally:
+    validator.close()
+```
+
+Here `object_cfg` is a dynamic `RigidObjectCfg` and `poses` contains one
+object-relative TCP transform per arena. Use `physics="default"` for PhysX.
+The default trial uses the hand's full grasp command. To target an unloaded
+contact distance, pass one width in metres per arena as `open_length`.
+
+| Hand | Configuration from `embodichain.extensions.robots` |
+| --- | --- |
+| G2 OmniPicker | `AgibotG2Cfg.standalone_gripper("left")` or `"right"` |
+| ZH CTM2F110 | `ChangingTekCTM2F110Cfg.standalone_gripper()` |
+| SO101 | `SO101FollowerCfg.standalone_gripper()` |
+| CobotMagic V100 | `CobotMagicV100GripperCfg.from_dict({})` |
+| Tianji Marvin | `TianjiMarvinGripperCfg.from_dict({"variant": "left"})` or `"right"` |
+| CobotMagic V70 | `CobotMagicV70Cfg.standalone_gripper()` |
+| AgileX AGX | `AgxGripperCfg.standalone_gripper()` |
+| DH AG95 | `DHAG95Cfg.standalone_gripper()` |
+| DH PGC | `DHPGC14050Cfg.standalone_gripper()` or `DHPGC14050MCfg.standalone_gripper(physics=physics)` |
+| WHEELTEC FA2F | `WheelTecFA2FCfg.standalone_gripper()` |
+
+The G2 TCP is 128 mm along the hand's Z axis. Gap calibration samples the
+flatter pad surfaces at 100 mm along Z and measures separation along Y.
+The ZH TCP is 173 mm along Z and closure is along X. The AG95 contact
+frame is at (40.5, 14.3, 173) mm in the hand base. A grasp too close to
+the base can hold the object between the inner knuckles while the pads stay
+clear of it. The validator requires contact on both pads.
+
+The G2 and ZH validation hands use higher drive gains to maintain contact under the
+smaller preload of width-based grasps. These settings apply only to the
+independent hand. AGX, AG95 and ZH use stiffer Newton mimic constraints
+on the independent hand to keep the followers aligned with the drive.
+
+Joint-space catalog entries keep their original mount frames. The standalone
+factories supply measured frames for physical validation without registering
+a grasp generator. Tianji's independent sliders use 0.064 kg of simulated joint
+inertia to match the finger scale in the Tianji embodiment.
+
+The long-finger PGC uses `DH_PGC_140_50_M_visacd_v1.zip` with six hulls per
+finger. The original model used the short fingers' inertial properties.
+Integrating the long finger meshes at the same estimated density of
+1,000 kg/m³ gives 17.85 g per finger and a center of mass 21.73 mm along
+its local Z axis. These values and the FA2F inertial properties below
+are simulation estimates.
+
+For the long fingers, pass the same `physics` value to the hand factory
+and the validator. It defaults to `"default"`. PhysX needs higher preload
+to resist slip. MuJoCo uses a lower closing force and higher pad friction
+to limit rotation during the hold.
+
+```python
+from embodichain.extensions.robots import DHPGC14050MCfg
+
+physics = "newton"
+hand = DHPGC14050MCfg.standalone_gripper(physics=physics)
+validator = GraspValidator(object_cfg, hand, num_envs=len(poses), physics=physics)
+try:
+    results = validator.validate(poses)
+finally:
+    validator.close()
+```
+
+The WheelTec FA2F preset uses the `WheelTecFA2F_visacd_v1.zip` archive.
+The original visual meshes are unchanged. The base has six collision hulls
+and each finger has four. The inertial estimates use 1,000 kg/m³ for
+the solid collision pieces, giving a 143 g base and two 42.5 g fingers.
+The standalone hand limits closing torque to 0.5 N·m.
+
+For Robotiq ARG2F-85, ARG2F-140, PGI and Pika, pass the catalog ID directly.
+Use a new output directory for independent Newton labels or benchmarks
+computed with earlier contact settings.
+
+## Override pad contacts
+
+In the `RobotiqArg2F85`, `ZH_CTM2F110` and `AgibotG2` presets, a custom
+`link_attrs` group takes over every pad matched by its `link_names_expr`.
+Unmatched pads keep their preset settings. To change individual fields
+while retaining the other contact settings, use the preset group name
+(`newton_gripper_contacts`, `zh_pads` or `omnipicker_pads`, respectively).
+Set `link_attrs: null` to clear all groups. Each link may belong to only one
+user-defined group.
 
 ## Embodiment binding
 
@@ -97,6 +208,36 @@ joint ownership, mimic commands, collision meshes and fixed end/root linkage.
 An explicit solver TCP must agree with the binding. GraspKit converts canonical
 candidates to the selected TCP once; consumers must not add another copy of the
 hand calibration. Fixed TCP/object-to-EEF inputs retain their existing bypass.
+
+## Grasp validation timing
+
+`GraspValidator` uses 32 solver substeps per 10 ms interval on Default
+(PhysX) and Newton. Each substep integrates 0.3125 ms. The control rate and
+hold duration stay unchanged. Pass `physics_config={"num_substeps": 16}`
+to the validator to select a different resolution.
+
+For `physics="newton"`, `GraspValidator` defaults to DexUni with
+`coupling="auto"`. For compatible rigid scenes, MuJoCo solves the fingers
+and the target together. A `num_substeps` override keeps this selection.
+An explicit `physics_config["solver_cfg"]` replaces the solver defaults.
+To request the previous coupled path, pass
+`physics_config={"solver_cfg": {"solver_type": "dexuni", "coupling": "two_way"}}`.
+Newton label keys and placement checkpoints include the resolved solver
+configuration. Regenerate labels and start a new output directory for trials
+that previously relied on implicit two-way coupling.
+
+The grasp-pose-generator benchmark uses the same default. Explicit per-hand
+`dexuni.solver_substeps` values still apply. The benchmark records the
+effective count in the checkpoint key, so a run using the former default of
+four substeps will be recomputed on resume. Offline label caches and labeling
+checkpoints use validation revision 13. Regenerate physical labels from
+earlier revisions before using them for planning. The
+{ref}`Task20 reproduction workflow <task20-frozen-grasps>`
+keeps its original label selections. Gym tasks retain their own physics settings.
+
+For mounted hands, Newton labeling uses the robot's `newton_mimic_solref`,
+`newton_mimic_solimp` and `newton_mimic_stabilizer` settings. Changing these
+settings requires new Newton labels. Default ignores them.
 
 ## Python and migration
 

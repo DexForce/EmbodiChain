@@ -157,12 +157,14 @@ def test_resume_keeps_long_protocol_separate_from_short_protocol_and_limits(
     def run():
         return cli._run_case(spec, "external", [], tmp_path, tmp_path, args)
 
+    # A v10 PhysX run with the old four-substep default cannot be resumed.
+    four_steps = "278a1ae8ebb06223b34dadc12802fad59458d4d61d9df4ff38059160da30734f"
+    (tmp_path / (four_steps + ".json")).write_text(json.dumps(dict(finished=True)))
     current = run()
     assert current["finished"]
-    # The v10 PhysX checkpoint must remain reusable.
-    assert current["trial_id_prefix"] == (
-        "278a1ae8ebb06223b34dadc12802fad59458d4d61d9df4ff38059160da30734f"
-    )
+    assert current["trial_id_prefix"] != four_steps
+    assert current["protocol"]["solver_substeps"] == 32
+    assert current["provenance"]["solver_substeps"] == 32
     assert current["protocol"]["leg_s"] == 0.2
     assert current["protocol"]["hold_s"] == 0.4
     assert run() == current

@@ -54,14 +54,17 @@ class WheelTecFA2F(EmbodiChainDataset):
         data_root: Optional cache root; defaults to ``EMBODICHAIN_DATA_ROOT``.
     """
 
+    cache_prefix = "WheelTecFA2F_visacd_v1"
+
     def __init__(self, data_root: str | None = None) -> None:
         data_descriptor = o3d.data.DataDescriptor(
             os.path.join(
-                EMBODICHAIN_DOWNLOAD_PREFIX, _EEF_ASSET_DIRECTORY, "WheelTecFA2F.zip"
+                EMBODICHAIN_DOWNLOAD_PREFIX,
+                _EEF_ASSET_DIRECTORY,
+                "WheelTecFA2F_visacd_v1.zip",
             ),
-            "feaf13f25b1c6ce58d011b1f2fa72f58",
+            "21ca1119d650b752829edac6becd5dc6",
         )
-        prefix = type(self).__name__
         path = EMBODICHAIN_DEFAULT_DATA_ROOT if data_root is None else data_root
 
-        super().__init__(prefix, data_descriptor, path)
+        super().__init__(self.cache_prefix, data_descriptor, path)
