@@ -31,7 +31,7 @@ NVIDIA Container Toolkit. Native GPU rendering requires a native Linux host so
 `docker/docker_run.sh` can mount the host's NVIDIA Vulkan ICDs
 (`nvidia_icd.json`) and `/dev/dri`; Docker Desktop on Windows uses the WSL2
 backend and does not support native DexSim GPU rendering (see
-[Installation](../docs/source/quick_start/install.md#vulkan-wsl2-and-gpu-rendering-requirements)).
+[Installation](../docs/source/quick_start/install.md#vulkan-and-wsl2-notes)).
 The current DLSS integration uses SDK and Super Resolution
 (SR) **310.7.0** and the OVRTX-aligned Ray Reconstruction (RR) runtime
 **310.7.128**, which require this minimum host driver version. Confirm GPU
