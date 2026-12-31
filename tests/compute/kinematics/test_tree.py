@@ -36,6 +36,8 @@ URDF = """<robot name="branched">
 def test_branched_pose_and_link_origin_velocity():
     with pytest.raises(ValueError, match="every movable"):
         TreeKinematics(URDF, ["hinge"])
+    with pytest.raises(ValueError, match="every movable"):
+        TreeKinematics(URDF.replace('name="slide"', 'name="hinge"'), ["hinge"])
     kin = TreeKinematics(URDF, ["slide", "hinge"], dtype=torch.float64)
     q = torch.tensor([[0.7, math.pi / 2]], dtype=torch.float64)
     root = torch.zeros(1, 3, dtype=q.dtype)
@@ -188,7 +190,13 @@ def test_fused_tree_matches_torch_states_and_derivatives(
         x = torch.randn(batch, 2, *dims, generator=generator).to(device)
         return x.transpose(0, 1).requires_grad_()
 
-    inputs = (state(3), state(3), state(3))
+    # A conjugated imaginary view carries its minus sign in Torch metadata.
+    # Direct Warp reads of angular positions and speeds must preserve it.
+    def negative_joint_view():
+        x = state(3).detach()
+        return torch.complex(torch.zeros_like(x), x).conj().imag.requires_grad_()
+
+    inputs = (negative_joint_view(), negative_joint_view(), state(3))
     if world:
         inputs += (state(3), state(3, 3))
 
@@ -261,6 +269,21 @@ def test_fused_tree_matches_torch_states_and_derivatives(
     torch.testing.assert_close(batched(mixed), batched(expected))
     torch.testing.assert_close(derivatives(actual), derivatives(expected))
 
+    # When only joint rates are trainable the angle gradient is unused,
+    # but rates still need gradients in the original joint order.
+    velocities = tuple(x if i == 1 else x.detach() for i, x in enumerate(inputs))
+    rate_only = run(fused, velocities)
+    assert not rate_only[0].requires_grad
+    component = 2 if world else 1
+    torch.testing.assert_close(
+        torch.autograd.grad(rate_only[component], inputs[1], weights[component]),
+        torch.autograd.grad(
+            expected[component], inputs[1], weights[component], retain_graph=True
+        ),
+        rtol=0,
+        atol=0,
+    )
+
     def quadratic_hvp(outputs, variables=inputs):
         velocity = outputs[2 if world else 1]
         grad = torch.autograd.grad(
@@ -294,8 +317,11 @@ def test_fused_tree_preserves_large_strided_batch_and_tail(
     pytest.importorskip("warp")
     from embodichain.compute.kinematics._warp.tree import WarpTree
 
-    urdf = _spacer_urdf("revolute").replace(
-        'xyz="1 0 0"/>', 'xyz=".2 .1 .5" rpy=".3 -.4 .5"/>', 1
+    # An oblique axis exercises all nine terms of the joint-rotation pullback.
+    urdf = (
+        _spacer_urdf("revolute")
+        .replace('xyz="1 0 0"/>', 'xyz=".2 .1 .5" rpy=".3 -.4 .5"/>', 1)
+        .replace('axis xyz="0 0 1"', 'axis xyz="1 2 -3"')
     )
     reference = TreeKinematics(urdf, ("slide", "bend", "hinge"), device=device)
     tree = TreeKinematics(urdf, reference.joint_names, device=device, use_warp=True)

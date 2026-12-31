@@ -419,3 +419,85 @@ def test_discounted_pseudo_huber_preserves_unweighted_diagnostics_and_padding() 
         ),
     )
     assert result.loss.item() == pytest.approx((expected + early) / 2)
+
+
+@pytest.mark.parametrize("device", ["cpu", pytest.param("cuda", marks=pytest.mark.gpu)])
+def test_body_step_and_contacts_match_recurrent_torch_derivatives(
+    device: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Check strided origins and independent state and correction adjoints."""
+    if device == "cuda" and not torch.cuda.is_available():
+        pytest.skip("CUDA is unavailable")
+    pytest.importorskip("warp")
+    from embodichain.extensions.models.dynamics.rwm import _structured
+
+    original, _ = model_and_state()
+    original.cfg.context_dim = 5
+    model = build_transition_model(
+        URDF,
+        original.cfg,
+        device=torch.device(device),
+        kind="structured",
+        hidden_norm="rms",
+        substeps=4,
+        body_frame=True,
+        drive_features=((0.5, 20.0, 2.0, 10.0),),
+    )
+    count = 1024 if device == "cuda" else 16
+    generator = torch.Generator().manual_seed(49)
+
+    def sample(*shape):
+        return torch.randn(count, *shape, generator=generator).to(device)
+
+    state = sample(20)
+    state[:, 3:12] = rotation_exp(sample(3)).flatten(-2)
+    delta = sample(14) * 0.3
+    # Exercise the Taylor branch and regular rotations in the same batch.
+    state[::2, 15:18] = 0
+    delta[::2, 3:6] = 1e-6
+    delta[::2, 9:12] = 0
+    origins = sample(2, 2, 1, 3)[:, 1]
+    args = (state, delta, sample(1), sample(5), origins)
+    for value in args:
+        value.requires_grad_()
+    weights = (sample(20), sample(model.input_dim), sample(20))
+
+    def evaluate():
+        predicted = model._integrate(state, delta)
+        inputs = model.inputs(predicted, args[2], args[3], features=origins.unbind(1))
+        # A later stage may already have written a gradient into state.
+        return predicted, inputs, state.square()
+
+    expected = evaluate()
+    if device == "cpu":
+        # On CPU exercise the kernels directly. CUDA uses production dispatch.
+        monkeypatch.setattr(_structured, "_supports_body_step", lambda x: True)
+    with model.first_order_updates():
+        actual = evaluate()
+    assert "StepBackward" in type(actual[0].grad_fn).__name__
+    exact = {"atol": 0, "rtol": 0} if device == "cuda" else {}
+    torch.testing.assert_close(actual, expected, **exact)
+    for scale in (1.0, 1e-37):
+
+        def derivatives(outputs):
+            seeds = tuple(weight * scale for weight in weights)
+            return torch.autograd.grad(outputs, args, seeds, retain_graph=True)
+
+        torch.testing.assert_close(derivatives(actual), derivatives(expected), **exact)
+
+    def curvature(outputs):
+        grad = torch.autograd.grad(
+            outputs, args, weights, create_graph=True, retain_graph=True
+        )
+        return torch.autograd.grad(sum(g.sum() for g in grad), args, allow_unused=True)
+
+    # The training scope must not affect subsequent higher-order callers,
+    # even when the same shape and kernels are available on this device.
+    # Use two fresh graphs. The first one above has already been traversed
+    # twice with different cotangents, including subnormal inputs.
+    assert not model._first_order
+    after = evaluate()
+    with monkeypatch.context() as reference:
+        reference.setattr(_structured, "_supports_body_step", lambda x: False)
+        baseline = evaluate()
+    torch.testing.assert_close(curvature(after), curvature(baseline), **exact)

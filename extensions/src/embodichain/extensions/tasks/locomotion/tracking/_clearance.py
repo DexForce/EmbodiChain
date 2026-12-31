@@ -93,6 +93,7 @@ class SelfClearance:
         left, right = groups["left_leg"], groups["right_leg"]
         cross(left, right)
         self.leg_count = len(pairs)
+        self.leg_points = tuple(i for pair in pairs for i in pair)
         arm_l, arm_r = groups.get("left_arm", []), groups.get("right_arm", [])
         cross(arm_l, arm_r)
         cross(arm_l + arm_r, left + right)
@@ -102,6 +103,10 @@ class SelfClearance:
 
     def _gaps(self, position: torch.Tensor, start: int, end: int) -> torch.Tensor:
         points = position.index_select(-2, self.indices[4 * start : 4 * end])
+        return self._point_gaps(points, self.radii[start:end])
+
+    @staticmethod
+    def _point_gaps(points: torch.Tensor, radii: torch.Tensor) -> torch.Tensor:
         p, b, q, d = points.unflatten(-2, (-1, 4)).unbind(-2)
         u, v, w = b - p, d - q, p - q
         # At a closest point the derivative along a free segment vanishes.
@@ -117,9 +122,11 @@ class SelfClearance:
             s = ((uv * vw - vv * uw) / det).clamp(0.0, 1.0)
             t = ((uv * s + vw) / vv.clamp_min(1e-12)).clamp(0.0, 1.0)
             s = ((uv * t - uw) / uu.clamp_min(1e-12)).clamp(0.0, 1.0)
-        return (
-            torch.linalg.vector_norm(w + s * u - t * v, dim=-1) - self.radii[start:end]
-        )
+        return torch.linalg.vector_norm(w + s * u - t * v, dim=-1) - radii
+
+    def leg_gap_from_points(self, points: torch.Tensor) -> torch.Tensor:
+        """Evaluate leg capsules gathered directly in endpoint order."""
+        return self._point_gaps(points, self.radii[: self.leg_count]).amin(dim=-1)
 
     def leg_gap(self, position: torch.Tensor) -> torch.Tensor:
         """Minimum signed inter-leg distance in metres for each frame."""

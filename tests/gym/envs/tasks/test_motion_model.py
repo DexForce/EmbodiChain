@@ -519,8 +519,8 @@ def test_batched_actor_preserves_rollout_and_policy_gradient(monkeypatch):
         ),
     )
 
-    def run(mode, clip=0.0, *, hooks=True, paired=False):
-        torch.manual_seed(13)
+    def run(mode, clip=0.0, *, hooks=True, paired=False, clean=None):
+        torch.manual_seed(9 if clean is not None else 13)
         env, wm = make_env(
             noise=True,
             structured=True,
@@ -549,7 +549,8 @@ def test_batched_actor_preserves_rollout_and_policy_gradient(monkeypatch):
         if paired:
             env._start.context[:, 1] = 0.015
             env._start.history[..., 0] += 0.015
-        env.cfg.action_noise = 0.03
+        env.cfg.action_noise = 0.03 if clean is None else 0.0
+        env.cfg.clean_previous_action = bool(clean)
         torch.nn.init.normal_(wm.net[-1].weight, std=0.002)
         size = env.single_observation_space["policy"].shape[0]
         policy = MotionTrackingPolicy(
@@ -623,11 +624,21 @@ def test_batched_actor_preserves_rollout_and_policy_gradient(monkeypatch):
     assert compiled_steps == [2] * 3
     # Pair noisy actor and clean dynamics FK only after the joint adjoint
     # boundary. A prismatic tip exposes any leaked pitch, velocity or bias.
+    for hooks in (True, False):
+        torch.testing.assert_close(
+            run("batched", 0.5, paired=True, hooks=hooks),
+            run("step", 0.5, paired=True, hooks=hooks),
+            rtol=1e-4,
+            atol=1e-6,
+        )
+    # Without exploration the two history conventions have identical
+    # values. Sharing a setpoint across the history and model changes the
+    # summation order at the action fork and breaks exact gradient parity.
     torch.testing.assert_close(
-        run("batched", 0.5, paired=True),
-        run("step", 0.5, paired=True),
-        rtol=1e-4,
-        atol=1e-6,
+        run("batched", 0.5, hooks=False, paired=True, clean=False),
+        run("batched", 0.5, hooks=False, paired=True, clean=True),
+        rtol=0,
+        atol=0,
     )
 
 
@@ -1064,7 +1075,6 @@ def test_task_analytics_preserves_values_and_state_gradients(compiled):
 @pytest.mark.parametrize("solver_failure", [False, True])
 def test_physical_transition_excludes_invalid_rows(compiled, solver_failure):
     """Divergent state rows terminate with finite features and zero return."""
-    from types import SimpleNamespace
     from embodichain.extensions.tasks.locomotion.tracking.motion_tracking import (
         MotionTrackingEnv,
     )
@@ -1077,18 +1087,15 @@ def test_physical_transition_excludes_invalid_rows(compiled, solver_failure):
     if not solver_failure:
         state["q"][1] = float("nan")
     state["q"].requires_grad_()
-    future = env.motion.future(frame, env.task.future_offsets)
     action = torch.full((2, 1), 0.08)
     zero = torch.zeros_like(action)
-    owner = SimpleNamespace(task=env.task)
-
-    def evaluate(*args):
-        return MotionTrackingEnv._compute_transition(owner, *args)
-
+    owner = object.__new__(MotionTrackingEnv)
+    owner.motion, owner.task = env.motion, env.task
+    evaluate = owner._compute_transition
     if compiled:
         evaluate = torch.compile(evaluate, backend="aot_eager", fullgraph=True)
     invalid = torch.tensor([0, int(solver_failure)], dtype=torch.int32)
-    result = evaluate(state, reference, future, action, zero, zero, invalid)
+    result = evaluate(state, frame, action, zero, zero, invalid)
     assert result["valid"].tolist() == [True, False]
     assert result["failed"][1]
     assert result["reward"][1] == 0

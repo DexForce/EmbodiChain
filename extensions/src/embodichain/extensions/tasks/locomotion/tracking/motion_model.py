@@ -42,7 +42,7 @@ from embodichain.extensions.models.dynamics.rwm.robot_state import unpack_robot_
 from embodichain.extensions.robots.motion import TrackingProfile
 from ._clearance import ActorCostCfg, SelfClearance
 from ._components import validate_adjoint_clipping
-from ._task import LocalLinks, MotionTrackingTask
+from ._task import BodyTarget, LocalLinks, MotionTrackingTask
 
 __all__ = [
     "MotionModelCfg",
@@ -735,12 +735,15 @@ class MotionModelEnv:
         noise: torch.Tensor,
         goal_noise: torch.Tensor | None,
         clip: float,
-        target: LocalLinks | None = None,
+        target: BodyTarget | None = None,
         reference_goal: torch.Tensor | None = None,
     ) -> tuple:
         """Keep every actor input and its path through the dynamics recurrent."""
         bias = context[:, 1 : 1 + self.task.dof]
-        setpoint, _ = self.task.control(executed, reference["q"], bias, reference["qd"])
+        # Keep the dynamics and history on separate autograd edges even
+        # when their values agree. Sharing a setpoint changes the FP32 order
+        # of the history, policy cost and dynamics contributions to action.
+        setpoint = self.task.setpoint(executed, reference["q"], reference["qd"])
         # Reward features bypass the clipped adjoint. Paired local origins
         # were computed from the clipped carry and retain its gradient.
         if self.cfg.adjoint_clip and not isinstance(features, tuple):
@@ -830,7 +833,7 @@ class MotionModelEnv:
         context: torch.Tensor,
         inputs: tuple,
         clip: float,
-        target: LocalLinks | None = None,
+        target: BodyTarget | None = None,
         reference_goal: torch.Tensor | None = None,
     ) -> tuple:
         """Run one differentiable decision, dynamics update and observation."""
@@ -890,7 +893,7 @@ class MotionModelEnv:
                 .movedim(-1, 2)
                 for k, v in self._reference.items()
             }
-            previews = self.task.goal(current, future, position_frame=current).unbind(1)
+            previews = self.task.goal(current, future, position_frame=current)
         targets = None
         if self._pair_body_fk and num_steps > 1:
             # Only intermediate steps need a clean FK for the next model call.
@@ -898,7 +901,7 @@ class MotionModelEnv:
             first = start + 1 + self.task.cfg.future_offsets[0]
             preview = slice(first, first + num_steps - 1)
             targets = self.task.preview_links(
-                {k: v[:, preview] for k, v in self._reference.items()}
+                {k: v[:, preview] for k, v in self._reference.items()}, previews
             )
         policy = self._observation["policy"]
         features = self._features
@@ -925,12 +928,12 @@ class MotionModelEnv:
                 self._inputs(index),
                 self.cfg.adjoint_clip if index + 1 < self._horizon else 0.0,
                 (
-                    tuple(x[:, index - start] for x in targets)
+                    tuple(None if x is None else x[:, index - start] for x in targets)
                     if targets is not None and index + 1 < stop
                     else None
                 ),
                 (
-                    previews[index - start]
+                    previews[:, index - start]
                     if previews is not None and index + 1 < stop
                     else None
                 ),

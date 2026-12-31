@@ -125,6 +125,20 @@ motions. Predictions may inform practice and actor starts. World-model
 fitting uses measured transitions only. See the
 [motion tracking examples](https://github.com/DexForce/EmbodiChain/tree/main/examples/learning/motion_tracking).
 
+### Computing action gradients
+
+The tracking trainer wraps each update in `model.first_order_updates()`.
+This lets the structured model use FP32 Warp kernels for body-frame integration
+and contact features on supported CUDA batches. The optimizer still sees
+the gradients of the entire prediction window. Graph capture must follow
+an eager warmup on the same device to use the fused path.
+
+Keep forward and backward outside that context for batched cotangents
+(`is_grads_batched=True`) and higher derivatives, for example when
+differentiating an action-gradient penalty.
+The default model path retains Torch's differentiable integration graph.
+The scope ends on exit and adds no state to saved weights.
+
 ### Run the controlled fitting example
 
 Use an installed EmbodiChain package with PyTorch, or install a source checkout

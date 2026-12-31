@@ -36,6 +36,8 @@ from embodichain.utils import configclass
 __all__ = ["MotionTrackingCfg", "MotionTrackingTask"]
 State = Mapping[str, torch.Tensor]
 LocalLinks = tuple[torch.Tensor, torch.Tensor]
+# Unscaled position, velocity and (when known) packed reference features.
+BodyTarget = tuple[torch.Tensor, torch.Tensor, torch.Tensor | None]
 _Field = TypeVar("_Field")
 
 
@@ -353,17 +355,24 @@ class MotionTrackingTask:
         """
         return self.actor_features(history, goal)[0]
 
-    def preview_links(self, future: State) -> LocalLinks:
+    def preview_links(self, future: State, goal: torch.Tensor | None) -> BodyTarget:
         """Evaluate reference origins once per window without world-coordinate cancellation."""
-        return self.kinematics.moving_origins(
+        position, velocity = self.kinematics.moving_origins(
             future["q"], future["qd"], self._local(future["rot"], future["w"])
         )
+        # Only heading previews have a reference up vector independent of
+        # the imagined state. Use the exact rotation columns the actor sees.
+        packed = None
+        if goal is not None:
+            x, y = goal[..., 3:9].chunk(2, -1)
+            packed = self._target_features(position, velocity, x, y, None)
+        return position, velocity, packed
 
     def actor_features(
         self,
         history: torch.Tensor,
         goal: torch.Tensor,
-        paired: tuple[State, LocalLinks] | None = None,
+        paired: tuple[State, BodyTarget] | None = None,
     ) -> tuple[torch.Tensor, LocalLinks | None]:
         """Batch measured FK with reference FK or the next dynamics input.
 
@@ -379,15 +388,6 @@ class MotionTrackingTask:
         x, y, ref_q, ref_qd, _, ref_gyro = goal[..., 3 : 15 + 2 * j].split(
             (3, 3, j, j, 3, 3), -1
         )
-        # Rotation columns map future body vectors into the actor's current
-        # frame or into the upright reference heading frame.
-        orientation = torch.stack((x, y, torch.linalg.cross(x, y)), -1)
-        ref_up = (
-            orientation[..., 2, :]
-            if self.cfg.reference_heading_preview
-            else self._local(orientation, -gravity)
-        )
-        up = torch.stack((-gravity, ref_up), -2)
         if paired is not None:
             state, target = paired
             ref_q, ref_qd = state["q"], state["qd"]
@@ -397,30 +397,61 @@ class MotionTrackingTask:
             torch.stack((qd, ref_qd), -2),
             torch.stack((gyro, ref_gyro), -2),
         )
-        clean = None
-        if paired is not None:
-            clean = positions[..., 1, :, :], velocities[..., 1, :, :]
-            positions = torch.stack((positions[..., 0, :, :], target[0]), -3)
-            velocities = torch.stack((velocities[..., 0, :, :], target[1]), -3)
-        heights = (positions * up.unsqueeze(-2)).sum(-1)
-        heights = heights - heights.amin(-1, keepdim=True)
-        near = torch.exp(-heights / 0.03)
-        p, target_p = positions.flatten(-2).unbind(-2)
-        v, target_v = velocities.flatten(-2).unbind(-2)
-        body = torch.cat(
+        # Split each FK output once. Backward can then join both cotangents
+        # directly instead of scattering into two zero-filled FK batches.
+        position, other_position = positions.unbind(-3)
+        velocity, other_velocity = velocities.unbind(-3)
+        clean = (other_position, other_velocity) if paired is not None else None
+        if paired is None:
+            target = other_position, other_velocity, None
+        target_p, target_v, packed = target
+        if packed is None:
+            up = None if self.cfg.reference_heading_preview else -gravity
+            packed = self._target_features(target_p, target_v, x, y, up)
+        return (
+            torch.cat(
+                (
+                    *fields,
+                    ((position - target_p).flatten(-2) / 0.1).clamp(-5, 5),
+                    (velocity - target_v).flatten(-2).clamp(-5, 5),
+                    *self._ground_features(position, -gravity),
+                    packed,
+                ),
+                -1,
+            ),
+            clean,
+        )
+
+    def _target_features(
+        self,
+        position: torch.Tensor,
+        velocity: torch.Tensor,
+        x: torch.Tensor,
+        y: torch.Tensor,
+        up: torch.Tensor | None,
+    ) -> torch.Tensor:
+        z = torch.linalg.cross(x, y)
+        ref_up = (
+            torch.stack((x[..., 2], y[..., 2], z[..., 2]), -1)
+            if up is None
+            else self._local(torch.stack((x, y, z), -1), up)
+        )
+        return torch.cat(
             (
-                ((p - target_p) / 0.1).clamp(-5, 5),
-                (v - target_v).clamp(-5, 5),
-                heights[..., 0, :] / 0.3,
-                near[..., 0, :],
-                target_p / 0.3,
-                target_v,
-                heights[..., 1, :] / 0.3,
-                near[..., 1, :],
+                position.flatten(-2) / 0.3,
+                velocity.flatten(-2),
+                *self._ground_features(position, ref_up),
             ),
             -1,
         )
-        return torch.cat((*fields, body), -1), clean
+
+    @staticmethod
+    def _ground_features(
+        position: torch.Tensor, up: torch.Tensor
+    ) -> tuple[torch.Tensor, torch.Tensor]:
+        heights = (position * up.unsqueeze(-2)).sum(-1)
+        heights = heights - heights.amin(-1, keepdim=True)
+        return heights / 0.3, torch.exp(-heights / 0.03)
 
     def control(
         self,
@@ -430,16 +461,17 @@ class MotionTrackingTask:
         reference_qvel: torch.Tensor | None = None,
     ) -> tuple[torch.Tensor, torch.Tensor]:
         """Return normalized setpoint and the actual encoder-corrected joint target."""
-        setpoint = self._setpoint(action, reference_qpos, reference_qvel)
+        setpoint = self.setpoint(action, reference_qpos, reference_qvel)
         target = self.resting_position + self.action_scale * setpoint - encoder_bias
         return setpoint, target
 
-    def _setpoint(
+    def setpoint(
         self,
         action: torch.Tensor,
         reference_qpos: torch.Tensor,
         reference_qvel: torch.Tensor | None,
     ) -> torch.Tensor:
+        """Normalize the reference residual without constructing a motor command."""
         if self.velocity_lead is not None:
             if reference_qvel is None:
                 raise ValueError("Velocity feedforward requires reference velocity")
@@ -455,7 +487,7 @@ class MotionTrackingTask:
         """Encode the action used for observation history and rate cost."""
         if not self.cfg.setpoint_history:
             return action
-        return self._setpoint(action, reference["q"], reference["qd"])
+        return self.setpoint(action, reference["q"], reference["qd"])
 
     def _goal_terms(self, state: State, future: State) -> dict[str, torch.Tensor]:
         rotation = state["rot"].unsqueeze(-3)

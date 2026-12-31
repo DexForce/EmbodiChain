@@ -216,9 +216,13 @@ joints, batches, compilation and higher derivatives. Tracking orientation error 
 directly from rotation trace and antisymmetric entries. The model environment has
 no auto-reset and supplies next observations without a redundant terminal copy. Actor compilation
 uses `nn.Module.compile`, preserving parameter ownership and checkpoint keys.
-Physical collection starts its own CUDA graph step before copying measured data
-into Replay. Partial-reset features use dynamic compilation without CUDA graph
-capture; full-batch task analytics retain the selected compilation mode.
+Ordinary partial resets use dynamic compilation when requested. With
+`masked_reset`, tracking captures deterministic transition math and common
+reset sizes before collection. Keep simulator writes and sampling outside
+those graphs. Replay can omit Gym-only copies, but pre-reset states and
+public observations must outlive the next replay. `TrackingSession.update`
+opts into `model.first_order_updates()` for structured integration and
+contact kernels. Leave higher-order computations outside that scope.
 Baseline motion recipes use fused Adam on CUDA and ordinary Adam on CPU.
 `_components.py` owns the typed `workflow.method` and `workflow.execution`
 defaults and component checks. `_config.py` merges preset and recipe overrides.

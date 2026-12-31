@@ -6,6 +6,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Callable
 import math
 from typing import TYPE_CHECKING
 
@@ -20,6 +21,40 @@ if TYPE_CHECKING:
     from embodichain.extensions.robots.motion import TrackingProfile
 
 __all__: list[str] = []
+
+
+def _capture_rows(
+    fn: Callable[..., object], *samples: torch.Tensor
+) -> dict[int, CUDAGraphCallable]:
+    """Record common sparse counts and the full batch at their exact sizes.
+
+    Each invocation consumes its result before the next one on the same
+    stream. There is no state carried between graphs, so they can reuse a
+    single temporary allocation pool. Inputs and outputs remain graph-owned.
+    """
+    device = samples[0].device
+    graphs = {}
+    with torch.cuda.device(device):
+        stream = torch.cuda.Stream(device=device)
+        pool = torch.cuda.graph_pool_handle()
+        full = len(samples[0])
+        counts = list(range(1, min(full, 64) + 1))
+        if full > 64:
+            counts.append(full)
+        for count in counts:
+            graph = CUDAGraphCallable(
+                fn,
+                device=device,
+                stream=stream,
+                pool=pool,
+                warmup_steps=1,
+                use_capture_guards=False,
+                isolated_workspace=True,
+            )
+            for _ in range(graph.warmup_steps + 1):
+                graph(*(x[:count] for x in samples))
+            graphs[count] = graph
+    return graphs
 
 
 def start_positions(
@@ -52,13 +87,16 @@ class LegSeparator:
             raise ValueError("The enabled start gap must be positive and finite")
         self.gap = gap
         self.kin = kin
-        self.indices = kin.link_indices(profile.tracked_links)
         self.clearance = SelfClearance(profile, kin.device)
+        self._leg_points = kin._position_reader(
+            profile.tracked_links, self.clearance.leg_points
+        )
         self.rotation = torch.eye(3, device=kin.device, dtype=kin.dtype)
         self.offsets = (
             torch.eye(len(kin.joint_names), device=kin.device, dtype=kin.dtype) * 0.001
         )
         self._step_graphs: dict[int, CUDAGraphCallable] = {}
+        self._distance_graphs: dict[int, CUDAGraphCallable] = {}
 
     @torch.no_grad()
     def capture(self) -> None:
@@ -66,26 +104,15 @@ class LegSeparator:
         # Padding or combining the two probe directions can change the CUDA
         # matrix product's reduction order. Finite differences amplify even
         # ulp-scale changes. Capture only common counts to bound graph storage.
-        for count in range(1, 9):
-            step = CUDAGraphCallable(
-                self._step,
-                device=self.kin.device,
-                warmup_steps=1,
-                use_capture_guards=False,
-                isolated_workspace=True,
-            )
-            x = self.rotation.new_zeros(count, len(self.kin.joint_names))
-            d = x.new_zeros(count, 1)
-            for _ in range(step.warmup_steps + 1):
-                step(x, d)
-            self._step_graphs[count] = step
+        q = self.rotation.new_zeros(64, len(self.kin.joint_names))
+        self._distance_graphs = _capture_rows(self._distance, q)
+        self._step_graphs = _capture_rows(self._step, q[:8], q.new_zeros(8, 1))
 
     def _distance(self, q: torch.Tensor) -> torch.Tensor:
         # The mutual gap is invariant to the choice of the common root transform.
         xyz = q.new_zeros(*q.shape[:-1], 3)
         rot = self.rotation.expand(*q.shape[:-1], 3, 3)
-        positions = self.kin.positions(xyz, rot, q, link_indices=self.indices)
-        return self.clearance.leg_gap(positions)
+        return self.clearance.leg_gap_from_points(self._leg_points(xyz, rot, q))
 
     def _step(
         self, x: torch.Tensor, d: torch.Tensor
@@ -114,7 +141,8 @@ class LegSeparator:
         """Separate only violating rows, including when reset runs in inference mode."""
         if not len(q):
             return q
-        distances = self._distance(q)
+        distance = self._distance_graphs.get(len(q), self._distance)
+        distances = distance(q)
         rows = (distances < self.gap).nonzero().flatten()
         if not len(rows):
             return q

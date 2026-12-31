@@ -90,7 +90,10 @@ def _run_g1_state_injection_and_selected_reset(update_data_interval: int) -> Non
     with np.load(archive) as data:
         options["clips"] = data["names"].tolist()[:2]
     options.update(
-        observation_noise=False, random_start=False, fixed_clip_assignment=True
+        observation_noise=False,
+        random_start=False,
+        fixed_clip_assignment=True,
+        masked_reset=bool(update_data_interval),
     )
     cfg = config_to_cfg(gym)
     cfg.init_rollout_buffer = False
@@ -148,10 +151,17 @@ def _run_g1_state_injection_and_selected_reset(update_data_interval: int) -> Non
             torch.testing.assert_close(
                 after_reset[name][[0]], before_reset[name][[0]], rtol=0, atol=0
             )
-        for _ in range(2):
-            _, _, terminated, truncated, _ = env.step(
-                torch.zeros(2, env.task.dof, device=env.device)
-            )
+        action = torch.zeros(2, env.task.dof, device=env.device)
+        with torch.no_grad():
+            measured = env.measured_step(env.capture_transition_start(), action)
+            saved = measured.successor.clone()
+            obs, _, terminated, truncated, info = env.step(action)
+        # A measured step may omit the critic, but a subsequent Gym call
+        # still needs both observations and all pre-reset diagnostics.
+        assert set(obs.keys()) == {"policy", "critic"}
+        assert "critic" in info["final_observation"]
+        assert "tracking_errors" in info["transition"]
+        torch.testing.assert_close(measured.successor, saved, rtol=0, atol=0)
         assert bool((terminated | truncated).all())
         torch.testing.assert_close(env.motion_frame, env.motion.starts, rtol=0, atol=0)
         torch.testing.assert_close(
@@ -335,11 +345,16 @@ def test_initial_separation_preserves_clear_rows_and_unrelated_joints(device):
         parts.append(
             f'<link name="{name}"/><joint name="{name}" type="prismatic"><parent link="body"/><child link="{name}"/><axis xyz="1 0 0"/><limit lower="-1" upper="1"/></joint>'
         )
+    # A tracked branch extends below both capsule endpoints.
+    parts.append(
+        '<link name="tip"/><joint name="fixed" type="fixed"><parent link="unrelated"/>'
+        '<child link="tip"/><origin xyz="0 1 0"/></joint>'
+    )
     kin = TreeKinematics(
         "".join(parts) + "</robot>", ["unrelated", "beta", "alpha"], device=device
     )
     profile = SimpleNamespace(
-        tracked_links=("beta", "alpha"),
+        tracked_links=("tip", "beta", "alpha"),
         clearance={
             "left_leg": [("alpha", "alpha", 0.05)],
             "right_leg": [("beta", "beta", 0.05)],
@@ -350,6 +365,15 @@ def test_initial_separation_preserves_clear_rows_and_unrelated_joints(device):
         [[0.23, -0.04, 0.04], [0.18, -0.08, 0.08], [0.34, 0.0, 0.0]], device=device
     )
     original = q.clone()
+    full = kin.positions(
+        torch.zeros_like(q),
+        torch.eye(3, device=device).expand(len(q), 3, 3),
+        q,
+        link_indices=kin.link_indices(profile.tracked_links),
+    )
+    torch.testing.assert_close(
+        separator._distance(q), separator.clearance.leg_gap(full), atol=0, rtol=0
+    )
     with torch.inference_mode():
         result = separator.project(q)
     assert torch.equal(q, original) and torch.equal(result[1], q[1])
@@ -367,7 +391,7 @@ def test_initial_separation_preserves_clear_rows_and_unrelated_joints(device):
             q,
             q[1:2],
             q[-1:],
-            *(q[:1].repeat(n, 1) for n in (3, 4, 7, 8, 9)),
+            *(q[:1].repeat(n, 1) for n in (3, 4, 7, 8, 9, 64, 65)),
             q.flip(0),
         )
         with torch.inference_mode():

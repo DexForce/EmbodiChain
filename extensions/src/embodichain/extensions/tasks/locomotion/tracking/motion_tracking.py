@@ -19,6 +19,7 @@
 from __future__ import annotations
 
 import math
+from contextvars import ContextVar
 from copy import deepcopy
 from pathlib import Path
 from typing import Any, NamedTuple
@@ -36,10 +37,17 @@ from embodichain.utils.math import matrix_from_quat, quat_from_matrix
 from ._curriculum import MotionCurriculum
 from ._deployment import resolve_options
 from ._scene import configure_scene
-from ._start_state import LegSeparator, start_positions
+from ._start_state import LegSeparator, _capture_rows, start_positions
 from ._task import MotionTrackingTask
 
 __all__ = ["MotionTrackingEnv", "MeasuredStep"]
+
+
+# Scope the smaller payload to a single measured call, including any auto-reset.
+# Ordinary Gym calls and recorders retain their complete observations and info.
+_measured_env: ContextVar[MotionTrackingEnv | None] = ContextVar(
+    "motion_tracking_measurement", default=None
+)
 
 
 class MeasuredStep(NamedTuple):
@@ -76,6 +84,7 @@ class MotionTrackingEnv(EmbodiedEnv):
 
     _reset_graph: CUDAGraphCallable | None = None
     _actor_cache: _ActorCache | None = None
+    _transition_graph: CUDAGraphCallable | None = None
     curriculum: MotionCurriculum | None = None
     clean_history: torch.Tensor | None = None
 
@@ -315,15 +324,43 @@ class MotionTrackingEnv(EmbodiedEnv):
             # go live. Gym writes and random draws stay outside capture.
             if self._separator is not None:
                 self._separator.capture()
-            self._capture_reset_graph(rows[:256], self.read_state())
+            state = self.read_state()
+            self._capture_reset_graph(rows[:256], state)
+            self._capture_transition_graph(state)
         self._refresh(rows, reset_history=True)
 
+    @torch.no_grad()
+    def _capture_transition_graph(self, state: dict[str, torch.Tensor]) -> None:
+        """Capture fixed-size task arithmetic before other CUDA streams start."""
+        self._transition_graph = CUDAGraphCallable(
+            self._transition_math,
+            device=self.device,
+            warmup_steps=1,
+            use_capture_guards=False,
+            isolated_workspace=True,
+        )
+        for _ in range(self._transition_graph.warmup_steps + 1):
+            self._transition_graph(
+                state,
+                self.motion_frame,
+                self.position_action.history_actions,
+                self.position_action.previous_history_actions,
+                self.position_action.position_bias,
+                self._diagnostics.invalid,
+            )
+
+    @torch.no_grad()
     def _capture_reset_graph(
         self, slots: torch.Tensor, state: dict[str, torch.Tensor]
     ) -> None:
         self._reset_slots = slots
         self._reset_task = self.task
         self._reset_heading = self.task.cfg.reference_heading_preview
+        self._actor_graphs = (
+            _capture_rows(self.task.actor_input, self._history, self._goal)
+            if self.task.cfg.actor_body_errors
+            else {}
+        )
         self._reset_graph = CUDAGraphCallable(
             self._reset_views,
             device=self.device,
@@ -638,17 +675,31 @@ class MotionTrackingEnv(EmbodiedEnv):
                 else None
             )
 
-    def _compute_transition(
+    def _compute_transition(self, *args: Any) -> dict[str, Any]:
+        """Keep optional observation hooks and differentiable calls eager."""
+        graph = self._transition_graph
+        if (
+            graph is not None
+            and not torch.is_grad_enabled()
+            and self.task is self._reset_task
+            and self.task.cfg.reference_heading_preview == self._reset_heading
+            and self.task.observe_links is None
+        ):
+            return graph(*args)
+        return self._transition_math(*args)
+
+    def _transition_math(
         self,
         state: dict[str, torch.Tensor],
-        reference: dict[str, torch.Tensor],
-        future: dict[str, torch.Tensor],
+        frame: torch.Tensor,
         action: torch.Tensor,
         previous_action: torch.Tensor,
         bias: torch.Tensor,
         invalid: torch.Tensor,
     ) -> dict[str, Any]:
         """Exclude solver failures and nonfinite states before task arithmetic."""
+        reference = self.motion.frame(frame)
+        future = self.motion.future(frame, self.task.future_offsets)
         valid = torch.stack(
             [torch.isfinite(value).flatten(1).all(1) for value in state.values()]
         ).all(0) & (invalid == 0)
@@ -664,6 +715,7 @@ class MotionTrackingEnv(EmbodiedEnv):
             state, reference, future, action, previous_action, bias
         )
         result["state"], result["valid"] = state, valid
+        result["reference"] = reference
         result["failed"] = result["failed"] | ~valid
         result["reward"] = torch.where(valid, result["reward"], 0)
         result["reward_terms"] = {
@@ -680,16 +732,15 @@ class MotionTrackingEnv(EmbodiedEnv):
             self.motion.ends[self.motion.clip_ids(self.motion_frame)] - 1,
         )
         state = self.read_state()
-        reference = self.motion.frame(self.motion_frame)
         analytics = self._task_analytics(
             state,
-            reference,
-            self.motion.future(self.motion_frame, self.task.future_offsets),
+            self.motion_frame,
             self.position_action.history_actions,
             self.position_action.previous_history_actions,
             self.position_action.position_bias,
             self._diagnostics.invalid,
         )
+        reference = analytics["reference"]
         self._tracking_errors = analytics["tracking_errors"]
         self._reference_pos = reference["pos"]
         if self.curriculum is not None:
@@ -720,22 +771,55 @@ class MotionTrackingEnv(EmbodiedEnv):
             return task.actor_input(self._history, self._goal)
         cached = self._actor_cache
         heading = task.cfg.reference_heading_preview
+        ids = None
         if (
-            cached is None
-            or cached.task is not task
-            or cached.heading_preview != heading
+            cached is not None
+            and cached.task is task
+            and cached.heading_preview == heading
         ):
-            value = task.actor_input(self._history, self._goal)
-        elif cached.changed is not None:
             ids = cached.changed
-            rows = task.actor_input(self._history[ids], self._goal[ids])
-            value = cached.value.index_copy(0, ids, rows)
-        else:
-            return cached.value.clone()
+            if ids is None:
+                return cached.value.clone()
+        history, goal = self._history, self._goal
+        if ids is not None:
+            history, goal = history[ids], goal[ids]
+        graph = None
+        graphs = getattr(self, "_actor_graphs", None)
+        if (
+            graphs
+            and not torch.is_grad_enabled()
+            and task is self._reset_task
+            and heading == self._reset_heading
+        ):
+            graph = graphs.get(len(history))
+        value = (graph or task.actor_input)(history, goal)
+        if ids is not None:
+            value = cached.value.index_copy(0, ids, value)
+        elif graph is not None:
+            # A sparse graph may reuse the shared pool before index_copy.
+            value = value.clone()
         self._actor_cache = _ActorCache(task, heading, value)
         return value.clone()
 
+    def _replay_only(self) -> bool:
+        return (
+            _measured_env.get() is self
+            and self.rollout_buffer is None
+            and self.observation_manager is None
+            and self.reward_manager is None
+            and self.dataset_manager is None
+            and self.task.observe_links is None
+        )
+
     def get_obs(self, **kwargs: Any) -> TensorDict:
+        if self._replay_only():
+            # Keep both FK boundaries. Reset rows use a different matrix
+            # batch size, so waiting until after reset can change the actor.
+            return TensorDict(
+                {"policy": self.policy_observation()},
+                batch_size=[self.num_envs],
+                device=self.device,
+            )
         remaining = (
             self.motion.remaining(self.motion_frame)
             .float()
@@ -825,20 +909,25 @@ class MotionTrackingEnv(EmbodiedEnv):
                         self.motion_frame[ids], kwargs["terminateds"][ids]
                     )
                 info["completed_normalized_return"] = ratio.clone()
-        info["final_observation"] = obs.clone()
-        info["_final_observation"] = dones.clone()
-        info["transition"] = {
+        transition = info["transition"] = {
             "state": {k: v.clone() for k, v in self._transition_state.items()},
-            "tracking_errors": self._tracking_errors,
-            "reference_pos": self._reference_pos,
             "usable": self._transition_valid.clone(),
-            "frame": self.motion_frame.clone(),
-            "history": self._history.clone(),
-            "goal": self._goal.clone(),
             "action": self.position_action.raw_actions.clone(),
             "setpoint_action": self.position_action.setpoint_actions.clone(),
-            "target_qpos": self.position_action.processed_actions.clone(),
-            "continuation": self._continuation.clone(),
         }
-        info["reward_terms"] = {k: v.clone() for k, v in self._reward_terms.items()}
+        if not self._replay_only():
+            info["final_observation"] = obs.clone()
+            info["_final_observation"] = dones.clone()
+            transition.update(
+                tracking_errors={
+                    k: v.clone() for k, v in self._tracking_errors.items()
+                },
+                reference_pos=self._reference_pos.clone(),
+                frame=self.motion_frame.clone(),
+                history=self._history.clone(),
+                goal=self._goal.clone(),
+                target_qpos=self.position_action.processed_actions.clone(),
+                continuation=self._continuation.clone(),
+            )
+            info["reward_terms"] = {k: v.clone() for k, v in self._reward_terms.items()}
         super()._hook_after_sim_step(obs, action, rewards, dones, info, **kwargs)

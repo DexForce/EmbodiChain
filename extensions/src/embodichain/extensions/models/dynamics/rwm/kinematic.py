@@ -22,7 +22,8 @@ Geometry and feature evaluation use EmbodiChain's differentiable tree kinematics
 
 from __future__ import annotations
 
-from contextlib import nullcontext
+from collections.abc import Iterator
+from contextlib import contextmanager, nullcontext
 from dataclasses import MISSING, asdict
 from typing import Any, Literal
 
@@ -163,6 +164,24 @@ class KinematicWorldModel(nn.Module):
     for a 29-joint robot. Statistics change only through explicit measured-data
     updates. FK geometry is cached once per device, outside repeated tensor work.
     """
+
+    _first_order = False
+
+    @contextmanager
+    def first_order_updates(self) -> Iterator[None]:
+        """Allow specialized first-order kernels during a training update.
+
+        Enclose both forward and backward, including graph capture. Use the
+        default Torch path for higher derivatives or batched cotangents
+        (``torch.autograd.grad`` with ``is_grads_batched=True``).
+        This execution hint is local to the model and never checkpointed.
+        """
+        previous = self._first_order
+        self._first_order = True
+        try:
+            yield
+        finally:
+            self._first_order = previous
 
     def __init__(self, urdf: str, cfg: KinematicWorldModelCfg) -> None:
         super().__init__()

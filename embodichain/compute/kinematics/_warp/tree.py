@@ -18,7 +18,7 @@
 
 Each depth is a separate launch on Torch's current stream. One thread owns
 each (parent, batch) pair in reverse, gathering consecutive child adjoints
-without atomics. Joint rotations and output permutations stay in Torch.
+without atomics. CUDA also packs joint rotations and rates in link order.
 """
 
 from __future__ import annotations
@@ -177,6 +177,71 @@ def _forward(
 def _scatter_sum(a: float, b: float) -> float: ...
 
 
+@wp.kernel
+def _joints(
+    ids: wp.array(dtype=int),
+    fixed: wp.array(dtype=wp.mat33),
+    skew: wp.array(dtype=wp.mat33),
+    squared: wp.array(dtype=wp.mat33),
+    qpos: wp.array2d(dtype=float),
+    qvel: wp.array2d(dtype=float),
+    local: wp.array2d(dtype=wp.mat33),
+    speed: wp.array2d(dtype=float),
+):
+    i, b = wp.tid()
+    j = ids[i]
+    rot = fixed[i]
+    dq = float(0.0)
+    if j < qpos.shape[1]:
+        q = qpos[b, j]
+        half_sin = wp.sin(q * 0.5)
+        relative = (
+            wp.identity(n=3, dtype=float)
+            + wp.sin(q) * skew[i]
+            + (2.0 * (half_sin * half_sin)) * squared[i]
+        )
+        rot = _product(rot, relative)
+        dq = qvel[b, j]
+    local[i, b] = rot
+    speed[i, b] = dq
+
+
+@wp.func
+def _sum9(x: wp.mat33) -> float:
+    # Torch CUDA reduces a contiguous 3x3 block with eight lanes. The
+    # first owns both ends, followed by shuffle offsets 4, 2, 1.
+    a = ((x[0, 0] + x[2, 2]) + x[1, 1]) + (x[0, 2] + x[2, 0])
+    b = (x[0, 1] + x[1, 2]) + (x[1, 0] + x[2, 1])
+    return a + b
+
+
+@wp.kernel
+def _joint_vjp(
+    ids: wp.array(dtype=int),
+    fixed: wp.array(dtype=wp.mat33),
+    skew: wp.array(dtype=wp.mat33),
+    squared: wp.array(dtype=wp.mat33),
+    qpos: wp.array2d(dtype=float),
+    glocal: wp.array2d(dtype=wp.mat33),
+    gspeed: wp.array2d(dtype=float),
+    gq: wp.array2d(dtype=float),
+    gdq: wp.array2d(dtype=float),
+):
+    i, b = wp.tid()
+    j = ids[i]
+    if j < qpos.shape[1]:
+        if gq:
+            q = qpos[b, j]
+            grad = _tn_product(wp.transpose(fixed[i]), glocal[i, b])
+            ds = _sum9(wp.cw_mul(grad, skew[i]))
+            dh = _sum9(wp.cw_mul(grad, squared[i]))
+            # Differentiate 2*sin(q/2)^2 in the original FP32 order.
+            dq = ((dh * 2.0) * (2.0 * wp.sin(q * 0.5))) * wp.cos(q * 0.5)
+            gq[b, j] = _scatter_sum(0.0, ds * wp.cos(q) + dq * 0.5)
+        if gdq:
+            gdq[b, j] = _scatter_sum(0.0, gspeed[i, b])
+
+
 @wp.func
 def _add3(a: wp.vec3, b: wp.vec3) -> wp.vec3:
     return wp.vec3(
@@ -292,7 +357,8 @@ def _backward(
 def _array(t: torch.Tensor | None, dtype: Any = wp.vec3) -> wp.array | None:
     if t is None:
         return None
-    return wp.from_torch(t.detach(), dtype=dtype, requires_grad=False)
+    # Warp reads storage directly, including for strided joint views.
+    return wp.from_torch(t.detach().resolve_neg(), dtype=dtype, requires_grad=False)
 
 
 def _stream(device: torch.device) -> wp.Stream | None:
@@ -308,8 +374,8 @@ class _Levels(torch.autograd.Function):
     def forward(
         ctx: Any,
         plan: WarpTree,
-        local: torch.Tensor,
-        speed: torch.Tensor,
+        local: torch.Tensor | None,
+        speed: torch.Tensor | None,
         gyro: torch.Tensor,
         root_p: torch.Tensor | None,
         root_r: torch.Tensor | None,
@@ -317,6 +383,24 @@ class _Levels(torch.autograd.Function):
         qpos: torch.Tensor,
         qvel: torch.Tensor,
     ) -> tuple[torch.Tensor, ...]:
+        stream = _stream(gyro.device)
+        if local is None:
+            shape = len(plan.joints), len(qpos)
+            local = qpos.new_empty((*shape, 3, 3))
+            speed = qpos.new_empty(shape)
+            wp.launch(
+                _joints,
+                dim=shape,
+                inputs=[
+                    *plan._joint_args(qpos),
+                    _array(qvel, wp.float32),
+                    _array(local, wp.mat33),
+                    _array(speed, wp.float32),
+                ],
+                device=str(gyro.device),
+                stream=stream,
+                record_tape=False,
+            )
         n, batch = speed.shape
         p = gyro.new_empty((plan.links, batch, 3))
         v = torch.empty_like(p)
@@ -337,7 +421,6 @@ class _Levels(torch.autograd.Function):
             _array(r, wp.mat33),
             _array(w),
         ]
-        stream = _stream(gyro.device)
         for start, count in plan.levels:
             wp.launch(
                 _forward,
@@ -351,11 +434,11 @@ class _Levels(torch.autograd.Function):
         ctx.set_materialize_grads(False)
         # Custom functions otherwise mark every output as differentiable,
         # even a fixed pose when learning only velocities.
-        if not local.requires_grad and (root_r is None or not root_r.requires_grad):
+        if not qpos.requires_grad and (root_r is None or not root_r.requires_grad):
             fixed = [r]
             if root_p is None or not root_p.requires_grad:
                 fixed.append(p)
-            if not (speed.requires_grad or gyro.requires_grad):
+            if not (qvel.requires_grad or gyro.requires_grad):
                 fixed.append(w)
                 if root_v is None or not root_v.requires_grad:
                     fixed.append(v)
@@ -456,7 +539,33 @@ class _Levels(torch.autograd.Function):
             droot_p = None
         if dv is None:
             droot_v = None
-        return None, glocal, gspeed, ggyro, droot_p, droot_r, droot_v, None, None
+        gq = gdq = None
+        if gyro.is_cuda:
+            # Movable joint ids are unique. The skipped terminal joints
+            # receive zero gradients, while disconnected inputs stay None.
+            gq = torch.zeros_like(qpos) if qpos.requires_grad else None
+            gdq = (
+                torch.zeros_like(qvel)
+                if qvel.requires_grad and gspeed is not None
+                else None
+            )
+            if gq is not None or gdq is not None:
+                wp.launch(
+                    _joint_vjp,
+                    dim=tuple(speed.shape),
+                    inputs=[
+                        *plan._joint_args(qpos),
+                        _array(glocal, wp.mat33),
+                        _array(gspeed, wp.float32),
+                        _array(gq, wp.float32),
+                        _array(gdq, wp.float32),
+                    ],
+                    device=str(gyro.device),
+                    stream=stream,
+                    record_tape=False,
+                )
+            glocal = gspeed = None
+        return None, glocal, gspeed, ggyro, droot_p, droot_r, droot_v, gq, gdq
 
 
 class WarpTree:
@@ -509,12 +618,13 @@ class WarpTree:
         # A joint only affects its descendants' origins. Local supervision
         # therefore skips rotations and rates on the last retained level.
         stop = self.links if world else self.levels[-1][0]
-        # Torch and Warp pack different numbers of local rotations. Check
-        # both layouts as well as the original per-depth matrix products.
+        # Match the CUDA bmm shapes used by the Torch reference. Our
+        # link-major rotation pack uses explicit products, so its shorter
+        # width no longer imposes a second bmm rounding constraint.
         torch_links = len(tree.link_names) if world else sum(tree._origin_widths)
-        self._widths = {len(level[0]) for level in tree._levels} | {torch_links, stop}
+        self._widths = {len(level[0]) for level in tree._levels} | {torch_links}
         order = torch.cat([level[0] for level in tree._levels])[self.kept[:stop]]
-        self.joints = tree._joint_ids[order]
+        self.joints = tree._joint_ids[order].int()
         self.rotation = tuple(
             x[order, None]
             for x in (tree._rotations, tree._axis_skew, tree._axis_skew_squared)
@@ -523,6 +633,14 @@ class WarpTree:
             self.world_order = tree._link_order
         else:
             self.moving = indices([remap[i] for i in moving])
+
+    def _joint_args(self, qpos: torch.Tensor) -> list[Any]:
+        """Share the geometry and input order across both CUDA directions."""
+        return [
+            _array(self.joints, wp.int32),
+            *(_array(x[:, 0], wp.mat33) for x in self.rotation),
+            _array(qpos, wp.float32),
+        ]
 
     def supports(self, batch: int) -> bool:
         """Reject short matrix tails that do not align with a short sample tail."""
@@ -609,7 +727,6 @@ class WarpTree:
                 0, self.joints
             )
 
-        local = self.tree._relative_rotation(gather(qpos), *self.rotation)
         inputs = (gyro.reshape(-1, 3).contiguous(), root_p, root_r, root_v, qpos, qvel)
         if torch.is_grad_enabled():
             # Observations collected in inference mode lack a version counter
@@ -617,6 +734,9 @@ class WarpTree:
             inputs = tuple(
                 x.clone() if x is not None and x.is_inference() else x for x in inputs
             )
+        if gyro.is_cuda:
+            return _Levels.apply(self, None, None, *inputs)
+        local = self.tree._relative_rotation(gather(qpos), *self.rotation)
         return _Levels.apply(self, local, gather(qvel), *inputs)
 
     def evaluate(

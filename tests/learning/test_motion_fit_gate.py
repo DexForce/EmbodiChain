@@ -224,6 +224,7 @@ def test_sparse_reset_padding_keeps_other_worlds_and_random_stream(device):
     ids = torch.arange(6, device=device)
     measured = motion.frame(ids)
 
+    @torch.no_grad()
     def refresh(padded):
         gen = torch.Generator(device=device).manual_seed(43)
         env = Env(
@@ -253,7 +254,7 @@ def test_sparse_reset_padding_keeps_other_worlds_and_random_stream(device):
             env._reset_heading = task.cfg.reference_heading_preview
             env._reset_graph = env._reset_views
         policies = []
-        for rows in (ids, ids[[5, 2]], ids[:1], ids[[1, 3, 4]]):
+        for rows in (ids, ids[[5, 2]], ids[:1], ids[[1, 3, 4]], ids[[3, 0]]):
             env.motion_frame.add_(1)
             env._refresh(rows, state=measured, reset_history=True)
             # A restored history can differ from the initial reset view.

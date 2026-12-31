@@ -525,7 +525,8 @@ class TrackingSession:
         elapsed = (
             self.wall_clock.elapsed(time.perf_counter()) if self.wall_clock else None
         )
-        stats = self.pipeline.step(elapsed_seconds=elapsed)
+        with self.model.first_order_updates():
+            stats = self.pipeline.step(elapsed_seconds=elapsed)
         if self.workflow.get("lagged_actor"):
             stats["physical/executed_steps"] = (
                 self.schedule.physical_transitions

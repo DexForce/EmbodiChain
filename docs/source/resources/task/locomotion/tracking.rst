@@ -343,6 +343,14 @@ time and actual execution paths in ``profile.json``. Policy time includes
 the optimizer and critic stages. Report startup, graph capture and final
 evaluation separately from steady-state throughput.
 
+The XMimic v6 preset enables ``masked_reset``. On CUDA, the environment
+captures the transition and common refresh sizes before sampling. A sparse
+actor refresh uses the actual number of changed worlds. Uncaptured sizes
+fall back to eager execution. For leg separation, the tree stops at the
+deepest required endpoint while retaining every sibling on the path.
+This keeps both finite-difference probes at their original matrix sizes.
+The solver substeps, collision geometry and contact capacities are unchanged.
+
 For an equal-work comparison, omit the wall limit. The large-corpus
 configuration runs 3,796 online collections, 1,150 actor updates and 4,600
 model fits. Check the counters, invalid transitions and skipped updates in

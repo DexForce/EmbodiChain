@@ -18,7 +18,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from importlib.util import find_spec
 from typing import TYPE_CHECKING
@@ -91,7 +91,9 @@ class TreeKinematics:
         if len(roots) != 1:
             raise ValueError("URDF must contain one rooted tree")
         movable = [j.attrib["name"] for j in joints if j.attrib["type"] != "fixed"]
-        if set(movable) != set(self.joint_names):
+        if len(movable) != len(self.joint_names) or set(movable) != set(
+            self.joint_names
+        ):
             raise ValueError(
                 "Joint order must name every movable URDF joint exactly once"
             )
@@ -160,6 +162,7 @@ class TreeKinematics:
         if set(names) != set(links):
             raise ValueError("URDF contains disconnected links")
         self.link_names = tuple(names)
+        self._link_depths = tuple(depth)
         # The policy joint order need not match movable child-link traversal.
         self.moving_joint_indices = tuple(
             j for j in joint_ids if j < len(self.joint_names)
@@ -386,6 +389,30 @@ class TreeKinematics:
             order = order.index_select(0, link_indices)
         return torch.cat(p, -2).index_select(-2, order)
 
+    def _position_reader(
+        self, links: Sequence[str], selection: Sequence[int]
+    ) -> Callable[[torch.Tensor, torch.Tensor, torch.Tensor], torch.Tensor]:
+        """Bind a repeated origin query before capture, retaining whole tree levels.
+
+        Removing siblings changes the matrix batch widths and can perturb
+        finite differences. Only skip depths beyond the last requested origin.
+        """
+        indices = [self.link_names.index(name) for name in links]
+        rows = [indices[i] for i in selection]
+        order = self._link_order.index_select(0, torch.tensor(rows, device=self.device))
+        last = max(self._link_depths[i] for i in rows)
+
+        def read(
+            position: torch.Tensor, rotation: torch.Tensor, qpos: torch.Tensor
+        ) -> torch.Tensor:
+            self._validate(qpos, (position,), rotation=rotation)
+            p, _, _, _ = self._propagate(
+                position, rotation, qpos, None, last_depth=last
+            )
+            return torch.cat(p, -2).index_select(-2, order)
+
+        return read
+
     def _relative_rotation(
         self,
         angles: torch.Tensor,
@@ -431,6 +458,7 @@ class TreeKinematics:
         velocities: tuple[torch.Tensor, torch.Tensor, torch.Tensor] | None,
         *,
         packed: bool = False,
+        last_depth: int | None = None,
     ) -> tuple[list[torch.Tensor], ...]:
         # The final column supplies zero motion to fixed joints.
         q = torch.cat((qpos, torch.zeros_like(qpos[..., :1])), -1)
@@ -472,7 +500,7 @@ class TreeKinematics:
                     ).unsqueeze(-1)
             p.append(p[-1].index_select(-2, parents) + translation)
             if velocities is None:
-                if depth == len(self._level_rotations):
+                if depth == len(self._level_rotations) or depth + 1 == last_depth:
                     break
                 # Gathering from a full batched rotation tensor at every
                 # depth would scatter a full-tree gradient for each gather.

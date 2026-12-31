@@ -128,9 +128,13 @@ def measure_step(
 ) -> MeasuredStep:
     """Adapt named Gym states to RWM coordinates after one physical action."""
     from embodichain.extensions.models.dynamics.rwm.robot_state import pack_robot_state
-    from .motion_tracking import MeasuredStep
+    from .motion_tracking import MeasuredStep, _measured_env
 
-    _, reward, terminated, truncated, info = env.step(action)
+    token = _measured_env.set(env)
+    try:
+        _, reward, terminated, truncated, info = env.step(action)
+    finally:
+        _measured_env.reset(token)
     state = pack_robot_state(start["state"])
     extras = dict(frame=start["frame"], previous_action=start["previous_action"])
     after = info["transition"]

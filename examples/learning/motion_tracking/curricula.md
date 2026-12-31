@@ -365,10 +365,17 @@ Upstream uses its own simulator stack.
   checks the result before policy learning. `workflow.task_options.masked_reset`
   pads the read-only calculation of up to 256 reset observations. Physics
   writes, noise and curriculum sampling use only the actual reset indices.
-  Body features are refreshed at the actual reset batch size. When enabled,
-  leg projection computes positions only and uses a separate
-  graph for each small active batch size, keeping the positive and negative
-  probes separate to preserve rounding. Larger batches run eagerly.
+  On CUDA, masked reset also captures the fixed-size transition, including
+  reference lookups. The actor refresh uses the exact row count for 1–64
+  changed worlds and for a full refresh. Other counts run eagerly. Leg
+  projection captures the same small distance batches and corrections for
+  1–8 rows. Projection stops at the last level needed by the leg capsules.
+  The two finite-difference probes keep the original level widths and run
+  separately. These graphs add construction time and are rebuilt
+  after restore. Compare startup and steady-state time separately.
+  Measured replay can skip copying the privileged Gym observations. Public
+  Gym steps still provide the pre-reset observations, rewards and diagnostics.
+  A live link callback uses eager transition arithmetic.
 * The environment and kinematic model request fused FP32 Warp propagation
   on supported CUDA batches. Eligible revolute trees use link levels derived
   from the URDF. The generic Torch path handles unsupported shapes, prismatic
@@ -379,6 +386,20 @@ Upstream uses its own simulator stack.
   subnormal handling at scatter boundaries. Deterministic-algorithm mode
   uses Torch. Recheck joint, velocity and root gradients after a change of
   GPU architecture or math libraries, including near-zero loss gradients.
+* The structured body-frame model uses FP32 Warp kernels for eligible
+  two-dimensional CUDA batches of 1,024–65,535 rows. These fuse the drift,
+  rotation exponential, state integration and their first derivatives.
+  The drive model also packs contact and torque features in one pass.
+  The training session opts into these kernels inside
+  `model.first_order_updates()`. Keep higher-order calls outside that scope
+  so Torch differentiates the entire integration graph. Network autocast
+  settings and optimizer frequency stay unchanged. A first call inside graph
+  capture without prior eager initialization uses Torch.
+* With body errors and heading previews, batched imagination builds the
+  reference ground features for interior steps together. Noise still enters
+  once per decision. History and dynamics calculate their own setpoints
+  even when both use the executed action. This preserves the accumulation
+  order of their separate action gradients.
 * `actor_geometry: step` scores each transition. For structured dynamics with
   `compile_mode: null`, `batched` combines geometry, reward, termination
   and critic features across the horizon. `compiled` also compiles that region.
