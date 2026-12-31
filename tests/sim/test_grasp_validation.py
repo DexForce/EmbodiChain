@@ -18,6 +18,7 @@
 
 from __future__ import annotations
 
+import json
 import os
 from pathlib import Path
 import subprocess
@@ -493,6 +494,80 @@ def test_validator_starts_without_a_window_and_selects_the_requested_renderer(
     assert cfg.render_cfg.renderer == renderer
 
 
+def test_rigid_grasp_rejects_explicit_coupling_before_startup(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    manager = Mock()
+    monkeypatch.setattr(grasp_validation, "SimulationManager", manager)
+    with pytest.raises(ValueError, match="coupling='auto'"):
+        GraspValidator(
+            RigidObjectCfg(uid="target"),
+            "AlohaMini",
+            physics="newton",
+            physics_config={"solver_cfg": {"coupling": "two_way"}},
+        )
+    manager.assert_not_called()
+
+
+@pytest.mark.parametrize(
+    ("gripper", "options", "substeps"),
+    [
+        ("AlohaMini", {}, 32),
+        ("SO101Follower", {"solver_cfg": {"solver_type": "dexuni"}}, 32),
+        ("AlohaMini", {"num_substeps": 4}, 4),
+        ("FrankaPandaHand", {}, 4),
+        (
+            "FrankaPandaHand",
+            {"solver_cfg": {"solver_type": "mujoco_warp", "iterations": 20}},
+            4,
+        ),
+    ],
+)
+def test_newton_grasp_substeps_and_solver_overrides(
+    monkeypatch: pytest.MonkeyPatch,
+    gripper: str,
+    options: dict[str, object],
+    substeps: int,
+) -> None:
+    manager = Mock(side_effect=RuntimeError("stop before native startup"))
+    monkeypatch.setattr(grasp_validation, "SimulationManager", manager)
+    with pytest.raises(RuntimeError, match="stop before native startup"):
+        GraspValidator(
+            RigidObjectCfg(uid="target"),
+            gripper,
+            physics="newton",
+            physics_config=options,
+        )
+    (cfg,) = manager.call_args.args
+    assert cfg.physics_cfg.physics_dt == 0.01
+    assert cfg.physics_cfg.num_substeps == substeps
+    if "solver_cfg" in options:
+        assert cfg.physics_cfg.solver_cfg == options["solver_cfg"]
+    else:
+        expected = "two_way" if gripper == "FrankaPandaHand" else "auto"
+        assert cfg.physics_cfg.solver_cfg["coupling"] == expected
+
+
+def test_rigid_grasp_checks_actual_dexuni_dispatch_before_settling(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    sim = Mock()
+    sim.physics.solver_type = "dexuni"
+    sim.spawn_result.get_solver_diagnostics.return_value = {
+        "features": {
+            "backend": "coupled",
+            "mujoco_solve_enabled": True,
+            "vbd_solve_enabled": True,
+            "vbd_body_count": 1,
+        },
+    }
+    monkeypatch.setattr(grasp_validation, "SimulationManager", lambda cfg: sim)
+    with pytest.raises(ValueError, match="pure_mujoco"):
+        GraspValidator(RigidObjectCfg(uid="target"), "SO101Follower", physics="newton")
+    sim.update.assert_not_called()
+    sim.close.assert_called_once()
+
+
 @pytest.mark.parametrize(
     ("field", "targets", "message"),
     [
@@ -622,6 +697,52 @@ def test_capsule_clearance_uses_authored_usd_axis(tmp_path: Path, axis: str) -> 
     poses[:, 2, 3] = 0.06 if axis == "Z" else 0.01
     poses[1, 2, 3] += 0.021
     torch.testing.assert_close(validator._clearance(poses), torch.tensor([0.0, 0.021]))
+
+
+@pytest.mark.gpu
+@pytest.mark.subprocess_sim
+@pytest.mark.parametrize("gripper", ["AlohaMini", "SO101Follower"])
+def test_pivoting_jaw_holds_20mm_block_in_dexuni(tmp_path: Path, gripper: str) -> None:
+    output = tmp_path / "grasp.json"
+    subprocess.run(
+        [
+            sys.executable,
+            "-m",
+            "scripts.tools.gripper_open_length",
+            "--gripper",
+            gripper,
+            "--open-length",
+            "0.020",
+            "--test-block",
+            "--json",
+            str(output),
+        ],
+        check=True,
+        timeout=180,
+    )
+    report = json.loads(output.read_text())
+    assert report["solver_type"] == "dexuni"
+    assert report["solver_backend"] == "pure_mujoco"
+    assert report["vbd_body_count"] == 0
+    properties = report["mass_properties"]
+    block = properties["block"]
+    assert block["mass_kg"] == pytest.approx(0.05)
+    assert block["com_local_m"] == pytest.approx([0.0] * 3, abs=1e-7)
+    assert block["principal_inertia_kg_m2"] == pytest.approx(
+        [0.05 * 0.020**2 / 6] * 3, rel=1e-5
+    )
+    if gripper == "AlohaMini":
+        camera = properties["links"]["right_camera"]
+        assert camera["mass_kg"] == pytest.approx(0.08)
+        assert camera["com_local_m"] == pytest.approx(
+            [-0.000086, -0.000015, 0.007695], abs=1e-6
+        )
+        assert sorted(camera["principal_inertia_kg_m2"]) == pytest.approx(
+            [9.60147e-6, 9.85004e-6, 1.61488e-5], rel=1e-4
+        )
+    assert report["trial"]["success"]
+    assert report["trial"]["disturbance"]["slip_mm"] < 1.5
+    assert report["trial"]["hold"]["slip_mm"] < 1.0
 
 
 @pytest.mark.gpu

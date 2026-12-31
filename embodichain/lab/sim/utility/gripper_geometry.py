@@ -234,49 +234,65 @@ class GripperOpeningCalibration:
                 if axis.norm() > 1e-4:
                     self._axis = axis
                     poses = self._bisect(poses, samples)
-        self._pads = FingerPadGap(
+        surfaces = FingerPadGap(
             self.pad_meshes, poses[:1], hinged=self._axis is not None
         )
-        gaps, points = self._pads.measure(poses)
-        # Sub-micron noise in the two independent float32 ray intersections
-        # must not exclude a nominally exact width such as a 50 mm PGC jaw.
-        gaps = gaps.round(decimals=7)
-        # Restrict the inverse to the reachable stroke. Never sort a reversal
-        # into a spurious second branch, or command fingers through one another.
-        crossed = torch.nonzero(gaps <= 0)
-        if len(crossed):
-            end = int(crossed[0, 0])
-            if not end:
+        contacts = None
+        if self._axis is not None:
+            # A native angle of zero is neutral. Stay within the actual stroke.
+            neutral = poses.index_select(0, samples.abs().argmin().view(1))
+            contacts = surfaces._hinge_contacts(neutral)
+
+        # Prefer one pair of material points for the whole stroke. If the pads
+        # have no flat overlap or the projection reverses, try surface tracking.
+        for pads in (contacts, surfaces):
+            if pads is None:
+                continue
+            gaps, points = pads.measure(poses)
+            # Ignore sub-micron noise at exact nominal widths.
+            gaps = gaps.round(decimals=7)
+            crossed = torch.nonzero(gaps <= 0)
+            if len(crossed):
+                gaps = gaps[: int(crossed[0, 0]) + 1]
+            elif self._axis is not None and not torch.isfinite(gaps[-1]):
+                # A pivoting finger can roll beyond the opposing patch. Trim
+                # only an unmeasurable suffix, never a hole.
+                gaps = gaps[: int(torch.isfinite(gaps).sum())]
+            if (
+                len(gaps) >= 2
+                and torch.isfinite(gaps).all()
+                and (gaps[:-1] > gaps[1:]).all()
+            ):
+                break
+        else:
+            if len(gaps) and gaps[0] <= 0:
                 raise ValueError("The open command has no positive physical gap.")
-            weight = gaps[end - 1] / (gaps[end - 1] - gaps[end])
-            samples[end] = torch.lerp(samples[end - 1], samples[end], weight)
-            points[end] = torch.lerp(points[end - 1], points[end], weight)
-            gaps[end] = 0
-            gaps, samples = gaps[: end + 1], samples[: end + 1]
-        elif self._axis is not None and not torch.isfinite(gaps[-1]):
-            # At the mechanical stop a pivoting finger can roll beyond the
-            # opposing patch. Only trim an unmeasurable suffix, never a hole.
-            end = int(torch.isfinite(gaps).sum())
-            gaps, samples = gaps[:end], samples[:end]
-        if (
-            len(gaps) < 2
-            or not torch.isfinite(gaps).all()
-            or not (gaps[:-1] > gaps[1:]).all()
-        ):
             raise ValueError(
                 "Pad gap must decrease continuously during closure. Check the "
                 "contact frame, paired surfaces and native command directions."
             )
+        self._pads = pads
+        samples = samples[: len(gaps)]
+        points = points[: len(gaps)]
+        if len(crossed):
+            # Interpolate the first zero. Never command fingers through one another.
+            weight = gaps[-2] / (gaps[-2] - gaps[-1])
+            samples[-1] = torch.lerp(samples[-2], samples[-1], weight)
+            points[-1] = torch.lerp(points[-2], points[-1], weight)
+            gaps[-1] = 0
         self.gaps, self.qpos = gaps, samples
         digest = hashlib.sha256()
         if self._axis is not None:
-            self._centers = points[: len(gaps)].mean(1)
+            self._centers = points.mean(1)
             # A tapered fixed pad can push the part aside before closure.
             # Reserve the intrusion over half a width toward the palm.
-            self._centers[:, 0] -= self._pads._fixed_pad_clearance(
-                poses[: len(gaps)], int(fixed.long().argmax()), points[: len(gaps)]
+            self._centers[:, 0] -= surfaces._fixed_pad_clearance(
+                poses[: len(gaps)], int(fixed.long().argmax()), points
             )
             digest.update(self._centers.cpu().numpy().tobytes())
+            if pads is contacts:
+                digest.update(bytes(contacts.order))
+                digest.update(contacts.anchors.cpu().numpy().tobytes())
         digest.update(
             repr(
                 (self.joint_names, self._links, hand.body_data.is_newton_backend)
@@ -373,6 +389,11 @@ class GripperOpeningCalibration:
         if data["axis"] is not None:
             result._axis = data["axis"].to(device)
             result._centers = data["centers"].to(device)
+            if data["contacts"] is not None:
+                from embodichain.compute.geometry.gripper import _FixedPadGap
+
+                order, anchors = data["contacts"]
+                result._pads = _FixedPadGap(order, anchors.to(device))
         result.pad_meshes = tuple(
             (points.to(device), faces.to(device))
             for points, faces in data["pad_meshes"]
@@ -381,11 +402,18 @@ class GripperOpeningCalibration:
 
     def _record(self) -> dict:
         """Detach plain tensors only. Ray meshes belong to the current process."""
+        from embodichain.compute.geometry.gripper import _FixedPadGap
+
         return dict(
             joint_names=self.joint_names,
             stroke=self._stroke,
             axis=None if self._axis is None else self._axis.cpu(),
             centers=None if self._centers is None else self._centers.cpu(),
+            contacts=(
+                (self._pads.order, self._pads.anchors.cpu())
+                if isinstance(self._pads, _FixedPadGap)
+                else None
+            ),
             gaps=self.gaps.cpu(),
             qpos=self.qpos.cpu(),
             followers=self._followers,
@@ -511,8 +539,9 @@ class GripperOpeningCalibration:
             qpos: Native commands (B, D), or None for measured poses.
 
         Returns:
-            Signed distances (B,) and endpoints (B, 2, 3) in the contact frame,
-            in metres. Missing contact surface coverage gives NaN.
+            Signed openings (B,) and endpoints (B, 2, 3) in the contact frame,
+            in metres. For a hinged jaw the opening is the projection onto the
+            bisector's X axis. Missing ray coverage gives NaN.
         """
         if self._pads is None:
             from embodichain.compute.geometry.gripper import FingerPadGap

@@ -168,7 +168,10 @@ A trial approaches, closes, lifts 10 cm, optionally travels 3 cm out and back
 along arena +X and +Y, and holds for three seconds. The target must clear the
 table by at least 2 cm, maintain pad contact without table contact throughout
 each scored window, and have both pads touching at the end of that window.
-Set `physics="default"` for GPU PhysX or `physics="newton"` for two-way DexUni.
+Set `physics="default"` for GPU PhysX or `physics="newton"` for DexUni.
+For AlohaMini and SO101Follower, remove explicit `two_way` overrides from
+older Newton hand files. These hands require `pure_mujoco`. Automatic
+coupling lets the hand and rigid object share the MuJoCo solve.
 The result identifies the first failed phase. Incomplete sensor observations
 are retried on resume. A pass records a particular simulated trial. Retain the
 measurements when comparing borderline grasps or different backends.

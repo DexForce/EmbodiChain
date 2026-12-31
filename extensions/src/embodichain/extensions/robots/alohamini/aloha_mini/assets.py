@@ -38,7 +38,7 @@ class AlohaMini(EmbodiChainDataset):
         https://github.com/annncatto/alohamini_ros2/tree/main/src/alohamini_description
 
     Directory structure:
-        AlohaMini/
+        AlohaMiniV2/
             alohamini2pro.urdf
 
     Example usage:
@@ -49,12 +49,13 @@ class AlohaMini(EmbodiChainDataset):
         >>> print(get_data_path("AlohaMini/alohamini2pro.urdf"))
     """
 
+    cache_prefix = "AlohaMiniV2"
+
     def __init__(self, data_root: str = None):
         data_descriptor = o3d.data.DataDescriptor(
-            os.path.join(EMBODICHAIN_DOWNLOAD_PREFIX, robot_assets, "AlohaMini.zip"),
-            "9727759a9276dcb2ee89eaa5319808c4",
+            os.path.join(EMBODICHAIN_DOWNLOAD_PREFIX, robot_assets, "AlohaMiniV2.zip"),
+            "ebaf0e2b10b92c1f28aa79dd9f90fe0e",
         )
-        prefix = type(self).__name__
         path = EMBODICHAIN_DEFAULT_DATA_ROOT if data_root is None else data_root
 
-        super().__init__(prefix, data_descriptor, path)
+        super().__init__(self.cache_prefix, data_descriptor, path)

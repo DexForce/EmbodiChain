@@ -99,6 +99,21 @@ def solve_gripper_opening(
     return commands.to(query_dtype), target.to(query_dtype), valid
 
 
+@dataclass(frozen=True)
+class _FixedPadGap:
+    """Link-local contact points, ordered from negative to positive opening X."""
+
+    order: tuple[int, int]
+    anchors: torch.Tensor
+
+    def measure(self, poses: torch.Tensor) -> tuple[torch.Tensor, torch.Tensor]:
+        """Project the same material points onto the current bisector's X axis."""
+        ordered = poses[:, self.order]
+        points = (ordered[..., :3, :3] @ self.anchors[..., None]).squeeze(-1)
+        points = points + ordered[..., :3, 3]
+        return points[:, 1, 0] - points[:, 0, 0], points
+
+
 class FingerPadGap:
     """Track opposing collision surfaces in a calibrated parallel-jaw contact frame.
 
@@ -137,7 +152,7 @@ class FingerPadGap:
         self._hinged = hinged
         radius = 32 if hinged else 12
         size = 2 * radius + 1
-        grid = torch.arange(
+        grid = self._grid = torch.arange(
             -radius, radius + 1, device=opened.device, dtype=opened.dtype
         ) * (0.0005 if hinged else 0.001)
         yz = torch.cartesian_prod(grid, grid)[None]
@@ -159,13 +174,7 @@ class FingerPadGap:
             raise ValueError(
                 "No unambiguous pair of opposing collision surfaces near the contact frame."
             )
-        centers = torch.cat(
-            (x[:, index, :, None], yz[:, index, None].expand(-1, 2, -1)), dim=-1
-        )
-        inverse = pose_inv(opened[:, self._order])
-        self._anchors = (
-            inverse[..., :3, :3] @ centers.unsqueeze(-1) + inverse[..., :3, 3:]
-        )
+        self._anchors = self._local_points(opened, x, yz, index)[..., None]
         # Increase local resolution for sloping/curved faces. Each face's
         # initial variation was bounded independently in the coarser window.
         self._offsets = (
@@ -174,6 +183,44 @@ class FingerPadGap:
             )
             * 0.5
         )
+
+    def _local_points(
+        self,
+        poses: torch.Tensor,
+        x: torch.Tensor,
+        yz: torch.Tensor,
+        index: torch.Tensor,
+    ) -> torch.Tensor:
+        """Map the selected pair of surface hits back to their own links."""
+        centers = torch.cat(
+            (x[:, index, :, None], yz[:, index, None].expand(-1, 2, -1)), dim=-1
+        )
+        inverse = pose_inv(poses[:, self._order])
+        return (
+            inverse[..., :3, :3] @ centers.unsqueeze(-1) + inverse[..., :3, 3:]
+        ).squeeze(-1)
+
+    def _hinge_contacts(self, neutral: torch.Tensor) -> _FixedPadGap | None:
+        """Find a common flat patch once, near the hinge's neutral position."""
+        from torch.nn.functional import max_pool2d, pad
+
+        # Look along opposing X directions in the same 32 mm window used at
+        # full aperture. The neutral pose exposes the inner faces even when
+        # one open fingertip has rolled back onto its housing.
+        yz = torch.cartesian_prod(self._grid, self._grid)[None]
+        x = self._surfaces(neutral, yz, self._order)
+        # Require both inner faces to cover a 4 mm square with at most 0.2 mm
+        # depth variation each. This rejects edges, steps and narrow protrusions
+        # regardless of how the importer has triangulated a face.
+        depth = x.transpose(1, 2).reshape(2, len(self._grid), len(self._grid))
+        span = max_pool2d(depth, 9, 1) + max_pool2d(-depth, 9, 1)
+        valid = (span <= 0.0002).all(0)
+        if not valid.any():
+            return None
+        covered = pad(valid, (4, 4, 4, 4)).flatten()
+        score = torch.where(covered, yz.square().sum(-1), torch.inf)
+        local = self._local_points(neutral, x, yz, score.argmin())
+        return _FixedPadGap(self._order, local[0])
 
     def _surfaces(
         self, poses: torch.Tensor, yz: torch.Tensor, order: tuple[int, int]
@@ -205,7 +252,8 @@ class FingerPadGap:
         # An X extremum on a triangle clipped to this YZ rectangle occurs
         # either at a rectangle corner or on a clipped triangle edge.
         corners = points.new_tensor([[-1, -1], [-1, 0], [1, -1], [1, 0]])
-        yz = points[:, :1, 1:] + half[:, None, None] * corners
+        # Fixed material points can move apart in depth as the finger pivots.
+        yz = points[:, :, 1:].mean(1, keepdim=True) + half[:, None, None] * corners
         lower, upper = yz[:, :1], yz[:, -1:]
         hits = self._surfaces(poses, yz, self._order)[:, :, side]
         nearest = (sign * hits).amin(1)

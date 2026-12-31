@@ -911,10 +911,12 @@ def test_specified_robot_defaults_use_eef_control_part_names(
 
 
 def test_aloha_mini_control_parts_match_source_joints():
+    from embodichain.data import get_data_path
+
     cfg = AlohaMiniCfg.from_dict({})
     assert cfg.uid == "AlohaMini"
     assert cfg.urdf_cfg is None
-    assert cfg.fpath.endswith("AlohaMini/alohamini2pro.urdf")
+    assert Path(cfg.fpath) == Path(get_data_path("AlohaMini/alohamini2pro.urdf"))
     assert {part: len(joints) for part, joints in cfg.control_parts.items()} == {
         "left_arm": 6,
         "right_arm": 6,
@@ -926,6 +928,11 @@ def test_aloha_mini_control_parts_match_source_joints():
     assert cfg.control_parts["left_eef"] == ["left_gripper"]
     assert cfg.control_parts["right_eef"] == ["right_gripper"]
     source = ET.parse(cfg.fpath).getroot()
+    for name in ("left_camera", "right_camera"):
+        inertial = source.find(f"link[@name='{name}']/inertial")
+        assert float(inertial.find("mass").get("value")) == pytest.approx(0.08)
+        com = [float(x) for x in inertial.find("origin").get("xyz").split()]
+        assert com == pytest.approx([-0.000086, -0.000015, 0.007695], abs=1e-6)
     movable_joints = {
         joint.get("name")
         for joint in source.findall("joint")
