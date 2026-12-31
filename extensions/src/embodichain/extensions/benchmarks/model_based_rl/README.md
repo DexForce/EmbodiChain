@@ -72,7 +72,21 @@ For `nist`, primary success pools 193 episodes across round and rectangular
 inserts of 4, 8, 12 and 16 mm and the M16 nut. Strict success covers all 256
 episodes, including the smaller nuts. Both rates are weighted by episode count.
 The numerators and denominators appear in `results.json` under
-`specialist_metrics`. The external Isaac Lab reference IDs provide context
+`specialist_metrics`. The `forge_gear` return uses 150 controls. Its success score also covers
+the hold and physical release through control 350. The reference timeout
+for `pin` and `forge_nut` occurs one control before the nominal duration.
+Report `reference_step` (149 or 449), `reference_nominal` (success at
+150 or 450), `reference_final` (150 or 600) and `both_endpoints_safe`
+separately. Earlier checkpoint metadata recorded the nominal length as
+`reference_step`. The scoring masks have always used the actual timeout.
+
+The methods match on samples and the simulated task. In particular,
+`pin` PPO collects 64 controls per update and uses training-time
+exploration floors, validation-based rollback and a lateral trust region.
+APG and SHAC use 16 controls per update. Differences in success also
+reflect these optimization choices.
+
+The external Isaac Lab reference IDs provide context
 for the task definitions. The PPO runs here train on the same DexSim task as
 the analytic methods.
 

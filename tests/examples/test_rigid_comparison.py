@@ -157,9 +157,14 @@ def test_manipulation_scoring_respects_first_episode_and_timeout(
     mask[148, :3] = True
     mask[149, :10] = True
     np.savez(tmp_path / "test.npz", isaac_valid=mask)
-    result = _metrics("pin", tmp_path, {"test": {"isaac_timeout": 3}})
+    result = _metrics(
+        "pin", tmp_path, {"test": {"isaac_timeout": 3, "both_endpoints_safe": 2}}
+    )
     assert result["primary_success_rate"] == 3 / 256
     assert result["specialist_metrics"]["reference_final"] == 10 / 256
+    assert result["specialist_metrics"]["reference_step"] == 149
+    assert result["specialist_metrics"]["reference_nominal"] == 10 / 256
+    assert result["specialist_metrics"]["both_endpoints_safe"] == 2 / 256
     with pytest.raises(ValueError, match="primary result"):
         _metrics("pin", tmp_path, {"test": {"isaac_timeout": 10}})
 
@@ -184,11 +189,29 @@ def test_manipulation_requires_load_safety_and_real_release(tmp_path: Path) -> N
         '{"safe150": 256, "safe250": 255, "safe350": 254, "p95_350_n": 2.0}'
     )
     scenes = np.arange(256)
-    np.savez(
-        release / "seat.npz", initial=initial, held=scenes != 3, passed=scenes != 7
+    valid = np.ones((250, 256), dtype=bool)
+    valid[142, 3] = False
+    assert (valid[143:]).all()
+    yes = np.ones(256, dtype=bool)
+    data = dict(
+        initial=initial,
+        valid=valid,
+        peak=np.ones(256),
+        limit=np.ones(256),
+        held=scenes != 3,
+        passed=(scenes != 3) & (scenes != 7),
+        safe=yes,
+        clear=yes,
+        aligned=yes,
+        stable=yes,
+        supported=scenes != 7,
     )
+    np.savez(release / "seat.npz", **data)
     gear = _metrics("forge_gear", tmp_path, {"test": {}})
     assert gear["primary_success_rate"] == 254 / 256
+    np.savez(release / "seat.npz", **dict(data, stable=scenes != 11))
+    with pytest.raises(ValueError, match="gate disagreement"):
+        _metrics("forge_gear", tmp_path, {"test": {}})
     np.savez(release / "seat.npz", initial=initial + 1)
     with pytest.raises(ValueError, match="same state"):
         _metrics("forge_gear", tmp_path, {"test": {}})
@@ -213,3 +236,29 @@ def test_manipulation_nist_separates_shared_and_full_scores(tmp_path: Path) -> N
     result = _metrics("nist", tmp_path, {"test": {"strict": 63}})
     assert result["primary_success_rate"] == 0
     assert result["strict_success_rate"] == 63 / 256
+
+    parts[parts == "nut8"] = "other"
+    np.savez(tmp_path / "test.npz", trace=trace, part=parts)
+    with pytest.raises(ValueError, match="NIST part mix"):
+        _metrics("nist", tmp_path, {"test": {"strict": 63}})
+
+
+def test_manipulation_cube_holdout_requires_paired_targets(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Even a matching report digest cannot legitimize a different goal."""
+    import hashlib
+    import numpy as np
+    from examples.learning.diff_mujoco_rl import _manipulation_protocol as protocol
+
+    first = dict(initial_state=np.zeros((256, 16)), initial_goal=np.ones((256, 3)))
+    expected = hashlib.sha256(
+        first["initial_state"].tobytes() + first["initial_goal"].tobytes()
+    ).hexdigest()
+    monkeypatch.setitem(
+        protocol._PROTOCOLS, "cube", (1500128, 250, "legacy_resolve", expected)
+    )
+    assert protocol._verify_holdout("cube", first, expected) == expected
+    first["initial_goal"][5, 1] += 0.002
+    with pytest.raises(ValueError, match="Initial-state digest mismatch"):
+        protocol._verify_holdout("cube", first, expected)

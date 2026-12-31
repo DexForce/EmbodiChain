@@ -373,7 +373,8 @@ def _run(args, train, ev, folder):
             dict(
                 control_hz=15,
                 physics_substeps=train.control_substeps,
-                reference_step=150 if args.task == "pin" else 450,
+                reference_step=149 if args.task == "pin" else 449,
+                nominal_steps=150 if args.task == "pin" else 450,
                 segment_discount=cfg.gamma,
                 scheduled_ppo=timed_ppo,
                 rollbacks=[],

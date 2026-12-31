@@ -35,7 +35,8 @@ tasks:
     eval_seed: 2600122
     primary_criterion: &pin_insertion {name: pin_insertion, kind: final_step, metric_key: isaac_timeout}
     strict_criterion: *pin_insertion
-    specialist_metrics: [held_out_successes, held_out_episodes, reference_ever, reference_final, terminal_task_success]
+    notes: Reference step 149, nominal step 150. PPO uses 64 steps per update, scheduled exploration and validation-based safeguards.
+    specialist_metrics: [held_out_successes, held_out_episodes, reference_ever, reference_final, terminal_task_success, reference_step, reference_nominal, both_endpoints_safe]
     isaac_reference_id: IsaacContrib-Factory-PegInsert-Direct
   automate:
     executor: manipulation
@@ -75,6 +76,7 @@ tasks:
       metric_key: safe350
       description: Require safe assembly, uninterrupted hold and the full release test through step 350.
     strict_criterion: *gear_release
+    notes: Average return is measured over 150 controls. Primary success requires the separate hold and release test through control 350.
     specialist_metrics: [held_out_successes, held_out_episodes, terminal_task_success, safe150, safe250, p95_350_n]
     isaac_reference_id: IsaacContrib-Forge-GearMesh-Direct
   ur10e_140:
@@ -143,7 +145,8 @@ tasks:
       metric_key: isaac_timeout
       description: Score the reference geometry at control step 449.
     strict_criterion: *nut_timeout
-    specialist_metrics: [held_out_successes, held_out_episodes, reference_ever, reference_final, terminal_task_success]
+    notes: Reference step 449, nominal step 450, final geometry at 600. The joint metric also checks continuous hold and load limits.
+    specialist_metrics: [held_out_successes, held_out_episodes, reference_ever, reference_final, terminal_task_success, reference_step, reference_nominal, both_endpoints_safe]
     isaac_reference_id: IsaacContrib-Forge-NutThread-Direct
   disassemble:
     executor: manipulation

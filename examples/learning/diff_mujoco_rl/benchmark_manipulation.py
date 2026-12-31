@@ -26,6 +26,7 @@ from typing import Any
 
 import numpy as np
 
+from ._manipulation_protocol import _release_mask, _shared_parts, _verify_holdout
 from .run_rigid_comparison import _diff_command, _STEPS
 
 __all__ = ["run_case"]
@@ -95,12 +96,7 @@ def _metrics(task: str, path: Path, result: dict[str, Any]) -> dict[str, Any]:
                 else path.parent / "release"
             )
             test = json.loads((release / "seat.json").read_text())
-            with np.load(release / "seat.npz") as seat:
-                if not np.array_equal(seat["initial"], x["initial"]):
-                    raise ValueError(
-                        "Release and standard rollouts must start from the same state"
-                    )
-                mask = seat["passed"].astype(bool) & seat["held"].astype(bool)
+            mask = _release_mask(release, x["initial"])
             key = "safe350"
         elif task == "forge_pin":
             loads = x["load_limit_n"]
@@ -129,18 +125,17 @@ def _metrics(task: str, path: Path, result: dict[str, Any]) -> dict[str, Any]:
                 reference_ever=float(valid.any(0).mean()),
                 reference_final=float(valid[-1].mean()),
             )
+        if task in ("pin", "forge_nut"):
+            extra.update(
+                reference_step=index + 1,
+                reference_nominal=float(valid[index + 1].mean()),
+                both_endpoints_safe=float(test["both_endpoints_safe"] / mask.size),
+            )
         if "trace" in x:
             extra["terminal_task_success"] = float(x["trace"][-1, :, 3].mean())
         primary = mask
         if task == "nist":
-            shared = [
-                f"{shape}{d}"
-                for shape in ("round", "rectangular")
-                for d in (4, 8, 12, 16)
-            ] + ["nut16"]
-            common = np.isin(x["part"], shared)
-            if int(common.sum()) != 193 or set(x["part"][common]) != set(shared):
-                raise ValueError("NIST comparison requires the nine shared presets")
+            common = _shared_parts(x["part"])
             primary = mask[common]
             extra.update(
                 shared_successes=int(primary.sum()), shared_episodes=primary.size
@@ -201,6 +196,8 @@ def run_case(
         or result["method"] != method
     ):
         raise ValueError("Mismatched checkpoint, budget or holdout")
+    with np.load(root / "test.npz", allow_pickle=False) as archive:
+        _verify_holdout(task, archive, result["test"]["sha"])
     metrics = _metrics(task, root, result)
     elapsed = time.perf_counter() - start
     metrics.update(
