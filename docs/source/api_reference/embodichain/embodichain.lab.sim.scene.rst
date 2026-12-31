@@ -239,6 +239,28 @@ that package's normal simulation dependency requirements.
    validate_scene
    compare_states
    settle_scene
+   SceneArtifactStatus
+   PreparedSceneArtifacts
+   SceneBuildOptions
+   SceneTerrainData
+   SceneBuildResult
+   SceneProvider
+   ProceduralSceneProvider
+   ExpandableSceneProvider
+   GenSimEditableSceneProvider
+   resolve_scene_provider
+   clear_scene_provider_cache
+   apply_scene_entity_filters
+   export_fragment_to_gensim
+   UsdSceneProvider
+   GenSimSceneProvider
+   default_scene_lights
+   load_gensim_scene_spec
+   ResolvedGymScene
+   resolve_scene_for_gym
+   SceneExpansionBundle
+   SceneExpansionCandidateSource
+   prepare_scene_expansion
 
 embodichain.lab.sim.scene.composition
 -------------------------------------
@@ -420,6 +442,89 @@ A report passes only when its nonempty required checks all pass. Fixed-step sett
 .. automodule:: embodichain.lab.sim.scene.validation
    :members:
    :imported-members:
+
+embodichain.lab.sim.scene.provider
+----------------------------------
+
+Policy-free scene provider protocols, build contracts, entity filter helpers,
+and portable GenSim fragment export utilities shared by Playground, Gym,
+Expansion Engine, and GenSim hosts without depending on
+``embodichain.lab.policy`` or ``embodichain.extensions.playground``.
+
+.. currentmodule:: embodichain.lab.sim.scene.provider
+
+.. autosummary::
+   :nosignatures:
+
+   SceneArtifactStatus
+   PreparedSceneArtifacts
+   SceneBuildOptions
+   SceneTerrainData
+   SceneBuildResult
+   SceneProvider
+   ProceduralSceneProvider
+   ExpandableSceneProvider
+   GenSimEditableSceneProvider
+   resolve_scene_provider
+   clear_scene_provider_cache
+   apply_scene_entity_filters
+   export_fragment_to_gensim
+
+.. automodule:: embodichain.lab.sim.scene.provider
+   :members:
+
+embodichain.lab.sim.scene.providers
+-----------------------------------
+
+Generic core providers for USD scenes and bidirectional GenSim exports.
+
+.. currentmodule:: embodichain.lab.sim.scene.providers
+
+.. autosummary::
+   :nosignatures:
+
+   UsdSceneProvider
+   GenSimSceneProvider
+   default_scene_lights
+   load_gensim_scene_spec
+
+.. automodule:: embodichain.lab.sim.scene.providers
+   :members:
+
+embodichain.lab.sim.scene.gym_adapter
+-------------------------------------
+
+Direct adapter bridging registered scenes from ``embodichain.scene_registry``
+into Gym ``EnvCfg`` scene dictionaries and named anchor bindings.
+
+.. currentmodule:: embodichain.lab.sim.scene.gym_adapter
+
+.. autosummary::
+   :nosignatures:
+
+   ResolvedGymScene
+   resolve_scene_for_gym
+
+.. automodule:: embodichain.lab.sim.scene.gym_adapter
+   :members:
+
+embodichain.lab.sim.scene.expansion_bridge
+------------------------------------------
+
+Bridge converting registered scene expansion presets and recipes into bounded
+candidate sources for ``SimulationSceneExpansionHost`` and ``ExpansionEngine``.
+
+.. currentmodule:: embodichain.lab.sim.scene.expansion_bridge
+
+.. autosummary::
+   :nosignatures:
+
+   SceneExpansionBundle
+   SceneExpansionCandidateSource
+   prepare_scene_expansion
+
+.. automodule:: embodichain.lab.sim.scene.expansion_bridge
+   :members:
 
 embodichain.lab.sim.scene.physics
 ---------------------------------

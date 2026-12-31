@@ -358,7 +358,9 @@ class GymExpansionHost:
         self._context.view = self._context.initial = self._context.initial_obs = (
             self._context.physics_before
         ) = None
-        self._context.baseline = self._context.auxiliary_baseline = None
+        self._context.baseline = self._context.scene_physics_baseline = (
+            self._context.auxiliary_baseline
+        ) = None
         env = self._context.env
         self._context.env = None
         if env is not None:

@@ -326,11 +326,12 @@ robot.
 ---
 
 (cli-playground)=
-## Playground & Policy Catalog
+## Playground, Policy, Scene & Demo Catalogs
 
-Discover, inspect, prepare, and run policies bound to integrated robots through
-the unified Playground CLI (`embodichain list-policy` is an alias for
-`embodichain playground list`):
+Discover, inspect, prepare, validate, and run bound robot policies, reusable
+SimReady scenes, and saved demo presets through the unified Playground CLI
+(`embodichain list-policy` aliases `embodichain playground list`;
+`embodichain list-scene` aliases `embodichain playground scene list`):
 
 ```bash
 # List all registered runnable policies or filter by robot / capability
@@ -354,12 +355,30 @@ embodichain playground run --config my_robot_policy.yaml
 # Load a specific carrying scene or the scene paired with a MicroDuck actor
 embodichain playground run rp1-partymimic-sparse5 --scenario step-up --headless
 embodichain playground run --robot MicroDuck --scenario roulade
+
+# List, inspect, prepare, validate, export, and run reusable scenes
+embodichain list-scene
+embodichain playground scene list --interactive --json
+embodichain playground scene info robocasa-kitchen --no-cache-check
+embodichain playground scene prepare industrial-assembly-workbench
+embodichain playground scene validate industrial-assembly-workbench \
+  --runtime --num-envs 4 --check-expansion --check-gym --check-gensim-export --offline
+embodichain playground scene export-gensim industrial-assembly-workbench --output ./exports/assembly
+embodichain playground run --scene locomotion-terrain-course \
+  --scene-params '{"terrain_type":"curriculum_grid"}' --headless --simulate --steps 40 --check-reset
+embodichain playground run --gensim ./exports/assembly --headless --simulate --steps 40
+
+# List, inspect, and run saved demo presets
+embodichain playground demo list
+embodichain playground demo info rp1-carry-step
+embodichain playground run --demo industrial-assembly-preview --headless --offline
 ```
 
-Cold `playground list`, `list-policy`, and `playground info --no-cache-check`
-read pure catalog metadata without importing PyTorch, DexSim, or simulation
-modules. See {doc}`/features/policy_playground` for built-in policies and CLI
-launch options, and {doc}`policy_playground` for Python/YAML composition,
+Cold `playground list`, `list-policy`, `list-scene`, `playground scene list`,
+`playground demo list`, and `info --no-cache-check` read pure catalog metadata
+without importing PyTorch, DexSim, or simulation modules. See
+{doc}`/features/policy_playground` for built-in policies, scenes, demos, and
+CLI launch options, and {doc}`policy_playground` for Python/YAML composition,
 registration, and DexPilot MCP integration.
 
 ---

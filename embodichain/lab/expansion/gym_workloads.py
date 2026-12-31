@@ -197,6 +197,14 @@ class _GymWorkloadSource:
                 ):
                     candidates[assignment.env_id] = candidate
         if candidates:
+            if any(
+                c.scene.physics_changes or c.scene.joint_init_changes
+                for c in candidates.values()
+            ):
+                raise ValueError(
+                    "scene candidate physics_changes and joint_init_changes require "
+                    "the cohort job API"
+                )
             apply_joint_scene_candidates(
                 SceneView(self.env.sim, env_ids=tuple(candidates)), candidates
             )

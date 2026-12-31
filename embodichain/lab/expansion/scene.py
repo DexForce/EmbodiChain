@@ -96,10 +96,41 @@ def apply_joint_scene_candidates(
             group = roots.setdefault(uid, (robot, [], []))
             group[1].append(row)
             group[2].append(pose)
+    ordered_rows = tuple(view.env_ids)
+    ordered_variants = tuple(candidates[row].scene for row in ordered_rows)
+    has_extras = any(
+        variant.physics_changes or variant.joint_init_changes or variant.asset_swaps
+        for variant in ordered_variants
+    )
+    if has_extras:
+        if view.entity_uids is not None:
+            allowed_uids = set(view.entity_uids)
+            for variant in ordered_variants:
+                for phys in variant.physics_changes:
+                    if phys.entity_uid not in allowed_uids:
+                        raise ValueError(
+                            f"joint candidate physics target {phys.entity_uid!r} "
+                            "is outside the selected SceneView entities"
+                        )
+                for jnt in variant.joint_init_changes:
+                    if jnt.entity_uid not in allowed_uids:
+                        raise ValueError(
+                            f"joint candidate articulation {jnt.entity_uid!r} "
+                            "is outside the selected SceneView entities"
+                        )
+        from embodichain.lab.sim.scene.expansion.constraints import (
+            _preflight_variant_extras,
+            apply_scene_variant_extras,
+        )
+
+        _preflight_variant_extras(view.sim, ordered_variants, env_ids=ordered_rows)
+
     apply_changes_batch(view, changes)
     for robot, rows, poses in roots.values():
         robot.set_local_pose(
             torch.tensor(poses, dtype=torch.float32, device=view.sim.device),
             env_ids=rows,
         )
+    if has_extras:
+        apply_scene_variant_extras(view.sim, ordered_variants, env_ids=ordered_rows)
     view.sync_render_state()

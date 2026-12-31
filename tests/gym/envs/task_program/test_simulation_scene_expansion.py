@@ -76,13 +76,34 @@ class _Rigid:
             com_pose=torch.tensor([[0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0]]).repeat(
                 num_envs, 1
             ),
+            body_view=SimpleNamespace(is_ready=True),
         )
+        self._friction = torch.ones(num_envs)
+        self._damping = torch.zeros(num_envs, 2)
+
+    def get_mass(self, *, env_ids):
+        return self.body_data.mass[env_ids]
+
+    def get_inertia(self, *, env_ids):
+        return self.body_data.inertia[env_ids]
+
+    def set_inertia(self, values: torch.Tensor, *, env_ids) -> None:
+        self.body_data.inertia[env_ids] = values
 
     def get_friction(self, *, env_ids):
-        return torch.ones(len(env_ids))
+        return self._friction[env_ids]
+
+    def set_friction(self, values: torch.Tensor, *, env_ids) -> None:
+        self._friction[env_ids] = values
+
+    def set_mass(self, values: torch.Tensor, *, env_ids) -> None:
+        self.body_data.mass[env_ids] = values
 
     def get_damping(self, *, env_ids):
-        return torch.zeros(len(env_ids), 2)
+        return self._damping[env_ids]
+
+    def set_damping(self, values: torch.Tensor, *, env_ids) -> None:
+        self._damping[env_ids] = values
 
     @property
     def body_state(self) -> torch.Tensor:
@@ -144,6 +165,22 @@ class _Articulation:
 
     def get_qpos(self, *, target: bool = False) -> torch.Tensor:
         return self.state["target_qpos" if target else "qpos"]
+
+    def set_qpos(
+        self,
+        qpos: torch.Tensor,
+        *,
+        env_ids: list[int],
+        joint_ids=None,
+        target: bool = False,
+    ) -> None:
+        del target
+        if joint_ids is None:
+            self.state["qpos"][env_ids] = qpos
+            self.state["target_qpos"][env_ids] = qpos
+        else:
+            self.state["qpos"][env_ids, joint_ids] = qpos
+            self.state["target_qpos"][env_ids, joint_ids] = qpos
 
     def get_qvel(self, *, target: bool = False) -> torch.Tensor:
         return self.state["target_qvel" if target else "qvel"]
@@ -969,3 +1006,128 @@ def test_failed_first_frame_never_completes_initialization():
     snapshot = env.episode_context.snapshot()[0]
     assert not snapshot["recordable"] and not snapshot["initialized"]
     assert "reset" in snapshot["rejections"]
+
+
+def test_host_applies_multimodal_physics_and_joints_restores_baseline_and_rejects_swaps() -> (
+    None
+):
+    """SimulationSceneExpansionHost applies extras, records them, restores baseline, rejects swaps."""
+    from embodichain.lab.sim.scene.expansion import (
+        SceneAssetSwapChange,
+        SceneJointInitChange,
+        ScenePhysicsChange,
+    )
+
+    env = _Environment(num_envs=2)
+    host = SimulationSceneExpansionHost(env, initial_validator=lambda row: _passed())
+
+    pose_only = _variant()
+    multimodal = replace(
+        _variant(),
+        ordinal=1,
+        physics_changes=(ScenePhysicsChange("cube", mass=0.25, static_friction=0.65),),
+        joint_init_changes=(SceneJointInitChange("drawer", {"joint_a": 0.85}),),
+    )
+
+    # First candidate applies multimodal mass, friction, and drawer joint_a.
+    res_mm = host({0: multimodal, 1: pose_only})
+    assert res_mm[0].validation.accepted and res_mm[1].validation.accepted
+    assert float(env.sim.rigid["cube"].body_data.mass[0]) == pytest.approx(0.25)
+    assert float(env.sim.rigid["cube"].get_friction(env_ids=[0])[0]) == pytest.approx(
+        0.65
+    )
+    assert float(env.sim.articulations["drawer"].get_qpos()[0, 0]) == pytest.approx(
+        0.85
+    )
+    # Row 1 stayed at baseline 1.0 kg / 1.0 friction / 0.10 rad.
+    assert float(env.sim.rigid["cube"].body_data.mass[1]) == pytest.approx(1.0)
+    assert float(env.sim.articulations["drawer"].get_qpos()[1, 0]) == pytest.approx(0.1)
+
+    snap_mm = host.initial_states[0]
+    snap_pose = host.initial_states[1]
+    assert "applied_physics" in snap_mm.to_metadata()
+    assert "applied_physics" not in snap_pose.to_metadata()
+    assert snap_mm.initial_state_id != snap_pose.initial_state_id
+
+    # A rejected next batch (e.g. unknown joint on row 1) must NOT restore/mutate
+    # row 0's live mass/friction before rejecting the batch.
+    env.events.clear()
+    bad_joint = replace(
+        _variant(),
+        ordinal=3,
+        joint_init_changes=(SceneJointInitChange("drawer", {"unknown_joint": 0.2}),),
+    )
+    with pytest.raises(ValueError, match="unknown_joint"):
+        host({0: pose_only, 1: bad_joint})
+    assert env.events == []
+    assert float(env.sim.rigid["cube"].body_data.mass[0]) == pytest.approx(0.25)
+    assert float(env.sim.rigid["cube"].get_friction(env_ids=[0])[0]) == pytest.approx(
+        0.65
+    )
+    assert float(env.sim.rigid["cube"].body_data.mass[1]) == pytest.approx(1.0)
+    assert float(env.sim.rigid["cube"].get_friction(env_ids=[1])[0]) == pytest.approx(
+        1.0
+    )
+
+    # An unauthorized reset-event change to unmodified row 1 (1.0 -> 1.25 kg) must
+    # raise during BOTH preparation and snapshot restore instead of silently resetting row 1.
+    orig_init = env._initialize_episode
+
+    def _mutate_row1_mass(env_ids, **kwargs) -> None:
+        orig_init(env_ids, **kwargs)
+        env.sim.rigid["cube"].body_data.mass[1] = 1.25
+
+    env._initialize_episode = _mutate_row1_mass
+    with pytest.raises(ValueError, match="physical parameters changed"):
+        host({0: pose_only, 1: pose_only})
+    env.sim.rigid["cube"].body_data.mass[1] = 1.0
+    with pytest.raises(ValueError, match="physical parameters changed"):
+        host.restore_initial_states({0: snap_mm, 1: snap_pose})
+
+    # Conversely, a normal backend reset returning modified row 0 to baseline 1.0 kg is allowed.
+    def _reset_to_defaults(env_ids, **kwargs) -> None:
+        orig_init(env_ids, **kwargs)
+        env.sim.rigid["cube"].body_data.mass[0] = 1.0
+        env.sim.rigid["cube"].body_data.inertia[0] = torch.ones(3)
+        env.sim.rigid["cube"].set_friction(torch.tensor([1.0]), env_ids=[0])
+
+    env.sim.rigid["cube"].body_data.mass[1] = 1.0
+    env._initialize_episode = _reset_to_defaults
+    res_default_reset = host({0: multimodal, 1: pose_only})
+    assert res_default_reset[0].validation.accepted
+    assert res_default_reset[1].validation.accepted
+    env._initialize_episode = orig_init
+
+    # Next candidate (pose-only on row 0) must restore the 1.0 kg baseline cleanly.
+    res_next = host({0: pose_only, 1: pose_only})
+    assert res_next[0].validation.accepted
+    assert float(env.sim.rigid["cube"].body_data.mass[0]) == pytest.approx(1.0)
+    assert float(env.sim.rigid["cube"].get_friction(env_ids=[0])[0]) == pytest.approx(
+        1.0
+    )
+    assert float(env.sim.articulations["drawer"].get_qpos()[0, 0]) == pytest.approx(0.1)
+
+    # Restoring the multimodal snapshot re-applies its recorded physics while
+    # preserving the pose-only row's exact initial_state_id without leaking physics metadata.
+    restored = host.restore_initial_states({0: snap_mm, 1: snap_pose})
+    assert restored[0].validation.accepted
+    assert restored[1].validation.accepted
+    assert host.initial_states[0].initial_state_id == snap_mm.initial_state_id
+    assert host.initial_states[1].initial_state_id == snap_pose.initial_state_id
+    assert "applied_physics" in host.initial_states[0].to_metadata()
+    assert "applied_physics" not in host.initial_states[1].to_metadata()
+    assert float(env.sim.rigid["cube"].body_data.mass[0]) == pytest.approx(0.25)
+    assert float(env.sim.articulations["drawer"].get_qpos()[0, 0]) == pytest.approx(
+        0.85
+    )
+
+    # Unsupported asset_swaps fail closed before resetting simulation state.
+    env.events.clear()
+    with_swap = replace(
+        _variant(),
+        ordinal=2,
+        asset_swaps=(SceneAssetSwapChange("cube", "slot", "other_mesh"),),
+    )
+    with pytest.raises(ValueError, match="asset_swaps"):
+        host({0: with_swap, 1: pose_only})
+    assert env.events == []

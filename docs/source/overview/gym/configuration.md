@@ -64,8 +64,8 @@ and physical requirements are satisfied. See {doc}`/overview/task_program/deploy
 | --- | --- |
 | Runnable deployment | `id`, component selections, task behavior, episode settings and permitted overrides. |
 | Physical environment | A reusable `env.yaml` declares `environment_id`, one `physics` backend, optional `physics_config`, scene entities in `simulation`, and environment or manager settings in `env`. It has no runnable `id`. |
-| Embodiment | One robot, its mounted sensors and any declared skill profile. |
-| Individual scene | `scene.component` can supply a scene when the deployment has no whole-environment component. |
+| Embodiment | One robot, its mounted sensors, optional `anchor` mounting against a registered scene, and any declared skill profile. |
+| Individual scene | `scene.component` (YAML fragment) or `scene.id` (registered reusable scene from `embodichain.scene_registry`, mutually exclusive with `scene.component`) can supply a scene when the deployment has no whole-environment component. |
 
 Use `environment.component` for a single physical environment or
 `environment.default` and `environment.newton` for the paired form.
