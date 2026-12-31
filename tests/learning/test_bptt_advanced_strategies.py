@@ -45,6 +45,8 @@ from embodichain.learning.rl.algo import (
     APGActorCritic,
     APGActorCriticCfg,
     APGCfg,
+    HybridAPGActorCritic,
+    HybridAPGActorCriticCfg,
 )
 from embodichain.learning.rl.policies import ActorCritic, ActorOnly
 from embodichain.learning.rl.utils import OptimizerCfg
@@ -2407,8 +2409,8 @@ def test_cuda_graph_tbptt_chunked_apg_and_hybrid_ppo_and_soft_cont_gpu() -> None
             actor=nn.Sequential(nn.Linear(2, 8), nn.Tanh(), nn.Linear(8, 2)),
             critic=nn.Sequential(nn.Linear(2, 8), nn.Tanh(), nn.Linear(8, 1)),
         )
-        algo = APGActorCritic(
-            APGActorCriticCfg(
+        algo = HybridAPGActorCritic(
+            HybridAPGActorCriticCfg(
                 device="cuda:0",
                 optimizer=OptimizerCfg(name="adam", learning_rate=1.0e-3),
                 critic_optimizer=OptimizerCfg(name="adam", learning_rate=2.0e-3),
@@ -2560,8 +2562,8 @@ def test_split_graph_interior_checkpoint_replay_and_fo_stop_update_gpu() -> None
         actor=nn.Sequential(nn.Linear(2, 8), nn.Tanh(), nn.Linear(8, 2)),
         critic=nn.Sequential(nn.Linear(2, 8), nn.Tanh(), nn.Linear(8, 1)),
     )
-    algo = APGActorCritic(
-        APGActorCriticCfg(
+    algo = HybridAPGActorCritic(
+        HybridAPGActorCriticCfg(
             device="cuda:0",
             optimizer=OptimizerCfg(name="adam", learning_rate=1.0e-3),
             critic_optimizer=OptimizerCfg(name="adam", learning_rate=2.0e-3),

@@ -484,9 +484,13 @@ class _TruncatedBPTTCUDAGraphRunner:
             float(trainer.algorithm.cfg.gamma),
             float(trainer.algorithm.cfg.ent_coef),
             bool(getattr(trainer.algorithm.cfg, "normalize_return", False)),
-            float(getattr(trainer.algorithm.cfg, "fo_actor_coef", 1.0)),
+            float(
+                trainer.algorithm.fo_actor_scale
+                if isinstance(trainer.algorithm, APGActorCritic)
+                else 1.0
+            ),
             isinstance(trainer.algorithm, APGActorCritic)
-            and float(trainer.algorithm.cfg.ppo_actor_coef) > 0.0,
+            and trainer.algorithm.uses_ppo_actor,
             bool(self.capture_critic_update),
             self.graph_chunk_steps,
         )
@@ -620,9 +624,7 @@ class _TruncatedBPTTCUDAGraphRunner:
             (horizon, B), dtype=torch.float32, device=device
         )
         algo = trainer.algorithm
-        use_ppo = (
-            isinstance(algo, APGActorCritic) and float(algo.cfg.ppo_actor_coef) > 0.0
-        )
+        use_ppo = isinstance(algo, APGActorCritic) and algo.uses_ppo_actor
         if use_ppo:
             act_dim = int(env.single_action_space.shape[-1])
             self._g_ppo_obs_buf = (
@@ -729,8 +731,8 @@ class _TruncatedBPTTCUDAGraphRunner:
         policy = trainer.policy
         algo = trainer.algorithm
         is_ac = isinstance(algo, APGActorCritic)
-        use_ppo = is_ac and float(algo.cfg.ppo_actor_coef) > 0.0
-        fo_actor_coef = float(algo.cfg.fo_actor_coef) if is_ac else 1.0
+        use_ppo = is_ac and algo.uses_ppo_actor
+        fo_actor_coef = algo.fo_actor_scale if is_ac else 1.0
         gamma = float(algo.cfg.gamma)
         ent_coef = float(algo.cfg.ent_coef)
         deterministic = bool(trainer.cfg.deterministic_actions)
@@ -965,8 +967,8 @@ class _TruncatedBPTTCUDAGraphRunner:
         policy = trainer.policy
         algo = trainer.algorithm
         is_ac = isinstance(algo, APGActorCritic)
-        use_ppo = is_ac and float(algo.cfg.ppo_actor_coef) > 0.0
-        fo_actor_coef = float(algo.cfg.fo_actor_coef) if is_ac else 1.0
+        use_ppo = is_ac and algo.uses_ppo_actor
+        fo_actor_coef = algo.fo_actor_scale if is_ac else 1.0
         gamma = float(algo.cfg.gamma)
         ent_coef = float(algo.cfg.ent_coef)
         deterministic = bool(trainer.cfg.deterministic_actions)
@@ -1302,7 +1304,8 @@ class _TruncatedBPTTCUDAGraphRunner:
             and isinstance(algo, APGActorCritic)
             and not self._has_weighted_critic
             and not algo.cfg.update_critic_normalization
-            and float(algo.cfg.ppo_actor_coef) == 0.0
+            and not algo.uses_ppo_actor
+            and algo.cfg.critic_clip_coef is None
             and isinstance(algo.critic_optimizer, torch.optim.Adam)
         ):
             return
@@ -1574,12 +1577,7 @@ class _TruncatedBPTTCUDAGraphRunner:
                         and self.graph_chunk_steps < horizon
                     )
                     is_ac = isinstance(algo, APGActorCritic)
-                    fo_actor_coef = float(algo.cfg.fo_actor_coef) if is_ac else 1.0
-                    capture_fo_backward = fo_actor_coef != 0.0 and (
-                        not is_ac
-                        or algo.cfg.fo_stop_update is None
-                        or int(algo.cfg.fo_stop_update) > 0
-                    )
+                    capture_fo_backward = (not is_ac) or algo.captures_fo_backward()
                     algo.optimizer.zero_grad(set_to_none=True)
 
                     if use_chunked:
@@ -1837,17 +1835,14 @@ class _TruncatedBPTTCUDAGraphRunner:
             if samples.shape[0] > 0:
                 policy.update_critic_normalization(samples)
 
-        use_ppo = (
-            float(algo.cfg.ppo_actor_coef) > 0.0
-            and algo.ppo_actor_optimizer is not None
-        )
+        use_ppo = algo.uses_ppo_actor
         with torch.no_grad(), algo._frozen_critic():
             next_values = _eval_bootstrap_value(
                 algo, policy, succ_hb.reshape(N, obs_dim)
             ).reshape(horizon, B)
             old_values_flat = (
                 _eval_bootstrap_value(algo, policy, inputs_hb.reshape(N, obs_dim))
-                if use_ppo
+                if (use_ppo or algo.cfg.critic_clip_coef is not None)
                 else None
             )
             targets_flat = differentiable_lambda_returns(
@@ -1884,7 +1879,7 @@ class _TruncatedBPTTCUDAGraphRunner:
                 else self._g_obs_raw_buf
             )
             act_dim = int(self._g_ppo_act_buf.shape[-1])
-            ppo_metrics = algo._run_ppo_actor_update(
+            ppo_metrics = algo.run_ppo_actor_update(
                 ppo_obs_src.reshape(N, obs_dim)[active],
                 self._g_ppo_act_buf.reshape(N, act_dim)[active],
                 self._g_ppo_logp_buf.reshape(-1)[active],
@@ -2036,7 +2031,7 @@ class _TruncatedBPTTCUDAGraphRunner:
                 self._ensure_grad_bindings()
 
                 fo_enabled = (
-                    not isinstance(algo, APGActorCritic) or algo._fo_step_active()
+                    not isinstance(algo, APGActorCritic) or algo.fo_step_active()
                 )
 
                 # 2. Replay the entire H-step forward + bootstrap + backward CUDA Graph(s).
@@ -2111,12 +2106,10 @@ class _TruncatedBPTTCUDAGraphRunner:
                     and gs_dropped_rows == gs_rows
                 )
 
-                use_ppo = (
-                    isinstance(algo, APGActorCritic)
-                    and float(algo.cfg.ppo_actor_coef) > 0.0
-                    and algo.ppo_actor_optimizer is not None
+                use_ppo = isinstance(algo, APGActorCritic) and algo.uses_ppo_actor
+                run_ppo_first = (
+                    isinstance(algo, APGActorCritic) and algo.runs_ppo_before_fo
                 )
-                run_ppo_first = bool(use_ppo and algo.cfg.ppo_before_fo)
                 skipped_update = 0.0
                 skipped_excessive = 0.0
                 fo_only_spike = False
@@ -2198,7 +2191,7 @@ class _TruncatedBPTTCUDAGraphRunner:
                         crit_metrics = self._run_critic_update(trainer, segment_length)
                         if fo_only_spike and crit_metrics.get("ppo_updates", 0.0) > 0.0:
                             skipped_update = 0.0
-                        algo._hybrid_update_count += 1
+                        algo.on_update_completed()
                     else:
                         crit_metrics["critic_seconds"] = 0.0
 

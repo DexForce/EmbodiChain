@@ -376,8 +376,8 @@ def test_differentiable_algorithm_defaults_mlp_to_orthogonal_init_without_mutati
         "critic": {"type": "mlp", "network_cfg": {"hidden_sizes": [16, 8]}},
     }
 
-    # Differentiable algorithms (apg, apg_actor_critic) default omitted orthogonal_init to True.
-    for algo_name in ("apg", "apg_actor_critic"):
+    # Differentiable algorithms (apg, apg_actor_critic, hybrid_apg) default omitted orthogonal_init to True.
+    for algo_name in ("apg", "apg_actor_critic", "hybrid_apg"):
         cfg = {
             "algorithm": {"name": algo_name, "cfg": {}},
             "policy": deepcopy(base_policy),

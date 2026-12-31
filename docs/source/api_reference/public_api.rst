@@ -5423,6 +5423,20 @@ embodichain.learning.rl.algo.grpo
    GRPO
    GRPOCfg
 
+embodichain.learning.rl.algo.hybrid_apg
+---------------------------------------
+
+.. currentmodule:: embodichain.learning.rl.algo.hybrid_apg
+
+Update-level hybrid first-order APG + zero-order PPO actor-critic over
+differentiable rollouts with a shared TD(lambda) critic and separate FO/PPO
+actor optimizers.
+
+.. autosummary::
+
+   HybridAPGActorCritic
+   HybridAPGActorCriticCfg
+
 embodichain.learning.rl.algo.ppo
 --------------------------------
 

@@ -38,7 +38,7 @@ a network reads from a flat input:
   ``orthogonal_init`` accepts ``False``, ``True`` (``sqrt(2)`` hidden gain,
   ``0.01`` output gain, zero bias), a ``{hidden_gain, output_gain}`` mapping,
   a single float, or a per-layer sequence. For differentiable algorithms
-  (``apg`` / ``apg_actor_critic``), omitted ``orthogonal_init`` defaults to
+  (``apg`` / ``apg_actor_critic`` / ``hybrid_apg``), omitted ``orthogonal_init`` defaults to
   ``True`` at policy construction time unless explicitly set to ``False``.
 - ``type: image_mlp`` builds an ``ImageMLP``, which reads one image stored
   inside the flat input and nothing else. ``image_shape`` is

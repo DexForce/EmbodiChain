@@ -42,11 +42,13 @@ from .apg_actor_critic import (
 from .base import BaseAlgorithm, RolloutKind
 from .common import compute_gae
 from .grpo import GRPO, GRPOCfg
+from .hybrid_apg import HybridAPGActorCritic, HybridAPGActorCriticCfg
 from .ppo import PPO, PPOCfg, clipped_policy_loss
 
 _ALGO_REGISTRY: Dict[str, Tuple[Type[Any], Type[Any]]] = {
     "apg": (APGCfg, APG),
     "apg_actor_critic": (APGActorCriticCfg, APGActorCritic),
+    "hybrid_apg": (HybridAPGActorCriticCfg, HybridAPGActorCritic),
     "ppo": (PPOCfg, PPO),
     "grpo": (GRPOCfg, GRPO),
 }
@@ -107,6 +109,8 @@ __all__ = [
     "RolloutKind",
     "APGActorCritic",
     "APGActorCriticCfg",
+    "HybridAPGActorCritic",
+    "HybridAPGActorCriticCfg",
     "differentiable_lambda_returns",
     "APGCfg",
     "APG",
