@@ -16,19 +16,40 @@
 # limitations under the License.
 # ----------------------------------------------------------------------------
 
-"""Parameter ownership, mixed optimizer and averaging utilities."""
+"""Shared optimizer configs, builders, parameter ownership, Muon and averaging utilities."""
 
 from __future__ import annotations
 
-from .parameter_groups import bind_parameters, validate_parameter_groups
-from .muon import HiddenMuon, enable_muon_graph
+from .config import LRSchedulerCfg, OptimizerCfg
 from .ema import build_ema, update_ema
+from .factory import (
+    bind_scheduler_horizon,
+    build_lr_scheduler,
+    build_optimizer,
+    coerce_lr_scheduler_cfg,
+    coerce_optimizer_cfg,
+    get_registered_lr_scheduler_names,
+    get_registered_optimizer_names,
+    scheduler_needs_horizon,
+)
+from .muon import HiddenMuon, enable_muon_graph
+from .parameter_groups import bind_parameters, validate_parameter_groups
 
 __all__ = [
-    "bind_parameters",
-    "validate_parameter_groups",
     "HiddenMuon",
-    "enable_muon_graph",
+    "LRSchedulerCfg",
+    "OptimizerCfg",
+    "bind_parameters",
+    "bind_scheduler_horizon",
     "build_ema",
+    "build_lr_scheduler",
+    "build_optimizer",
+    "coerce_lr_scheduler_cfg",
+    "coerce_optimizer_cfg",
+    "enable_muon_graph",
+    "get_registered_lr_scheduler_names",
+    "get_registered_optimizer_names",
+    "scheduler_needs_horizon",
     "update_ema",
+    "validate_parameter_groups",
 ]

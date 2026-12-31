@@ -177,7 +177,7 @@ class PPO(BaseAlgorithm[TensorDict]):
         self.cfg = cfg
         self.policy = policy
         self.device = torch.device(cfg.device)
-        self._setup_optimization(cfg, policy.parameters())
+        self._setup_optimization(cfg, policy.parameters(), modules=policy)
 
     def compute_losses(self, batch: TensorDict) -> dict[str, torch.Tensor]:
         """Evaluate the complete PPO objective for one prepared minibatch.
@@ -453,9 +453,29 @@ class PPO(BaseAlgorithm[TensorDict]):
                 self.cfg.maximum_learning_rate,
                 learning_rate * 1.5,
             )
-        for param_group in self.optimizer.param_groups:
-            param_group["lr"] = learning_rate
+        self._set_learning_rate(learning_rate)
         return mean_kl
+
+    def _set_learning_rate(self, learning_rate: float) -> None:
+        """Update primary LR while preserving configured multi-group LR ratios."""
+        base_lrs = getattr(self, "_configured_group_lrs", ())
+        if (
+            len(base_lrs) == len(self.optimizer.param_groups)
+            and len(base_lrs) > 1
+            and base_lrs[0] > 0.0
+        ):
+            base0 = base_lrs[0]
+            for param_group, base_lr in zip(
+                self.optimizer.param_groups, base_lrs, strict=True
+            ):
+                param_group["lr"] = (
+                    learning_rate
+                    if base_lr == base0
+                    else learning_rate * (base_lr / base0)
+                )
+        else:
+            for param_group in self.optimizer.param_groups:
+                param_group["lr"] = learning_rate
 
     def _clip_gradients(self) -> None:
         """Clip actor and critic gradients and reject non-finite updates."""
@@ -737,8 +757,7 @@ class PPO(BaseAlgorithm[TensorDict]):
                             lr = max(self.cfg.minimum_learning_rate, lr / 1.5)
                         elif 0.0 < mean_kl < desired_kl * 0.5:
                             lr = min(self.cfg.maximum_learning_rate, lr * 1.5)
-                        for pg in self.optimizer.param_groups:
-                            pg["lr"] = lr
+                        self._set_learning_rate(lr)
 
                     self.optimizer.zero_grad(set_to_none=True)
                     total_loss.backward()

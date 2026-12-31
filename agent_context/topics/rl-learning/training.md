@@ -154,7 +154,12 @@ including mixed batches. A nonfinite contact metric triggers a cut when
 threshold checking is enabled. APG also has a pre-clip gradient safety limit.
 PPO supports adaptive learning rates from Gaussian KL, clipped value loss,
 configurable minibatch counts, and optional action-mean bounds. Adaptive KL
-scheduling cannot be combined with `algorithm.cfg.lr_scheduler`. The actor and
+scheduling cannot be combined with `algorithm.cfg.lr_scheduler`. For multi-group
+optimizers such as `hidden_muon` (built via `embodichain/learning/optim/` with
+policy `_optimization_modules()` separating sibling actor/critic/encoder/decoder
+trees so input/output heads remain on Adam/AdamW), adaptive KL scales groups
+proportionally to preserve configured LR ratios and `resume_scheduler="restart"`
+restores each group's configured LR. The actor and
 critic can maintain independent observation statistics in
 `models/normalizer.py`; these stay frozen through collection and PPO epochs,
 then update for the next rollout. Evaluation keeps them frozen. A restored

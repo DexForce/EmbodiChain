@@ -101,6 +101,10 @@ class ActorOnly(Policy):
         self.log_std_min = -5.0
         self.log_std_max = 2.0
 
+    def _optimization_modules(self) -> tuple[nn.Module, ...]:
+        """Expose the actor network for module-aware optimizers."""
+        return (self.actor,)
+
     def _training_input_spec(self) -> _TrainingInputSpec:
         if (
             type(self) is not ActorOnly

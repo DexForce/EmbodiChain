@@ -57,23 +57,43 @@ learning rate.
 .. automodule:: embodichain.learning.optim.parameter_groups
    :members:
 
-Mixed optimizers and averaging
-------------------------------
+Optimizers, schedulers, and averaging
+-------------------------------------
 
-Choose matrices and projection hooks in the caller. ``HiddenMuon`` keeps the
-selected matrices disjoint from Adam. Average the projected actor only after
-a successful update.
+``embodichain.learning.optim`` owns shared optimizer and LR-scheduler configs
+and factories alongside ``HiddenMuon`` and exponential moving averages. Use
+:func:`build_optimizer` with ``name="hidden_muon"`` and ``modules=...`` to
+apply Muon to interior ``nn.Linear`` weights while keeping input/output layers,
+biases, and non-linear parameters on Adam or AdamW. Callers can also pass
+projection hooks directly on ``HiddenMuon`` and average projected actors after
+successful updates.
 
 .. currentmodule:: embodichain.learning.optim
 
 .. autosummary::
 
+   OptimizerCfg
+   LRSchedulerCfg
+   build_optimizer
+   build_lr_scheduler
+   coerce_optimizer_cfg
+   coerce_lr_scheduler_cfg
+   get_registered_optimizer_names
+   get_registered_lr_scheduler_names
+   scheduler_needs_horizon
+   bind_scheduler_horizon
    bind_parameters
    validate_parameter_groups
    HiddenMuon
    enable_muon_graph
    build_ema
    update_ema
+
+.. automodule:: embodichain.learning.optim.config
+   :members:
+
+.. automodule:: embodichain.learning.optim.factory
+   :members:
 
 .. automodule:: embodichain.learning.optim.muon
    :members:

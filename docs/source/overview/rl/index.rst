@@ -46,6 +46,43 @@ Train and Evaluate
 * :doc:`/guides/policy_evaluation` covers evaluating a saved policy in simulation.
 * :doc:`/resources/task/index` lists runnable deployments and task-specific metrics.
 
+Optimizers and Hidden Muon
+--------------------------
+
+Every RL algorithm configures its optimizer via ``algorithm.cfg.optimizer``
+(and ``algorithm.cfg.critic_optimizer`` for :class:`~embodichain.learning.rl.algo.APGActorCritic`)
+using the shared :class:`~embodichain.learning.optim.OptimizerCfg` and
+:func:`~embodichain.learning.optim.build_optimizer` factory. Supported flat
+optimizers are ``adam`` (default), ``adamw``, ``sgd``, and ``rmsprop``.
+
+To apply Muon to interior ``nn.Linear`` weight matrices while keeping input and
+output layers, biases, convolutional encoders, normalizers, and scalar
+parameters on Adam or AdamW, opt in with ``name: hidden_muon`` (requires
+PyTorch ``>= 2.10`` with ``torch.optim.Muon``):
+
+.. code-block:: yaml
+
+   algorithm:
+     name: ppo
+     cfg:
+       optimizer:
+         name: hidden_muon
+         learning_rate: 3.0e-4
+         kwargs:
+           base_optimizer: adamw   # "adam" (default) or "adamw"
+           adam_lr: 1.5e-4         # optional; defaults to learning_rate
+           weight_decay: 0.01      # forwarded to base Adam/AdamW
+           targets: [actor]        # optional submodule paths relative to policy
+           cuda_graph: false       # optional CUDA-graph Muon replay
+
+Built-in policies (:class:`~embodichain.learning.rl.policies.ActorCritic`,
+:class:`~embodichain.learning.rl.policies.ActorOnly`,
+:class:`~embodichain.learning.rl.policies.TemporalActor`, and
+``MotionTrackingPolicy``) expose separate logical sub-networks so sibling
+input/output layers stay on Adam/AdamW. LR schedulers, PPO adaptive KL
+scheduling, and ``--resume-scheduler restart`` preserve configured multi-group
+learning-rate ratios.
+
 See the :doc:`RL Python API </api_reference/embodichain/embodichain.learning.rl>`
 for policy, collector, buffer, and trainer interfaces.
 

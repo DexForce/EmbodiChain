@@ -69,6 +69,9 @@ class _GoalActor(nn.Module):
         nn.init.orthogonal_(self.decoder[-1].weight, gain=0.01)
         nn.init.zeros_(self.decoder[-1].bias)
 
+    def _optimization_modules(self) -> tuple[nn.Module, ...]:
+        return (self.encoder, self.decoder)
+
     def forward(self, observation: torch.Tensor) -> torch.Tensor:
         history, goal = observation.split((self.cfg.history_dim, self.cfg.goal_dim), -1)
         history, goal = self.obs_norm(history), self.goal_norm(goal)
@@ -171,6 +174,9 @@ class MotionTrackingPolicy(Policy):
     ) -> tuple[tuple[nn.Parameter, ...], tuple[nn.Parameter, ...]]:
         """Return disjoint actor and critic weights."""
         return tuple(self.actor.parameters()), tuple(self.critic.parameters())
+
+    def _optimization_modules(self) -> tuple[nn.Module, ...]:
+        return (self.actor, self.critic)
 
     def forward(
         self, tensordict: TensorDict, deterministic: bool = False

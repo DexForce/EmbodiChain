@@ -99,8 +99,17 @@ def validate_parameter_groups(
     ):
         if any(saved.get(key) != actual.get(key) for key in ("params", "param_names")):
             raise ValueError("Incompatible optimizer parameter layout")
-        # HiddenMuon owns one native Muon group and one native Adam group.
+        # HiddenMuon owns one native Muon group and one native Adam/AdamW group.
         # Other optimizers can have their own slot layouts, even with betas.
+        if kind is HiddenMuon:
+            if ("betas" in saved) != ("betas" in actual):
+                raise ValueError("Incompatible HiddenMuon parameter group layout")
+            if "betas" in actual and bool(
+                saved.get("decoupled_weight_decay", False)
+            ) != bool(actual.get("decoupled_weight_decay", False)):
+                raise ValueError(
+                    "Incompatible HiddenMuon base optimizer (Adam vs AdamW)"
+                )
         adam = kind in (torch.optim.Adam, torch.optim.AdamW) or (
             kind is HiddenMuon and "betas" in actual
         )
@@ -126,9 +135,9 @@ def validate_parameter_groups(
             # Adam allocates moments lazily when a parameter first gets a gradient.
             if slots and (adam or type(optimizer) is torch.optim.RMSprop):
                 if missing := required - slots.keys():
-                    kind = "Adam" if adam else "RMSprop"
+                    label = "Adam" if adam else "RMSprop"
                     raise ValueError(
-                        f"Missing {kind} optimizer state: {sorted(missing)}"
+                        f"Missing {label} optimizer state: {sorted(missing)}"
                     )
                 _validate_step(slots["step"])
             for name in (

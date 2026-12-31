@@ -66,6 +66,8 @@ class BaseAlgorithm(ABC, Generic[RolloutT]):
         self,
         cfg: AlgorithmCfg,
         parameters: Iterable[torch.nn.Parameter],
+        *,
+        modules: torch.nn.Module | Iterable[torch.nn.Module] | None = None,
     ) -> None:
         cfg.optimizer = coerce_optimizer_cfg(cfg.optimizer)
         cfg.lr_scheduler = coerce_lr_scheduler_cfg(cfg.lr_scheduler)
@@ -74,7 +76,10 @@ class BaseAlgorithm(ABC, Generic[RolloutT]):
         self._configured_learning_rate = cfg.optimizer.learning_rate
         self._checkpoint_loaded = False
         self._restart_schedule = False
-        self.optimizer = build_optimizer(parameters, cfg.optimizer)
+        self.optimizer = build_optimizer(parameters, cfg.optimizer, modules=modules)
+        self._configured_group_lrs = tuple(
+            float(group["lr"]) for group in self.optimizer.param_groups
+        )
         self.lr_scheduler = None
         if self._lr_scheduler_cfg.name is not None and not scheduler_needs_horizon(
             self._lr_scheduler_cfg
@@ -146,13 +151,20 @@ class BaseAlgorithm(ABC, Generic[RolloutT]):
         validate_parameter_groups(self.optimizer, state["optimizer"])
         if state["lr_scheduler"] is not None:
             probe_optimizer = torch.optim.SGD(
-                [torch.nn.Parameter(torch.zeros(()))], lr=1.0
+                [
+                    {"params": [torch.nn.Parameter(torch.zeros(()))], "lr": 1.0}
+                    for _ in self.optimizer.param_groups
+                ]
             )
             probe_scheduler = build_lr_scheduler(probe_optimizer, cfg)
             if probe_scheduler is None:
                 raise ValueError("Checkpoint scheduler state has no scheduler name.")
             if "last_epoch" not in state["lr_scheduler"]:
                 raise ValueError("Checkpoint scheduler progress is missing.")
+            if "base_lrs" in state["lr_scheduler"] and len(
+                state["lr_scheduler"]["base_lrs"]
+            ) != len(self.optimizer.param_groups):
+                raise ValueError("Checkpoint scheduler parameter group count differs.")
             probe_scheduler.load_state_dict(state["lr_scheduler"])
 
     def load_state_dict(
@@ -181,9 +193,16 @@ class BaseAlgorithm(ABC, Generic[RolloutT]):
             self.optimizer.load_state_dict(state["optimizer"])
         else:
             self.optimizer.load_state_dict(state["optimizer"])
-            for group in self.optimizer.param_groups:
-                group["lr"] = self._configured_learning_rate
-                group["initial_lr"] = self._configured_learning_rate
+            configured_lrs = getattr(
+                self,
+                "_configured_group_lrs",
+                (self._configured_learning_rate,) * len(self.optimizer.param_groups),
+            )
+            for group, lr in zip(
+                self.optimizer.param_groups, configured_lrs, strict=True
+            ):
+                group["lr"] = lr
+                group["initial_lr"] = lr
             self._lr_scheduler_cfg = deepcopy(self._configured_scheduler)
             if not scheduler_needs_horizon(self._lr_scheduler_cfg):
                 self.lr_scheduler = build_lr_scheduler(

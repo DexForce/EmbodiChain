@@ -150,7 +150,7 @@ class APGActorCritic(APG):
         super().__init__(cfg, policy)
         cfg.critic_optimizer = coerce_optimizer_cfg(cfg.critic_optimizer)
         self.critic_optimizer = build_optimizer(
-            self._critic_parameters, cfg.critic_optimizer
+            self._critic_parameters, cfg.critic_optimizer, modules=self.policy
         )
         self._critic_batches: list[_CriticBatch] = []
 
