@@ -642,6 +642,19 @@ def test_label_cache_key_uses_effective_validation_directions(tmp_path: Path) ->
     cache.validation_support_up_axis = (-0.0, -2.0, 0.0)
     assert cache._label_job(*mesh, None, None)[0] == key
 
+    # Implicit and explicit MuJoCo selection share evidence. Older Newton
+    # signatures omitted the solver and used two-way coupling.
+    assert "validation_physics_config" not in signature["config"]
+    cache.physics = "newton"
+    implicit, _, signature, _ = cache._label_job(*mesh, None, None)
+    previous = signature["config"].copy()
+    previous.pop("validation_physics_config", None)
+    assert implicit != _cache_key(hand, *mesh, signature | {"config": previous})
+    cache.validation_physics_config = {
+        "solver_cfg": {"solver_type": "dexuni", "coupling": "auto"}
+    }
+    assert cache._label_job(*mesh, None, None)[0] == implicit
+
 
 def test_placement_budget_covers_support_modes_before_extra_yaws() -> None:
     poses = torch.eye(4).repeat(5, 1, 1)

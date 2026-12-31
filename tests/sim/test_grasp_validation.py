@@ -479,11 +479,33 @@ def test_window_opens_at_first_pregrasp_and_is_reused(
 
 
 @pytest.mark.parametrize(
-    ("options", "renderer", "substeps"),
+    ("options", "renderer", "substeps", "coupling"),
     [
-        ({}, "no-render", 32),
-        ({"physics": "newton"}, "no-render", 32),
-        ({"headless": False, "physics_config": {"num_substeps": 8}}, "fast-rt", 8),
+        ({}, "no-render", 32, None),
+        ({"physics": "newton"}, "no-render", 32, "auto"),
+        (
+            {"physics": "newton", "physics_config": {"num_substeps": 16}},
+            "no-render",
+            16,
+            "auto",
+        ),
+        (
+            {
+                "physics": "newton",
+                "physics_config": {
+                    "solver_cfg": {"solver_type": "dexuni", "coupling": "two_way"}
+                },
+            },
+            "no-render",
+            32,
+            "two_way",
+        ),
+        (
+            {"headless": False, "physics_config": {"num_substeps": 8}},
+            "fast-rt",
+            8,
+            None,
+        ),
     ],
 )
 def test_validator_starts_without_a_window_and_selects_the_requested_renderer(
@@ -491,6 +513,7 @@ def test_validator_starts_without_a_window_and_selects_the_requested_renderer(
     options: dict[str, object],
     renderer: str,
     substeps: int,
+    coupling: str | None,
 ) -> None:
     manager = Mock(side_effect=RuntimeError("stop before native startup"))
     monkeypatch.setattr(grasp_validation, "SimulationManager", manager)
@@ -501,6 +524,11 @@ def test_validator_starts_without_a_window_and_selects_the_requested_renderer(
     assert cfg.render_cfg.renderer == renderer
     assert cfg.physics_cfg.num_substeps == substeps
     assert cfg.physics_cfg.physics_dt == pytest.approx(0.01)
+    if coupling is not None:
+        assert cfg.physics_cfg.solver_cfg == {
+            "solver_type": "dexuni",
+            "coupling": coupling,
+        }
 
 
 @pytest.mark.parametrize(
@@ -660,18 +688,7 @@ def _check_native_trials(physics: str) -> None:
     poses = np.tile(np.diag([1.0, -1.0, -1.0, 1.0]), (3, 1, 1))
     poses[:, 0, 3] = [0.15, -0.15, 0.0]
     poses[:, 2, 3] = 0.035
-    # Match the grasp benchmark's MuJoCo path for these rigid-only arenas.
-    validator = GraspValidator(
-        target,
-        "FrankaPandaHand",
-        num_envs=3,
-        physics=physics,
-        physics_config=(
-            {"solver_cfg": {"solver_type": "dexuni", "coupling": "auto"}}
-            if physics == "newton"
-            else None
-        ),
-    )
+    validator = GraspValidator(target, "FrankaPandaHand", num_envs=3, physics=physics)
     try:
         if physics == "newton":
             diagnostics = validator.sim.spawn_result.get_solver_diagnostics()

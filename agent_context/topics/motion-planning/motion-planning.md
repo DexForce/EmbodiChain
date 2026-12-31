@@ -153,7 +153,10 @@ Tests target production owners rather than importing tutorial implementations.
 `embodichain.lab.sim.affordance.grasp.grasp_validation.GraspValidator` validates
 one object-from-TCP pose per replicated arena. Gripper trials default to 32
 native solver substeps per 10 ms on both backends. An explicit
-`physics_config.num_substeps` takes precedence. Validation revision 13
+`physics_config.num_substeps` takes precedence. For Newton, grasp validation
+resolves DexUni automatic coupling unless the caller supplies `solver_cfg`.
+Keep the effective solver in both the label key and placement checkpoint
+so trials cannot reuse evidence from implicit two-way coupling. Validation revision 13
 invalidates older label keys and placement checkpoints. Pass `open_length` in metres per
 arena to `validate()` for collision-calibrated closure. Omitting widths retains
 the fixed command. For a one-sided pivot, supply the nominal TCP. Validation

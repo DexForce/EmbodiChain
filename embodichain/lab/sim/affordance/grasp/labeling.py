@@ -64,6 +64,7 @@ from .config import (
     GraspSamplingCfg,
     _closing_policy,
     _normalize_validation_directions,
+    _validation_physics_config,
 )
 
 __all__ = ["label_grasps"]
@@ -687,6 +688,11 @@ def _validate_and_save(
         config.get("preload_ratio", DEFAULT_PRELOAD_RATIO),
     )
     config = config | policy
+    physics_config = _validation_physics_config(
+        config.get("physics", "default"), config.get("validation_physics_config")
+    )
+    if physics_config is not None:
+        config["validation_physics_config"] = physics_config
     obj, hand, options = _label_scene_inputs(config, mesh_path, urdf)
     inputs = config | {
         "sampling": sampling.to_dict(),

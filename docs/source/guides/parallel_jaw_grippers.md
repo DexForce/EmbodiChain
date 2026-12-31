@@ -115,6 +115,16 @@ hand calibration. Fixed TCP/object-to-EEF inputs retain their existing bypass.
 hold duration stay unchanged. Pass `physics_config={"num_substeps": 16}`
 to the validator to select a different resolution.
 
+For `physics="newton"`, `GraspValidator` defaults to DexUni with
+`coupling="auto"`. For compatible rigid scenes, MuJoCo solves the fingers
+and the target together. A `num_substeps` override keeps this selection.
+An explicit `physics_config["solver_cfg"]` replaces the solver defaults.
+To request the previous coupled path, pass
+`physics_config={"solver_cfg": {"solver_type": "dexuni", "coupling": "two_way"}}`.
+Newton label keys and placement checkpoints include the resolved solver
+configuration. Regenerate labels and start a new output directory for trials
+that previously relied on implicit two-way coupling.
+
 The grasp-pose-generator benchmark uses the same default. Explicit per-hand
 `dexuni.solver_substeps` values still apply. The benchmark records the
 effective count in the checkpoint key, so a run using the former default of

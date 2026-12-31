@@ -34,6 +34,18 @@ DEFAULT_PRELOAD_RATIO = 0.1
 DEFAULT_TCP_APPROACH_TOLERANCE_DEG = 20.0
 
 
+def _validation_physics_config(
+    physics: str, config: dict[str, object] | None
+) -> dict[str, object] | None:
+    """Resolve the same solver for rigid trials, label keys and placement checkpoints."""
+    if physics != "newton":
+        return config
+    # Let DexUni solve the hand and target together unless the caller chose a solver.
+    return {"solver_cfg": {"solver_type": "dexuni", "coupling": "auto"}} | (
+        config or {}
+    )
+
+
 def _closing_policy(closing_mode: str, preload_ratio: float) -> dict:
     """Canonicalize physical trial settings before signing or executing a job."""
     if closing_mode not in ("open_length", "fixed"):
