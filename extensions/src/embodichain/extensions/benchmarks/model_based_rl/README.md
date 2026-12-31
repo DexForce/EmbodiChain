@@ -39,6 +39,33 @@ embodichain benchmark model-based-rl audit-grad --suite dynamics_standard
 embodichain benchmark model-based-rl bench-perf --suite dynamics_standard
 ```
 
+## Rigid manipulation
+
+Run the `manipulation` suite from a source checkout with the
+[differentiable manipulation examples](../../../../../../examples/learning/diff_mujoco_rl/)
+and their assets installed. Its dedicated executor keeps the same DexSim
+physics and control settings for APG, SHAC and PPO. Use one visible GPU
+and a fresh output directory per invocation.
+
+```bash
+embodichain benchmark model-based-rl validate --suite manipulation
+embodichain benchmark model-based-rl run --suite manipulation --tasks gear --methods ppo --output outputs/gear_ppo
+embodichain benchmark model-based-rl run --suite manipulation --tasks pin --methods apg --eval-only --checkpoint path/to/final.pt --output outputs/pin_replay
+```
+
+The suite fixes training seed 11 and scores 256 held-out episodes per task.
+The task declarations in [manipulation.yaml](suites/tasks/manipulation.yaml)
+specify the evaluation seeds. Primary and strict scores use the same task
+criterion. Gear, nut and AutoMate use the original terminal assembly check.
+Pin uses the reference timeout check at control step 149. Cube counts any
+hit during the valid part of an episode. Reference geometry metrics, when
+available, appear separately under `specialist_metrics`.
+
+Replay requires exactly one task, one method and an explicit checkpoint.
+The usual `results.json`, `summary.csv` and `report.md` include replay scores.
+The executor reports zero new training steps for replay. The Gym-only
+gradient and throughput workers do not support these tasks.
+
 ## Extending With New Tasks
 
 1. Place new benchmark-only `DifferentiableEnv` tasks under `tasks/<family>/<task>.py` and their configs/URDFs under `tasks/configs/<family>/<task>/` (with `gym_config: ../env.yaml` in every agent recipe).

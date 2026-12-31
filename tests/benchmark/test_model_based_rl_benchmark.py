@@ -21,6 +21,8 @@ from __future__ import annotations
 import json
 import math
 from pathlib import Path
+import sys
+from types import SimpleNamespace
 
 import pytest
 
@@ -79,6 +81,9 @@ def test_registry_covers_all_five_families_and_built_in_suites() -> None:
     assert registry["diff_quadruped"].ownership == "official_task"
 
     for spec in registry.values():
+        if spec.executor == "manipulation":
+            assert spec.config_dir is None
+            continue
         cfg_dir = resolve_task_config_dir(spec)
         assert (cfg_dir / "env.yaml").is_file()
 
@@ -740,3 +745,105 @@ def test_eval_only_exact_seed_matching_and_legacy_pre_shim_runs(
     assert rep.runs[0]["training_sps"] == pytest.approx(512.0)
     assert seen_eval_specs[0]["gym_config_override"] is not None
     assert Path(seen_eval_specs[0]["gym_config_override"]).is_file()
+
+
+def test_manipulation_protocol_and_checkpoint_scope(tmp_path: Path) -> None:
+    """Use the archived task streams and never apply one policy to multiple jobs."""
+    suite = load_suite("manipulation")
+    tasks = load_task_registry()
+    assert validate_suite(suite) == []
+    assert (suite.seeds, suite.eval_episodes) == ((11,), 256)
+    assert suite.methods == ("apg", "shac", "ppo")
+    assert {task: tasks[task].eval_seed for task in suite.tasks} == {
+        "gear": 810036,
+        "nut": 2100122,
+        "pin": 2600122,
+        "automate": 2100122,
+        "cube": 1500128,
+    }
+    assert tasks["pin"].primary_criterion.metric_key == "isaac_timeout"
+    assert tasks["cube"].primary_criterion.kind == "first_hit"
+    checkpoint = tmp_path / "existing.pt"
+    checkpoint.write_bytes(b"archived")
+    args = ["run", "--suite", "manipulation", "--output", str(tmp_path / "out")]
+    for flags in (
+        ["--eval-only", "--tasks", "gear", "--methods", "apg"],
+        ["--eval-only", "--checkpoint", str(checkpoint), "--tasks", "gear"],
+        ["--checkpoint", str(checkpoint)],
+        ["--tasks", "diff_peg_insert"],
+        ["--iterations", "2"],
+    ):
+        with pytest.raises(SystemExit) as exc:
+            cli_main(args + flags)
+        assert exc.value.code == 2
+    assert not (tmp_path / "out").exists()
+
+
+def test_manipulation_cli_preserves_case_provenance_and_scores(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Run the CLI and worker with a stand-in for the simulator-dependent executor."""
+    from embodichain.extensions.benchmarks.model_based_rl import runner
+
+    checkpoint = tmp_path / "existing.pt"
+    checkpoint.write_bytes(b"archived")
+    requests = []
+
+    def run_case(**kwargs: object) -> dict:
+        requests.append(kwargs)
+        return {
+            "primary_success_rate": 0.75,
+            "strict_success_rate": 0.75,
+            "specialist_metrics": {"ever": 0.875},
+            "total_steps": 0 if kwargs["eval_only"] else 512,
+        }
+
+    def dispatch(flag: str, spec_path: Path) -> None:
+        assert cli_main([flag, str(spec_path)]) == 0
+
+    monkeypatch.setitem(
+        sys.modules,
+        "examples.learning.diff_mujoco_rl.benchmark_manipulation",
+        SimpleNamespace(run_case=run_case),
+    )
+    monkeypatch.setattr(runner, "_run_subprocess", dispatch)
+    for task, method, stream in (("gear", "ppo", 810036), ("pin", "apg", 2600122)):
+        out = tmp_path / method
+        evaluate = method == "apg"
+        flags = ["--eval-only", "--checkpoint", str(checkpoint)] if evaluate else []
+        assert (
+            cli_main(
+                [
+                    "run",
+                    "--suite",
+                    "manipulation",
+                    "--tasks",
+                    task,
+                    "--methods",
+                    method,
+                    "--device",
+                    "cpu",
+                    "--output",
+                    str(out),
+                    *flags,
+                ]
+            )
+            == 0
+        )
+        request = requests[-1]
+        assert request["eval_only"] is evaluate
+        assert request["checkpoint"] == (checkpoint if evaluate else None)
+        assert request["iterations"] is request["num_envs"] is None
+        assert request["eval_seed"] == stream
+        report = json.loads((out / "results.json").read_text(encoding="utf-8"))
+        (record,) = report["runs"]
+        assert record["method_family"] == ("analytic" if evaluate else "model_free")
+        assert record["task_id"] == task and record["seed"] == 11
+        assert record["provenance"]["eval_seed"] == stream
+        assert record["checkpoint_path"] == (str(checkpoint) if evaluate else None)
+        assert record["total_steps"] == (0 if evaluate else 512)
+        assert record["primary_success_rate"] == record["strict_success_rate"] == 0.75
+        assert record["specialist_metrics"]["ever"] == 0.875
+        assert record["fidelity"]["status"] == "not_run"
+        assert (out / "summary.csv").is_file()
+        assert (out / "report.md").is_file()

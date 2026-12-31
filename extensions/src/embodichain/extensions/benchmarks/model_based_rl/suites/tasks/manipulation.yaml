@@ -1,0 +1,63 @@
+# These tasks use the differentiable manipulation example's native execution
+# and scoring protocol. They have no Gym env.yaml or agents/ recipes.
+tasks:
+  gear:
+    executor: manipulation
+    env_id: ManipulationGear-v1
+    family: assembly
+    track: dynamics
+    ownership: benchmark
+    algorithms: [apg, shac, ppo]
+    eval_seed: 810036
+    primary_criterion: &gear_assembly {name: gear_assembly, kind: final_step, metric_key: strict}
+    strict_criterion: *gear_assembly
+    specialist_metrics: [held_out_successes, held_out_episodes, terminal_task_success]
+    isaac_reference_id: IsaacContrib-Factory-GearMesh-Direct
+  nut:
+    executor: manipulation
+    env_id: ManipulationNut-v1
+    family: assembly
+    track: dynamics
+    ownership: benchmark
+    algorithms: [apg, shac, ppo]
+    eval_seed: 2100122
+    primary_criterion: &nut_threading {name: nut_threading, kind: final_step, metric_key: strict}
+    strict_criterion: *nut_threading
+    specialist_metrics: [held_out_successes, held_out_episodes, reference_ever, reference_final, terminal_task_success]
+    isaac_reference_id: IsaacContrib-Factory-NutThread-Direct
+  pin:
+    executor: manipulation
+    env_id: ManipulationPin-v1
+    family: assembly
+    track: dynamics
+    ownership: benchmark
+    algorithms: [apg, shac, ppo]
+    eval_seed: 2600122
+    primary_criterion: &pin_insertion {name: pin_insertion, kind: final_step, metric_key: isaac_timeout}
+    strict_criterion: *pin_insertion
+    specialist_metrics: [held_out_successes, held_out_episodes, reference_ever, reference_final, terminal_task_success]
+    isaac_reference_id: IsaacContrib-Factory-PegInsert-Direct
+  automate:
+    executor: manipulation
+    env_id: ManipulationAutoMate-v1
+    family: assembly
+    track: dynamics
+    ownership: benchmark
+    algorithms: [apg, shac, ppo]
+    eval_seed: 2100122
+    primary_criterion: &automate_assembly {name: automate_assembly, kind: final_step, metric_key: strict}
+    strict_criterion: *automate_assembly
+    specialist_metrics: [held_out_successes, held_out_episodes, reference_ever, reference_final, terminal_task_success]
+    isaac_reference_id: IsaacContrib-AutoMate-Assembly-Direct
+  cube:
+    executor: manipulation
+    env_id: ManipulationCube-v1
+    family: free_object_manipulation
+    track: dynamics
+    ownership: benchmark
+    algorithms: [apg, shac, ppo]
+    eval_seed: 1500128
+    primary_criterion: &cube_lift {name: cube_lift, kind: first_hit, metric_key: hits}
+    strict_criterion: *cube_lift
+    specialist_metrics: [held_out_successes, held_out_episodes]
+    isaac_reference_id: IsaacContrib-Lift-Cube-Franka

@@ -69,6 +69,7 @@ def build_parser() -> argparse.ArgumentParser:
         "--_throughput-worker", type=Path, default=None, help=argparse.SUPPRESS
     )
 
+    parser.add_argument("--_manipulation-worker", type=Path, help=argparse.SUPPRESS)
     sub = parser.add_subparsers(dest="subcommand")
 
     # -- list ---------------------------------------------------------------
@@ -101,7 +102,12 @@ def build_parser() -> argparse.ArgumentParser:
     run_p.add_argument(
         "--eval-only",
         action="store_true",
-        help="Skip training and re-evaluate existing runs under --output.",
+        help="Re-evaluate existing runs under --output or one manipulation --checkpoint.",
+    )
+    run_p.add_argument(
+        "--checkpoint",
+        type=Path,
+        help="Evaluate one existing manipulation checkpoint with --eval-only.",
     )
     run_p.add_argument("--resume", action="store_true")
     run_p.add_argument("--save-traces", action="store_true")
@@ -154,6 +160,11 @@ def main(argv: Sequence[str] | None = None) -> int:
     parser = build_parser()
     args = parser.parse_args(list(argv) if argv is not None else None)
 
+    if args._manipulation_worker is not None:
+        from ._manipulation import _worker
+
+        _worker(args._manipulation_worker)
+        return 0
     if args._train_worker is not None:
         _train_worker(args._train_worker)
         return 0
@@ -183,6 +194,8 @@ def main(argv: Sequence[str] | None = None) -> int:
                     "family": t.family,
                     "track": t.track,
                     "ownership": t.ownership,
+                    "executor": t.executor,
+                    "eval_seed": t.eval_seed,
                     "algorithms": list(t.algorithms),
                 }
                 for tid, t in tasks.items()
@@ -198,7 +211,7 @@ def main(argv: Sequence[str] | None = None) -> int:
                 print(
                     f"  - {tid} ({info['env_id']}) "
                     f"[{info['family']} / {info['track']} / {info['ownership']}] "
-                    f"algos={','.join(info['algorithms'])}"
+                    f"executor={info['executor']} algos={','.join(info['algorithms'])}"
                 )
         return 0
 
@@ -219,22 +232,26 @@ def main(argv: Sequence[str] | None = None) -> int:
         return 0
 
     if args.subcommand == "run":
-        report = run_benchmark_suite(
-            args.suite,
-            output_dir=args.output,
-            device=args.device,
-            tasks_override=args.tasks,
-            methods_override=args.methods,
-            seeds_override=args.seeds,
-            iterations_override=args.iterations,
-            num_envs_override=args.num_envs,
-            eval_episodes_override=args.eval_episodes,
-            eval_envs=args.eval_envs,
-            checkpoint_selection=args.checkpoint_selection,
-            eval_only=args.eval_only,
-            resume=args.resume,
-            save_traces=args.save_traces,
-        )
+        try:
+            report = run_benchmark_suite(
+                args.suite,
+                output_dir=args.output,
+                device=args.device,
+                tasks_override=args.tasks,
+                methods_override=args.methods,
+                seeds_override=args.seeds,
+                iterations_override=args.iterations,
+                num_envs_override=args.num_envs,
+                eval_episodes_override=args.eval_episodes,
+                eval_envs=args.eval_envs,
+                checkpoint_selection=args.checkpoint_selection,
+                eval_only=args.eval_only,
+                checkpoint=args.checkpoint,
+                resume=args.resume,
+                save_traces=args.save_traces,
+            )
+        except (ValueError, KeyError, FileNotFoundError, FileExistsError) as exc:
+            parser.error(str(exc))
         print(
             f"Benchmark report written to {args.output.resolve()} ({len(report.runs)} runs)."
         )
@@ -249,12 +266,15 @@ def main(argv: Sequence[str] | None = None) -> int:
             return 1
         return 0
 
+    if args.subcommand in ("audit-grad", "bench-perf"):
+        selected = args.tasks or load_suite(args.suite).tasks
+        registry = load_task_registry()
+        if any(registry[tid].executor != "gym" for tid in selected):
+            parser.error(f"{args.subcommand} supports Gym tasks only.")
+
     if args.subcommand == "audit-grad":
         from .evaluators.gradient import audit_task_gradients
 
-        suite = load_suite(args.suite)
-        registry = load_task_registry()
-        selected = args.tasks or suite.tasks
         records = []
         for tid in selected:
             task = registry[tid]
@@ -278,9 +298,6 @@ def main(argv: Sequence[str] | None = None) -> int:
     if args.subcommand == "bench-perf":
         from .evaluators.throughput import measure_task_throughput
 
-        suite = load_suite(args.suite)
-        registry = load_task_registry()
-        selected = args.tasks or suite.tasks
         records = []
         for tid in selected:
             task = registry[tid]

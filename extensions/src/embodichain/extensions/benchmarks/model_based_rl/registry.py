@@ -183,7 +183,9 @@ def load_task_registry() -> dict[str, TaskSpec]:
                 family=entry["family"],
                 track=entry["track"],
                 ownership=entry["ownership"],
-                config_dir=str(entry["config_dir"]),
+                config_dir=entry.get("config_dir"),
+                executor=entry.get("executor", "gym"),
+                eval_seed=entry.get("eval_seed"),
                 algorithms=tuple(str(a) for a in entry["algorithms"]),
                 primary_criterion=_parse_criterion(entry["primary_criterion"]),
                 strict_criterion=(
@@ -271,6 +273,8 @@ def resolve_method(method_id: str) -> MethodSpec:
 
 def resolve_task_config_dir(task: TaskSpec) -> Path:
     """Resolve a task's configuration directory for both benchmark and official tasks."""
+    if task.config_dir is None:
+        raise ValueError(f"Task {task.task_id!r} has no Gym config directory.")
     raw_path = Path(task.config_dir).expanduser()
     if raw_path.is_absolute():
         path = raw_path.resolve()

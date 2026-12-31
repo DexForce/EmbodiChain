@@ -238,7 +238,7 @@ class TaskSpec:
     family: TaskFamily = MISSING  # type: ignore[assignment]
     track: TransitionTrack = MISSING  # type: ignore[assignment]
     ownership: TaskOwnership = MISSING  # type: ignore[assignment]
-    config_dir: str = MISSING  # type: ignore[assignment]
+    config_dir: str | None = MISSING  # type: ignore[assignment]
     algorithms: tuple[str, ...] = MISSING  # type: ignore[assignment]
     primary_criterion: CriterionSpec = MISSING  # type: ignore[assignment]
     strict_criterion: CriterionSpec | None = None
@@ -249,6 +249,8 @@ class TaskSpec:
     grad_tags: tuple[str, ...] = ()
     isaac_reference_id: str | None = None
     notes: str = ""
+    executor: Literal["gym", "manipulation"] = "gym"
+    eval_seed: int | None = None
 
     def _check_invariants(self) -> None:
         if not self.task_id or not self.env_id:
@@ -263,6 +265,16 @@ class TaskSpec:
             )
         if self.ownership not in ("benchmark", "official_task"):
             raise ValueError(f"Invalid task ownership {self.ownership!r}.")
+        if self.executor == "gym":
+            if not self.config_dir:
+                raise ValueError("Gym tasks require config_dir.")
+        elif self.executor == "manipulation":
+            if self.config_dir is not None or self.eval_seed is None:
+                raise ValueError(
+                    "Manipulation tasks require eval_seed and no Gym config_dir."
+                )
+        else:
+            raise ValueError(f"Unknown task executor {self.executor!r}.")
         if not self.algorithms:
             raise ValueError(
                 f"Task {self.task_id!r} must declare at least one algorithm."
@@ -401,7 +413,7 @@ class RunProvenance:
     model_seed: int | None = None
     rollout_seed: int | None = None
     eval_seed: int = 777
-    val_seed: int = 2731
+    val_seed: int | None = 2731
     obs_normalization: bool | None = None
     action_clipping: bool | None = None
     selection_protocol: SelectionProtocol = "fixed_budget"

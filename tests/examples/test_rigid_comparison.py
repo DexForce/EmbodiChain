@@ -108,3 +108,53 @@ def test_nut_keeps_signed_gate_and_resets_previous_value() -> None:
     assert terminal[0] - terminal[1] >= 48
     again = mapped._nut(base, q, yaw, 0.002, step, previous, True)
     torch.testing.assert_close(again, first)
+
+
+def test_manipulation_ppo_uses_same_plant_and_budget(tmp_path: Path) -> None:
+    """PPO changes the optimizer while retaining the paired task and settings."""
+    from examples.learning.diff_mujoco_rl.benchmark_manipulation import _command
+
+    for task in ("gear", "nut", "pin", "automate", "cube"):
+        cmd = _command(task, "ppo", tmp_path)
+        assert cmd[cmd.index("--method") + 1] == "ppo"
+        assert cmd[cmd.index("--steps") + 1] == "4718592"
+        if task == "cube":
+            assert "--linear-actor" in cmd and "--cube-model" in cmd
+            continue
+        a = _parse_args(cmd[3:])
+        b = _parse_args(_command(task, "apg", tmp_path)[3:])
+        for key in (
+            "task",
+            "seed",
+            "num_envs",
+            "eval_envs",
+            "study_control",
+            "variant",
+        ):
+            assert getattr(a, key) == getattr(b, key)
+
+
+def test_manipulation_scoring_respects_first_episode_and_timeout(
+    tmp_path: Path,
+) -> None:
+    """Reject post-reset cube hits and avoid shifting the Factory timeout by one step."""
+    import numpy as np
+    from examples.learning.diff_mujoco_rl.benchmark_manipulation import _metrics
+
+    valid = np.ones((2, 256), dtype=bool)
+    valid[1, 2] = False
+    hit = np.zeros((2, 256), dtype=np.float32)
+    hit[0, :2] = 1
+    hit[1, 2] = 1
+    np.savez(tmp_path / "test.npz", valid=valid, hit=hit)
+    result = _metrics("cube", tmp_path, {"test": {"hits": 2}})
+    assert result["primary_success_rate"] == 2 / 256
+    mask = np.zeros((150, 256), dtype=bool)
+    mask[148, :3] = True
+    mask[149, :10] = True
+    np.savez(tmp_path / "test.npz", isaac_valid=mask)
+    result = _metrics("pin", tmp_path, {"test": {"isaac_timeout": 3}})
+    assert result["primary_success_rate"] == 3 / 256
+    assert result["specialist_metrics"]["reference_final"] == 10 / 256
+    with pytest.raises(ValueError, match="primary result"):
+        _metrics("pin", tmp_path, {"test": {"isaac_timeout": 10}})

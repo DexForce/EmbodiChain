@@ -55,6 +55,13 @@ def validate_task_contract(
     check_registration: bool = True,
 ) -> list[ValidationIssue]:
     """Validate one :class:`TaskSpec` against its YAML files and RL config contracts."""
+    if task.executor == "manipulation":
+        task.validate()
+        return [
+            ValidationIssue(task.task_id, "error", f"Unsupported method {key!r}.")
+            for key in task.algorithms
+            if key not in ("apg", "shac", "ppo")
+        ]
     from embodichain.lab.gym.utils.gym_utils import config_to_cfg, get_manager_modules
     from embodichain.lab.gym.utils.registration import (
         discover_task_packages,
@@ -236,6 +243,20 @@ def validate_suite(
     registry = load_task_registry()
     issues: list[ValidationIssue] = []
 
+    if suite_spec.suite_id == "manipulation" and (
+        suite_spec.seeds != (11,)
+        or suite_spec.eval_episodes != 256
+        or suite_spec.iterations_override is not None
+        or suite_spec.num_envs_override is not None
+    ):
+        issues.append(
+            ValidationIssue(
+                suite_spec.suite_id,
+                "error",
+                "Manipulation requires seed 11, 256 held-out episodes and fixed budgets.",
+            )
+        )
+
     for method_id in suite_spec.methods:
         try:
             resolve_method(method_id)
@@ -253,6 +274,20 @@ def validate_suite(
             )
             continue
         task = registry[task_id]
+        if (task.executor == "manipulation") != (suite_spec.suite_id == "manipulation"):
+            issues.append(
+                ValidationIssue(
+                    task_id, "error", "Run manipulation tasks in their own suite."
+                )
+            )
+        if task.executor == "manipulation" and not set(suite_spec.methods).issubset(
+            task.algorithms
+        ):
+            issues.append(
+                ValidationIssue(
+                    task_id, "error", "Unsupported manipulation suite method."
+                )
+            )
         if task.track != suite_spec.track:
             issues.append(
                 ValidationIssue(

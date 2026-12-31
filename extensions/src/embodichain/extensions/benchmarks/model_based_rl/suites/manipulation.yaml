@@ -1,0 +1,8 @@
+suite_id: manipulation
+tier: standard
+track: dynamics
+description: Matched rigid manipulation runs using the task-specific held-out streams.
+tasks: [gear, nut, pin, automate, cube]
+methods: [apg, shac, ppo]
+seeds: [11]
+eval_episodes: 256

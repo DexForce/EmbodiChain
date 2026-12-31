@@ -615,6 +615,7 @@ def run_benchmark_suite(
     eval_envs: int = 32,
     checkpoint_selection: Literal["latest", "best"] = "latest",
     eval_only: bool = False,
+    checkpoint: Path | None = None,
     resume: bool = False,
     save_traces: bool = False,
 ) -> BenchmarkReport:
@@ -652,6 +653,51 @@ def run_benchmark_suite(
         else suite_spec.num_envs_override
     )
 
+    manipulation = [tid for tid in task_ids if registry[tid].executor == "manipulation"]
+    if manipulation or suite_spec.suite_id == "manipulation":
+        if len(manipulation) != len(task_ids) or suite_spec.suite_id != "manipulation":
+            raise ValueError(
+                "Run manipulation tasks separately with --suite manipulation."
+            )
+        if seeds != (11,) or eval_episodes != 256:
+            raise ValueError("Manipulation uses seed 11 and 256 held-out episodes.")
+        if (
+            checkpoint_selection != "latest"
+            or resume
+            or save_traces
+            or task_methods_override
+            or eval_envs != 32
+            or extra_tasks
+        ):
+            raise ValueError(
+                "Manipulation uses fresh runs, latest checkpoints and task-defined evaluation batches. "
+                "Omit --resume, --save-traces, --eval-envs and custom tasks."
+            )
+        if len(set(task_ids)) != len(task_ids) or len(set(method_ids)) != len(
+            method_ids
+        ):
+            raise ValueError("Duplicate manipulation tasks or methods.")
+        if eff_iters is not None or eff_envs is not None:
+            raise ValueError(
+                "Manipulation uses fixed budgets. Omit --iterations and --num-envs."
+            )
+        if eval_only and (
+            checkpoint is None or len(task_ids) != 1 or len(method_ids) != 1
+        ):
+            raise ValueError(
+                "--eval-only requires a --checkpoint and one manipulation task and method."
+            )
+        for tid in task_ids:
+            for mid in method_ids:
+                if mid not in registry[tid].algorithms:
+                    raise ValueError(f"Unsupported method {mid!r} for {tid!r}.")
+    if checkpoint is not None:
+        if not manipulation or not eval_only:
+            raise ValueError("--checkpoint requires --suite manipulation --eval-only.")
+        checkpoint = checkpoint.resolve(strict=True)
+        if not checkpoint.is_file():
+            raise ValueError("--checkpoint must name a file.")
+
     output_dir = output_dir.resolve()
     output_dir.mkdir(parents=True, exist_ok=True)
     metadata = collect_environment_metadata(
@@ -660,12 +706,36 @@ def run_benchmark_suite(
         checkpoint_selection=checkpoint_selection,
     )
 
+    if manipulation:
+        metadata["eval_seed"] = {tid: registry[tid].eval_seed for tid in task_ids}
+        metadata["val_seed"] = None
+        if checkpoint is not None:
+            metadata["checkpoint_selection"] = "external"
+
     gradient_audits: list[dict[str, Any]] = []
     throughput_records: list[dict[str, Any]] = []
     run_records: list[dict[str, Any]] = []
 
     for task_id in task_ids:
         task: TaskSpec = registry[task_id]
+        if task.executor == "manipulation":
+            from ._manipulation import _run_case
+
+            for method_id in method_ids:
+                run_records.append(
+                    _run_case(
+                        task,
+                        resolve_method(method_id),
+                        suite_spec,
+                        metadata,
+                        output_dir=output_dir,
+                        seed=seeds[0],
+                        checkpoint=checkpoint,
+                        device=device,
+                        run_worker=_run_subprocess,
+                    )
+                )
+            continue
         config_dir = resolve_task_config_dir(task)
         task_spec_payload = json_safe(asdict(task))
 
