@@ -35,7 +35,7 @@ import torch
 import torch.nn as nn
 from tensordict import TensorDict
 
-from embodichain.learning.rl.algo import APG, APGActorCritic
+from embodichain.learning.rl.algo import APGActorCritic
 from embodichain.learning.rl.algo.apg_actor_critic import (
     differentiable_lambda_returns,
 )
@@ -529,6 +529,11 @@ class _TruncatedBPTTCUDAGraphRunner:
         stats.nonfinite_rows.zero_()
         stats.dropped_rows.zero_()
 
+    def _observe_action(
+        self, index: int, obs: torch.Tensor, sample: torch.Tensor, action: torch.Tensor
+    ) -> None:
+        """Let a strategy record graph operations after the native gradient clip hook."""
+
     def _rollout_and_backward(
         self,
         trainer: DifferentiableTrainer,
@@ -601,6 +606,7 @@ class _TruncatedBPTTCUDAGraphRunner:
                 deterministic=deterministic,
                 compute_entropy=True,
             )
+            sample = action
             if clip_actions:
                 assert (
                     self._g_action_low is not None and self._g_action_high is not None
@@ -619,6 +625,7 @@ class _TruncatedBPTTCUDAGraphRunner:
                     )
                 )
 
+            self._observe_action(t, obs_norm, sample, action)
             next_obs, rew, term, trunc, info = env.step(action)
             done = term | trunc
 

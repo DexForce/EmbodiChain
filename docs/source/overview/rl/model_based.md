@@ -349,6 +349,14 @@ Choose the strategy by rollout memory and dynamics stiffness:
 - Use `checkpointed_bptt` when you need exact full-horizon gradients with `O(segment_length)` peak graph memory on a replay-capable environment.
 - Use `ahac` (`adaptive_truncated_bptt`) for contact-rich `same_step` tasks where stiff impacts or sporadic non-finite adjoints require online chunk cuts and automatic horizon backoff.
 
+The optional `NaturalSHACStrategy` example in
+`scripts/benchmark/rl/shac/` keeps the segmented CUDA Graph rollout and
+critic update. It solves for a damped natural-gradient direction and limits
+the measured change in action means. Pass it as `bptt_strategy` to
+`DifferentiableTrainer` with a Gaussian Linear/ELU policy. The example
+README gives the training schedule and walking results. The default
+SHAC strategy continues to use the configured optimizer.
+
 ```yaml
 # Exact full-horizon BPTT in O(segment_length) graph memory
 trainer:
