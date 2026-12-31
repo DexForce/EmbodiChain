@@ -42,15 +42,15 @@ def test_exam_share_uses_failure_grid_and_resumes_with_the_same_draws():
     for failures, expected in ((60, 5), (37, 6), (25, 7), (10, 8), (0, 9)):
         risk = (torch.arange(60) < failures).float() * 1.1
         exam.screen(risk, exam.motion.starts + 1, 2000)
-        exam.refresh(zeros, zeros, 2000)
-        _, mask, _ = exam.sample(rows, base, 2000)
-        assert torch.equal(mask, rows < expected)
+        exam.refresh()
+        _, mask, _ = exam.sample(rows, base, 2000, zeros)
+        assert torch.equal(mask, rows >= len(rows) - expected)
     restored, _ = _exam(60, 3, 10, **settings)
     for key, target in restored.buffers().items():
         target.copy_(exam.buffers()[key])
     restored.generator.set_state(exam.generator.get_state())
     torch.testing.assert_close(
-        restored.sample(rows, base, 2001), exam.sample(rows, base, 2001)
+        restored.sample(rows, base, 2001, zeros), exam.sample(rows, base, 2001, zeros)
     )
 
 
@@ -73,8 +73,8 @@ def test_frontier_prefers_real_exam_and_samples_to_last_departing_frame():
         starts[clip] + torch.where(rows == 1, 120, 105),
         6,
     )
-    exam.refresh(zeros, zeros, 6)
-    frames, mask, review = exam.sample(rows, torch.ones_like(rows), 6)
+    exam.refresh()
+    frames, mask, review = exam.sample(rows, torch.ones_like(rows), 6, zeros)
     assert not mask.any() and review.all()
     actual = exam.motion.clip_ids(frames)
     assert set(actual.tolist()) == {0, 2}
@@ -91,8 +91,7 @@ def test_exam_mixture_reserves_prior_and_uniform_coverage():
     margin = (torch.arange(12000) < 4000).float() * 0.99
     exam.screen(margin, exam.motion.starts + 1, 0)
     falls[4000:8000] = 1
-    exam.refresh(falls, torch.zeros_like(falls), 0)
-    frames, mask, _ = exam.sample(rows, torch.ones_like(rows), 0)
+    frames, mask, _ = exam.sample(rows, torch.ones_like(rows), 0, falls)
     assert mask.all()
     clips = exam.motion.clip_ids(frames)
     assert torch.equal(frames, exam.motion.starts[clips])
@@ -111,8 +110,7 @@ def test_boundary_sampling_prefers_fresher_evidence_over_stale_contradictions():
         frame = exam.motion.starts + 1
         exam.observe(rows, rows >= 0, first.float(), first, ~first, frame, physical_at)
         exam.screen((~first).float() * 0.99, frame, prediction_at)
-        exam.refresh(zeros, zeros, 5000)
         draws = rows[:256]
-        selected, _, _ = exam.sample(draws, draws, 5000)
+        selected, _, _ = exam.sample(draws, draws, 5000, zeros)
         physical_share = first[exam.motion.clip_ids(selected)].float().mean()
         assert physical_share > 0.65 if physical_at else physical_share < 0.35

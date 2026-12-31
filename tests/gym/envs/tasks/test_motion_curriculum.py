@@ -22,13 +22,15 @@ from embodichain.extensions.tasks.locomotion.tracking._curriculum import (
 )
 
 
-def _course(n: int, **options) -> MotionCurriculum:
+def _course(n: int, *, failure_fraction: float = 0, **options) -> MotionCurriculum:
     qpos = torch.zeros(31, 8)
     qpos[:, 6] = 1
     motion = MotionLibrary(
         qpos, torch.zeros(31, 7), [13, 13, 5], ["a", "mirror", "short"], ["joint"], 2
     )
-    sampler = MotionStartSampler(motion, MotionStartSamplerCfg(bin_seconds=1))
+    sampler = MotionStartSampler(
+        motion, MotionStartSamplerCfg(bin_seconds=1, failure_fraction=failure_fraction)
+    )
     return MotionCurriculum(
         sampler,
         CurriculumCfg(**options),
@@ -48,7 +50,7 @@ def _step(
     action = torch.arange(n, dtype=torch.float32)[:, None]
     state["pos"][:, 0] = action[:, 0] + 1
     state["q"][:, 0] = action[:, 0] + 2
-    c.observe(
+    practice_ends = c.observe(
         frame,
         zero if fall is None else fall,
         zero if timeout is None else timeout,
@@ -61,9 +63,14 @@ def _step(
     )
     action.fill_(-999)
     state["pos"].zero_()
+    return practice_ends
 
 
-def test_exam_roles_change_only_on_reset_and_track_actual_outcomes():
+def test_exam_roles_reset_only_live_changed_rows_and_track_actual_outcomes():
+    from embodichain.extensions.tasks.locomotion.tracking.motion_tracking import (
+        MotionTrackingEnv,
+    )
+
     c = _course(
         6,
         kind="exam",
@@ -77,36 +84,155 @@ def test_exam_roles_change_only_on_reset_and_track_actual_outcomes():
     )
     ids = torch.arange(6)
     frames = c.sample(ids)
-    c.set_progress(2)
+    practice = frames[:3].clone()
+
+    def reset(*, options):
+        changed = options["reset_ids"]
+        assert len(changed)
+        frames[changed] = c.sample(changed)
+
+    env = SimpleNamespace(curriculum=c, reset=reset)
     assert not c.exam_mask.any()
     assert c.timeout(frames + 1, torch.ones_like(ids)).all()
-    frames = c.sample(ids)
-    assert torch.equal(c.exam_mask, ids < 3)
+    assert torch.equal(MotionTrackingEnv.reset_exam_roles(env, 2), ids[3:])
+    assert not len(MotionTrackingEnv.reset_exam_roles(env, 2))
+    assert torch.equal(frames[:3], practice)
+    assert torch.equal(c.exam_mask, ids >= 3)
     clips = c.motion.clip_ids(frames)
-    assert torch.equal(frames[:3], c.motion.starts[clips[:3]])
-    assert torch.equal(c.timeout(frames + 1, torch.ones_like(ids)), ids >= 3)
-    # Fall, simulator-invalid and completed full run; exclude an explicit reset.
-    c.exclude(ids[-1:])
+    assert torch.equal(frames[3:], c.motion.starts[clips[3:]])
+    assert torch.equal(c.timeout(frames + 1, torch.ones_like(ids)), ids < 3)
+    # Fall, simulator-invalid and completed exam. Explicit starts stay out.
+    c.exclude(ids[2:3])
     after = frames + 1
-    after[2] = c.motion.ends[clips[2]] - 1
+    after[5] = c.motion.ends[clips[5]] - 1
     _step(
         c,
         after,
-        fall=(ids == 0) | (ids == 1) | (ids == 5),
-        valid=(ids != 1),
-        timeout=(ids >= 2),
+        fall=(ids == 3) | (ids == 4) | (ids == 2),
+        valid=(ids != 4),
+        timeout=(ids < 3) | (ids == 5),
     )
     stats = c.statistics()
     assert stats["exam_failure"] == stats["invalid"] == stats["exam_success"] == 1
     assert stats["falls"] == 1 and stats["timeouts"] == 2
-    assert c.passes.sum() == 1 and c.falls.sum() == 1
-    repeats = c.sample(ids[3:])
-    assert ((repeats >= frames[0]) & (repeats < c.motion.ends[clips[0]] - 1)).all()
-    c.set_progress(4)
-    c.sample(ids[:2])
-    assert torch.equal(c.exam_mask, ids < 3)
-    c.sample(ids[3:])
+    assert not c.passes.any() and not c.falls.any()
+    repeats = c.sample(ids[:2])
+    assert ((repeats >= frames[3]) & (repeats < c.motion.ends[clips[3]] - 1)).all()
+    assert torch.equal(MotionTrackingEnv.reset_exam_roles(env, 4), ids[:2])
+    assert torch.equal(c.exam_mask, ids != 2)
+    c.sample(ids[2:3])
     assert c.exam_mask.all()
+
+
+def test_exam_course_initializes_only_mid_clip_history_from_reset_joints():
+    from embodichain.extensions.tasks.locomotion.tracking.motion_tracking import (
+        MotionTrackingEnv,
+    )
+
+    c = _course(3, kind="exam", exam_start=2, reset_previous_setpoint=True)
+    ids = torch.tensor([2, 0])
+    frames = torch.tensor([13, 15])
+    previous = torch.tensor([[0.0], [8.0], [0.0]])
+    generator = torch.Generator().manual_seed(26)
+    env = SimpleNamespace(
+        motion=c.motion,
+        motion_cfg=SimpleNamespace(reset_noise=True),
+        task=SimpleNamespace(dof=1),
+        kin=SimpleNamespace(position_limits=torch.tensor([[-0.01, 0.01]])),
+        rest=torch.tensor([0.2]),
+        scale=torch.tensor([0.5]),
+        position_action=SimpleNamespace(history_actions=previous),
+        get_generator=lambda _: generator,
+        device=ids.device,
+        _separator=None,
+        _pose_noise=torch.ones(6),
+        _velocity_noise=torch.ones(6),
+    )
+    MotionTrackingEnv._reset_state(env, ids, frames, c)
+    assert previous[:, 0].tolist() == [0.0, 8.0, 0.0]
+    c.set_progress(2)
+    c.sample(ids)
+    state = MotionTrackingEnv._reset_state(env, ids, frames, c)
+    assert state["pos"].any(dim=1).all() and state["v"].any(dim=1).all()
+    assert (state["q"].abs() <= 0.01).all()
+    assert previous[2] == 0 and previous[1] == 8
+    torch.testing.assert_close(previous[0], (state["q"][1] - env.rest) / env.scale)
+
+
+def test_reset_options_preserve_inactive_checkpoint_settings_only():
+    from embodichain.extensions.tasks.locomotion.tracking._storage.identity import (
+        fixed_identity,
+        resume_identity,
+    )
+
+    legacy = {"task": {"curriculum": {"kind": "none"}}}
+    settings = dict(
+        randomize_friction_once=False,
+        curriculum=dict(
+            kind="none",
+            reset_previous_setpoint=False,
+            refill_on_exam=False,
+            physical_setpoint_clip=0.0,
+        ),
+    )
+    current = {"task": settings}
+    assert resume_identity(current) == legacy
+    assert fixed_identity(current) == fixed_identity(legacy)
+    settings["randomize_friction_once"] = True
+    assert resume_identity(current) != legacy and fixed_identity(current) is None
+    settings["randomize_friction_once"] = False
+    settings["curriculum"]["physical_setpoint_clip"] = 20.0
+    assert resume_identity(current) != legacy
+
+
+def test_pre_exam_keeps_unselected_evidence_and_rotates_after_resume():
+    c = _course(4, kind="exam")
+    starts = c.motion.starts
+    assert c.screen_selection(2000, 0.3, 2) is None
+    c.set_progress(2000)
+    risk = torch.tensor([0.1, 0.2, 1.0])
+    c.observe_screen(risk, starts + 1)
+    selected = c.screen_selection(2500, 0.3, 2)
+    assert selected[2] and not selected[:2].all()
+    c.set_progress(2500)
+    merged = c.observe_screen(risk[selected] * 0.5, starts[selected] + 2, selected)
+    torch.testing.assert_close(merged, torch.where(selected, risk * 0.5, risk))
+    saved = c.state_dict()
+    assert torch.equal(
+        saved["buffers"]["exam_predicted_at"], torch.where(selected, 2500, 2000)
+    )
+    restored = _course(4, kind="exam")
+    restored.load_state_dict(saved)
+    next_mask = restored.screen_selection(3000, 0.3, 2)
+    assert torch.equal(next_mask, c.screen_selection(3000, 0.3, 2))
+    assert next_mask[2] and torch.equal(next_mask[:2], ~selected[:2])
+
+
+def test_practice_failure_resets_exclude_invalid_and_exam_episodes():
+    c = _course(
+        8,
+        kind="exam",
+        exam_share=0.5,
+        exam_share_max=0.5,
+        exam_repeat_share=0,
+        failure_fraction=1,
+        refresh_steps=1,
+    )
+    rows = torch.arange(8)
+    c.sample(rows)
+    c.exclude(rows[3:4])
+    # One practice fall and one timeout share a bin. An invalid row, an
+    # explicitly requested start and all four exam episodes must not count.
+    frames = torch.tensor([4, 4, 8, 8, 15, 15, 15, 15])
+    fall = rows != 1
+    eligible = _step(c, frames, fall=fall, timeout=~fall, valid=rows != 2)
+    assert torch.equal(eligible, rows < 2)
+    c.sampler.record_ends(frames[eligible] - 1, fall[eligible])
+    assert c.sampler.failures.sum().item() == pytest.approx(0.05)
+    assert c.falls.sum() == 1 and c.statistics()["exam_failure"] == 4
+    # A fall on the departure from frame 3 biases the preceding [0, 2) bin.
+    frames = c.sample(rows)
+    assert (frames[:4] < 2).all()
 
 
 def test_reverse_bisection_and_screen_cannot_invent_physical_counts():
@@ -225,21 +351,26 @@ def test_carry_keeps_one_consistent_real_state_and_resumes_deterministically():
         twin.load_state_dict(snap)
 
 
-def test_practice_bank_sees_clean_history_but_only_exam_policy_is_noise_free():
+def test_practice_and_exam_policies_both_explore_noisy_observations(monkeypatch):
     from embodichain.extensions.tasks.locomotion.tracking.motion_tracking import (
         MotionTrackingEnv,
     )
 
-    c = _course(4, kind="exam", exam_share=0.5, exam_share_max=0.5)
+    from embodichain.extensions.tasks.locomotion.tracking import _world
+    from embodichain.extensions.tasks.locomotion.tracking._training.practice import (
+        PhysicalCollection,
+    )
+
+    c = _course(4, kind="exam", actor="ema", exam_share=0.5, exam_share_max=0.5)
     ids = torch.arange(4)
     c.sample(ids)
     gen = torch.Generator().manual_seed(479)
     env = SimpleNamespace(
         curriculum=c,
+        num_envs=len(ids),
         motion_cfg=SimpleNamespace(observation_noise=True),
         task=SimpleNamespace(noise_scale=torch.ones(3)),
         _history=torch.zeros(4, 2, 3),
-        clean_history=torch.zeros(4, 2, 3),
         _goal=torch.zeros(4, 3),
         _critic_goal=torch.zeros(4, 3),
         _features=torch.zeros(4, 3),
@@ -254,12 +385,22 @@ def test_practice_bank_sees_clean_history_but_only_exam_policy_is_noise_free():
         MotionTrackingEnv._refresh(
             env, rows, reset_history=rows is not None, analytics=analytics
         )
-    assert torch.equal(
-        env.clean_history[:, :, 0],
-        torch.tensor([[1.0, 2.0], [3.0, 3.0], [3.0, 3.0], [1.0, 2.0]]),
+    clean = torch.tensor([[1.0, 2.0], [3.0, 3.0], [3.0, 3.0], [1.0, 2.0]])
+    noise = (env._history - clean[:, :, None]).abs()
+    assert (noise > 0).all() and (noise <= 1).all()
+    collection = PhysicalCollection(env)
+    action = collection.actions(
+        env._history,
+        torch.zeros(4, 1),
+        1,
+        lambda _: lambda obs: torch.ones(len(obs), 1),
     )
-    assert torch.equal(env._history[:2], env.clean_history[:2])
-    assert (env._history[2:] != env.clean_history[2:]).all()
+    assert torch.equal(action[:, 0], (ids >= 2).float())
+    monkeypatch.setattr(_world, "measure_step", lambda env, before, noisy: noisy)
+    flow = {"action_noise": 0.1, "deterministic_fraction": 0.0}
+    actual = _world.sample_transition(env, {}, action, flow, gen.manual_seed(7))
+    expected = action + 0.1 * torch.randn(4, 1, generator=gen.manual_seed(7))
+    torch.testing.assert_close(actual, expected)
 
 
 def test_review_retires_only_after_a_clean_head_crossing_and_reopens_on_failure():

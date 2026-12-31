@@ -187,8 +187,9 @@ def sample_transition(
         * flow["action_noise"]
     )
     noise[: round(env.num_envs * flow["deterministic_fraction"])] = 0
-    if env.curriculum is not None:
-        noise.masked_fill_(env.curriculum.clean_mask[:, None], 0)
+    clean = env.curriculum.clean_mask if env.curriculum is not None else None
+    if clean is not None:
+        noise.masked_fill_(clean[:, None], 0)
     return measure_step(env, before, action + noise)
 
 

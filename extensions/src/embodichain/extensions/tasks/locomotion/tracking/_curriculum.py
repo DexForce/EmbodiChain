@@ -46,6 +46,9 @@ class CurriculumCfg:
     exam_share: float = 0.5
     exam_share_max: float = 0.9
     exam_risk_ramp: bool = False
+    refill_on_exam: bool = False
+    reset_previous_setpoint: bool = False
+    physical_setpoint_clip: float = 0.0
     exam_ramp: int = 1500
     exam_repeat_share: float = 0.5
 
@@ -63,6 +66,15 @@ class CurriculumCfg:
             )
         if (
             type(self.exam_risk_ramp) is not bool
+            or type(self.refill_on_exam) is not bool
+            or type(self.reset_previous_setpoint) is not bool
+            or type(self.physical_setpoint_clip) not in (int, float)
+            or not math.isfinite(self.physical_setpoint_clip)
+            or self.physical_setpoint_clip < 0
+            or (
+                (self.refill_on_exam or self.reset_previous_setpoint)
+                and self.kind != "exam"
+            )
             or not 0 <= self.review_share <= 1
             or not 0 <= self.reverse_share <= 1 - self.review_share + 1e-9
             or not 0 <= self.velocity_share <= 1
@@ -96,6 +108,20 @@ class CurriculumCfg:
                 raise ValueError(
                     "Physical curriculum capacity and schedule must be nonnegative integers"
                 )
+
+
+def curriculum_identity(options: Mapping[str, Any]) -> dict[str, Any]:
+    """Compare curriculum settings across schema 9's opt-in reset additions."""
+    optional = (
+        "risk_share",
+        "rare_share",
+        "velocity_share",
+        "review_start",
+        "refill_on_exam",
+        "reset_previous_setpoint",
+        "physical_setpoint_clip",
+    )
+    return {k: v for k, v in options.items() if k not in optional or v != 0}
 
 
 class MotionCurriculum:
@@ -151,6 +177,11 @@ class MotionCurriculum:
             if cfg.kind == "exam"
             else None
         )
+        self._adaptive_practice = self._exam is not None and bool(
+            sampler.cfg.failure_fraction
+        )
+        if self._adaptive_practice:
+            self._base_cdf = torch.zeros_like(sampler.scores, dtype=torch.float64)
         self._next_refresh = 0
         self.falls = torch.zeros_like(sampler.scores)
         self.passes = torch.zeros_like(self.falls)
@@ -185,15 +216,6 @@ class MotionCurriculum:
             else None
         )
 
-    @property
-    def nominal_rows(self) -> int:
-        """Reserve every potential exam row before the one-time COM draw."""
-        return (
-            round(len(self._rows) * self.cfg.exam_share_max)
-            if self.cfg.kind == "exam"
-            else 0
-        )
-
     def set_mirror_pairs(self, pairs: torch.Tensor) -> None:
         """Pool only verified same-length mirror twins supplied by the corpus."""
         if pairs.ndim != 2 or pairs.shape[1] != 2 or pairs.dtype != torch.long:
@@ -218,6 +240,14 @@ class MotionCurriculum:
             self._next_refresh = self.steps
         self.updates = policy_updates
 
+    def changed_exam_rows(self, updates: int) -> torch.Tensor:
+        """Find live training worlds whose full-clip role changes at a phase edge."""
+        self.set_progress(updates)
+        if self._exam is None:
+            return self._rows[:0]
+        desired = self._exam.roles(self._rows, updates)
+        return (self._active & (desired != self.exam_mask)).nonzero().flatten()
+
     def active_clips(self) -> torch.Tensor:
         """Count clips with live physical evidence, excluding predicted risks."""
         activity = torch.zeros_like(self.motion.starts, dtype=torch.float32)
@@ -232,13 +262,39 @@ class MotionCurriculum:
             values.update(self._review.statistics())
         return values
 
+    def screen_selection(
+        self, updates: int, threshold: float, rotation: int
+    ) -> torch.Tensor | None:
+        """Return a clip mask for the next pre-exam, or None for a full screen."""
+        if self._exam is None:
+            return None
+        return self._exam.selection(updates, self.round, threshold, rotation)
+
     @torch.no_grad()
-    def observe_screen(self, risk: torch.Tensor, practice_frame: torch.Tensor) -> None:
-        """Register a training-library screen without inventing physical trials."""
+    def observe_screen(
+        self,
+        risk: torch.Tensor,
+        practice_frame: torch.Tensor,
+        selected: torch.Tensor | None = None,
+    ) -> torch.Tensor:
+        """Register scored training clips and return the complete risk table."""
         m = self.motion
+        starts, ends = m.starts, m.ends
+        if selected is not None:
+            if (
+                self._exam is None
+                or not self.round
+                or selected.shape != starts.shape
+                or selected.dtype != torch.bool
+                or selected.device != m.device
+            ):
+                raise ValueError(
+                    "Partial screens require a previous full exam and a clip mask"
+                )
+            starts, ends = starts[selected], ends[selected]
         if (
-            risk.shape != m.starts.shape
-            or practice_frame.shape != m.starts.shape
+            risk.shape != starts.shape
+            or practice_frame.shape != starts.shape
             or practice_frame.dtype != torch.long
             or risk.device != m.device
             or practice_frame.device != m.device
@@ -246,20 +302,21 @@ class MotionCurriculum:
                 (
                     torch.isfinite(risk)
                     & (risk >= 0)
-                    & (practice_frame >= m.starts)
-                    & (practice_frame < m.ends)
+                    & (practice_frame >= starts)
+                    & (practice_frame < ends)
                 ).all()
             )
         ):
             raise ValueError(
-                "Expected one finite risk and a valid global practice frame per training clip"
+                "Expected one finite risk and a valid global practice frame per scored clip"
             )
         self.round += 1
         if self._exam is not None:
-            self._exam.screen(risk, practice_frame, self.updates)
+            risk = self._exam.screen(risk, practice_frame, self.updates, selected)
         else:
             self._review.screen(risk, practice_frame, self.round)
         self._next_refresh = self.steps
+        return risk
 
     def _uniform(self, count: int) -> torch.Tensor:
         return torch.rand(count, device=self.motion.device, generator=self.generator)
@@ -286,7 +343,13 @@ class MotionCurriculum:
         """Assign practice or exam roles for newly reset environments."""
         if self.steps >= self._next_refresh:
             if self._exam is not None:
-                self._exam.refresh(self.falls, self.passes, self.updates)
+                if self._adaptive_practice:
+                    # Reuse the dataset's clip-local failure and return mixture.
+                    # Build once per table refresh, outside the per-reset draws.
+                    self._base_cdf.copy_(
+                        self.sampler.probabilities().double().cumsum(0)
+                    )
+                self._exam.refresh()
             elif self.updates >= self.cfg.review_start:
                 self._review.refresh(
                     self.falls, self.passes, self.near, self._twins, self.round
@@ -305,7 +368,14 @@ class MotionCurriculum:
         self._active[ids] = True
         self._restore[ids] = -1
         if self._exam is not None:
-            frames, exam, review = self._exam.sample(ids, frames, self.updates)
+            failure_rate = (
+                s.failures
+                if self._adaptive_practice
+                else self.falls / (1 + self.falls + self.passes)
+            )
+            frames, exam, review = self._exam.sample(
+                ids, frames, self.updates, failure_rate
+            )
             self.exam_mask[ids] = exam
         else:
             frames, target, review, reverse = self._review.sample(
@@ -340,11 +410,11 @@ class MotionCurriculum:
         return self._active & ~self.exam_mask & (limit | due)
 
     @property
-    def clean_mask(self) -> torch.Tensor:
-        """Exclude physical exams and rolling first-frame rechecks from added noise."""
+    def clean_mask(self) -> torch.Tensor | None:
+        """Suppress physical exploration only for rolling first-frame rechecks."""
         if self._review is not None and self._review.recheck_until is not None:
             return self._review.recheck_until >= 0
-        return self.exam_mask
+        return None
 
     def perturb(self, ids: torch.Tensor, state: dict[str, torch.Tensor]) -> None:
         """Apply a bounded push to a shared random subset of physical starts."""
@@ -357,9 +427,11 @@ class MotionCurriculum:
             device=self.motion.device,
             generator=self.generator,
         )
-        impact = (draw[:, 1:] * 2 - 1) * (
-            (draw[:, :1] < share) & ~self.clean_mask[ids, None]
-        )
+        selected = draw[:, :1] < share
+        clean = self.clean_mask
+        if clean is not None:
+            selected &= ~clean[ids, None]
+        impact = (draw[:, 1:] * 2 - 1) * selected
         for key, scale, change in zip(
             ("v", "w", "qd"),
             (0.96, 1.92, 2.4),
@@ -381,8 +453,8 @@ class MotionCurriculum:
         action: torch.Tensor,
         context: torch.Tensor,
         history: torch.Tensor,
-    ) -> None:
-        """Record measured successors before Gym resets the finished rows.
+    ) -> torch.Tensor | None:
+        """Record measured successors and return eligible adaptive practice ends.
 
         Each step belongs to the segment of its departing frame. A successful
         crossing requires the final transition, including in a short last bin.
@@ -404,10 +476,20 @@ class MotionCurriculum:
         if self.steps % self.cfg.refresh_steps == 0:
             for buf in (self.falls, self.passes, self.near):
                 buf.mul_(0.999**self.cfg.refresh_steps)
-        self.falls.scatter_add_(0, bins, fall.float())
-        self.passes.scatter_add_(0, bins, (crossed & self._lineage).float())
+        # Exams supply one full-clip result. Mixing them into the practice
+        # prior would feed the same physical trial back into both sources.
+        practice_fall, passed, near = fall, crossed & self._lineage, close
+        if self._exam is not None:
+            practice = ~self.exam_mask
+            practice_fall, passed, near = (
+                fall & practice,
+                passed & practice,
+                close & practice,
+            )
+        self.falls.scatter_add_(0, bins, practice_fall.float())
+        self.passes.scatter_add_(0, bins, passed.float())
         fraction = ((margin - 0.8) / 0.2).clamp(0, 1)
-        self.near.scatter_add_(0, bins, torch.where(close, fraction / s.width, 0))
+        self.near.scatter_add_(0, bins, torch.where(near, fraction / s.width, 0))
         complete = alive & end & self._head
         reached = crossed & (bins == self._target)
         for name, mask in (
@@ -423,9 +505,11 @@ class MotionCurriculum:
             self._counts[name] += mask.sum()
         if self._exam is not None:
             self._exam.observe(
-                clips, self.exam_mask, margin, fall, complete, frame, self.updates
+                clips, self.exam_mask, margin, fall, complete, previous, self.updates
             )
-            return
+            if self._adaptive_practice:
+                return practice & usable & (terminated | truncated | end)
+            return None
         self._review.observe(
             bins,
             self._target,
@@ -483,18 +567,13 @@ class MotionCurriculum:
             **(self._exam if self._exam is not None else self._review).buffers(),
             **{"count_" + k: v for k, v in self._counts.items()},
         )
+        if self._adaptive_practice:
+            values["practice_cdf"] = self._base_cdf
         return values
-
-    @staticmethod
-    def _settings(options: Mapping[str, Any]) -> dict[str, Any]:
-        # Older schema 9 courses predate the opt-in reset controls. Omit
-        # inactive settings on disk so either version can resume the course.
-        optional = ("risk_share", "rare_share", "velocity_share", "review_start")
-        return {k: v for k, v in options.items() if k not in optional or v != 0}
 
     def _identity(self) -> tuple:
         return (
-            self._settings(self.cfg.to_dict()),
+            curriculum_identity(self.cfg.to_dict()),
             self.profile,
             self.motion.content_digest,
             self.sampler.width,
@@ -524,7 +603,7 @@ class MotionCurriculum:
             not isinstance(identity, tuple)
             or not identity
             or not isinstance(identity[0], Mapping)
-            or (self._settings(identity[0]), *identity[1:]) != self._identity()
+            or (curriculum_identity(identity[0]), *identity[1:]) != self._identity()
         ):
             raise ValueError(
                 "Physical curriculum configuration, robot or motion identity differs"

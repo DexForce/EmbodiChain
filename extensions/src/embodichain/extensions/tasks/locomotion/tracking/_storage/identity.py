@@ -69,17 +69,22 @@ _CONTROLS = (
     "critic_tracking_errors",
     "actor_body_errors",
     "reference_heading_preview",
+    "imagined_contact_weight",
 )
 
 
 def _controls(values: dict) -> dict:
     """An absent opt-in control and an explicitly disabled one are equivalent."""
-    return {k: v for k, v in values.items() if k not in _CONTROLS or v != 0}
+    result = {k: v for k, v in values.items() if k not in _CONTROLS or v != 0}
+    if not result.get("imagined_contact_weight"):
+        result.pop("imagined_contact_height", None)
+    return result
 
 
 def _fixed_options(options: dict) -> bool:
     """Remove only deployment extensions with no effect in the fixed presets."""
-    if options.get("curriculum", {}).get("kind", "none") != "none":
+    course = options.get("curriculum", {})
+    if course.get("kind", "none") != "none" or course.get("physical_setpoint_clip"):
         return False
     options.pop("curriculum", None)
     for name in (
@@ -87,6 +92,7 @@ def _fixed_options(options: dict) -> bool:
         "masked_reset",
         "start_gap",
         "enable_self_collision",
+        "randomize_friction_once",
     ):
         if options.pop(name, False):
             return False
@@ -252,6 +258,8 @@ def fixed_metadata(config: dict, gym: dict, saved: dict) -> dict | None:
 
 def resume_identity(saved: dict) -> dict:
     """Compare effective settings without rewriting the stored recipe or clip bank."""
+    from .._curriculum import curriculum_identity
+
     result = deepcopy(saved)
     if saved.get("corpus_digest") is not None:
         # Compare archives by content. Both original locators remain on disk.
@@ -259,13 +267,13 @@ def resume_identity(saved: dict) -> dict:
         result["gym"]["env"]["extensions"]["motion_tracking"].pop("motion_path", None)
     if "observation" in saved:
         result["observation"] = _controls(saved["observation"])
-    if "task" in saved.get("task", {}):
-        task = result["task"]
-        result["task"] = dict(task, task=_controls(task["task"]))
-    course = result.get("task", {}).get("curriculum", {})
-    for key in ("risk_share", "rare_share", "velocity_share", "review_start"):
-        if course.get(key) == 0:
-            del course[key]
+    task = result.get("task", {})
+    if "task" in task:
+        task["task"] = _controls(task["task"])
+    if not task.get("randomize_friction_once"):
+        task.pop("randomize_friction_once", None)
+    if "curriculum" in task:
+        task["curriculum"] = curriculum_identity(task["curriculum"])
     model = result.get("wm", {})
     for key in ("body_frame", "drive_features"):
         if not model.get(key):
@@ -296,6 +304,15 @@ def resume_identity(saved: dict) -> dict:
             if muon.get(key) == 0.95:
                 del muon[key]
         starts = method.get("starts", {})
+        if not starts.get("deployment_share"):
+            for key in ("deployment_burn", "deployment_worlds", "deployment_steps"):
+                starts.pop(key, None)
+        screen = method.get("screen", {})
+        if not screen.get("near_threshold"):
+            screen.pop("near_threshold", None)
+            screen.pop("rotation", None)
+        if not screen.get("prefix_steps"):
+            screen.pop("prefix_steps", None)
         if not starts.get("backward_share") and not starts.get("lateral_share"):
             for key in ("backward_share", "lateral_share", "direction_min_speed"):
                 starts.pop(key, None)

@@ -170,8 +170,8 @@ class TrackingSession:
             gamma = self.config["algorithm"]["cfg"]["gamma"]
             if not 0 <= gamma < 1:
                 raise ValueError("A distributional critic requires gamma in [0, 1)")
-            policy_dimensions["critic_limit"] = self.env.task.max_step_reward / (
-                1 - gamma
+            policy_dimensions["critic_limit"] = (
+                self.env.task.max_imagined_step_reward / (1 - gamma)
             )
         for name, value in policy_dimensions.items():
             configured = policy_block.setdefault("cfg", {}).setdefault(name, value)
@@ -226,7 +226,16 @@ class TrackingSession:
 
         def sample_starts():
             start = replay_motion_starts(
-                replay, self.imagined.num_envs, e.task, e.motion, generator=starts
+                replay,
+                self.imagined.num_envs,
+                e.task,
+                e.motion,
+                generator=starts,
+                environment_weights=(
+                    bank.replay_weights(schedule.policy_updates)
+                    if bank is not None
+                    else None
+                ),
             )
             return start if bank is None else bank.mix(start, schedule.policy_updates)
 
@@ -252,7 +261,9 @@ class TrackingSession:
         block = algorithm_config(
             self.config["algorithm"],
             max_step_reward=(
-                e.task.max_step_reward if flow["method"]["bound_critic"] else None
+                e.task.max_imagined_step_reward
+                if flow["method"]["bound_critic"]
+                else None
             ),
         )
         algorithm = build_algorithm(block, self.policy, e.device)
@@ -275,6 +286,8 @@ class TrackingSession:
         self.select_actor = select = partial(
             actor_for, self.policy.actor, self.learning.ema
         )
+        if bank is not None and bank.deployment is not None:
+            bank.deployment.bind(self.model, select("ema"))
         self.collector = TrackingCollector(
             e,
             self.policy,
@@ -284,9 +297,6 @@ class TrackingSession:
             self.learning.tied,
             actions=lambda obs, action: collection.actions(
                 obs, action, schedule.policy_updates, select
-            ),
-            record=lambda before, step: collection.record(
-                before, step, schedule.policy_updates
             ),
         )
 
@@ -483,6 +493,28 @@ class TrackingSession:
             on_warmup=on_warmup,
         )
 
+    def _sync_exam_roles(self, previous: int, screened: bool) -> int:
+        """Cut reset episodes before collecting any rows under their new roles."""
+        updates = self.schedule.policy_updates
+        course = self.env.curriculum
+        if (
+            course is None
+            or course.cfg.kind != "exam"
+            or updates < course.cfg.exam_start
+        ):
+            return 0
+        first = previous < course.cfg.exam_start <= updates
+        if not first and not screened:
+            return 0
+        changed = self.env.reset_exam_roles(updates)
+        self.replay.truncate_episodes(changed)
+        if not (first and len(changed) and course.cfg.refill_on_exam):
+            return 0
+        # Refill counts as physical interaction but earns no optimizer credit.
+        for _ in range(self.replay.capacity):
+            self.schedule.collect(self.collect, prefill=True)
+        return self.replay.capacity
+
     def collect(self, *, before_publish: Callable[[], None] | None = None) -> int:
         """Time one collection, waiting for any replay reader before publishing."""
         start = time.perf_counter()
@@ -543,6 +575,9 @@ class TrackingSession:
             if screen is not None:
                 self.phase_times["screen"] += screen["seconds"]
                 self.log.record("screen", screen)
+            refill = self._sync_exam_roles(previous, screen is not None)
+            if refill:
+                stats["physical/exam_refill_steps"] = refill
         if (
             self.env.curriculum is not None
             and not self.pending_collections

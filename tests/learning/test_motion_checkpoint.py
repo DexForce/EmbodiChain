@@ -89,7 +89,7 @@ def _run(preset: str, **options) -> RunMetadata:
     )
 
 
-@pytest.mark.parametrize("preset", ["supermimic", "blinkmimic", "xmimic_v2"])
+@pytest.mark.parametrize("preset", ["supermimic", "xmimic_v2"])
 def test_fixed_exports_preserve_original_schema_and_expand_losslessly(preset, tmp_path):
     run = _run(preset)
     state = run.snapshot({}, skipped=0, snapshots=[])
@@ -135,7 +135,7 @@ def test_fixed_exports_preserve_original_schema_and_expand_losslessly(preset, tm
     ("preset", "options"),
     [
         ("xmimic_v6", {}),
-        ("blinkmimic_v2", {}),
+        ("blinkmimic", {}),
         ("supermimic", dict(method=dict(archive=dict(share=0.15)))),
         ("supermimic", dict(task_options=dict(task=dict(velocity_feedforward=0.25)))),
     ],

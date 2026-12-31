@@ -5,7 +5,8 @@ references at 50 Hz. Choose a [dataset](#choose-a-dataset) independently of the 
 measured transitions and uses APG Actor-Critic to update a policy through
 differentiable model rollouts.
 
-For new XMimic training start with [XMimic v6](#xmimic-v6). Choose the short
+For new BlinkMimic training use [BlinkMimic 2](#blinkmimic-2) through the
+`blinkmimic` agent. For new XMimic training start with [XMimic v6](#xmimic-v6). Choose the short
 LAFAN1 schedule for a single robot or the [large-library schedule](curricula.md#run-xmimic-v6)
 for a prepared corpus. Use [XMimic v2](#xmimic-v2) for regression and for
 existing v2 checkpoints. The v6 actor has a different input and decoder.
@@ -176,9 +177,10 @@ python "$ex/evaluate_ppo.py" "$run" --max-steps 32
 
 Use `train` and `preset_names` from
 `embodichain.extensions.tasks.locomotion.tracking.workflow`. The workflow
-creates a `TrackingSession` that collects pre-reset transitions with the live
-actor, selects replay windows and applies the preset's symmetry and evaluation
-rules. Call `tracking.evaluation.runner.evaluate` or
+creates a `TrackingSession` that collects pre-reset transitions, selects
+replay windows and applies the preset's symmetry and evaluation rules.
+BlinkMimic 2 uses the live policy for practice and its exponential moving
+average (EMA) for physical exams. Call `tracking.evaluation.runner.evaluate` or
 `tracking.evaluation.prediction.evaluate_world_model` independently of training.
 
 For another task, reuse `TransitionReplay` and `OnlineModelBasedLoop` from
@@ -202,7 +204,7 @@ Save the following recipe as `run.yaml`. Run it with either
 
 ```yaml
 trainer:
-  gym_config: embodichain/extensions/tasks/configs/tasks/locomotion/tracking/motion_tracking/env.h1.mujoco_warp.yaml
+  gym_config: extensions/src/embodichain/extensions/tasks/configs/tasks/locomotion/tracking/motion_tracking/env.h1.mujoco_warp.yaml
   num_envs: 128
 workflow:
   preset: blinkmimic
@@ -213,6 +215,7 @@ workflow:
   checkpoint_every: 100
 ```
 
+This example stops after 80 policy updates, well before exams start.
 Task settings come from the expanded deployment. A single owner, either the
 physical component or the deployment, supplies `env`. The deployment selects the
 default archive with `env.extensions.motion_tracking.motion_path`. The
@@ -252,7 +255,7 @@ done
 | --- | --- | --- |
 | `supermimic_ema` | Average the actor and its buffers with decay 0.995 | Kinematic model, Adam betas (0.9, 0.999) for dynamics, collection-based decay |
 | `xmimic_v2_untied` | Disable actor projection and mirrored actor statistics | Mirrored windows and tilted-reference sampling |
-| `blinkmimic_actor_muon` | Use Adam for the complete world model | Muon on interior encoder and decoder weights, policy-update decay |
+| `blinkmimic_actor_muon` | Disable Muon for the world model, leaving Adam on all its weights | BlinkMimic 2 actor Muon, staged schedule, exams and deployment stream |
 
 Use `workflow.preset` to select defaults in a new YAML file. The resolved
 `configs/train.json` stores the name as `workflow.source_preset` and includes
@@ -269,8 +272,8 @@ must fit in the same batch. Apply mirror augmentation after mixing.
 ### Pair the random draws
 
 Set `workflow.paired_ablation: true` **in both runs** when changing model
-widths, model kind or window sampling. The default is false so the three
-official recipes preserve their published initialization and draw order.
+widths, model kind or window sampling. The default is false. Use the same
+flag on both sides of any paired comparison.
 With pairing enabled, world-model initialization has its own CPU random stream.
 Policy rollout starts and exploration noise use separate device generators.
 The same seed then gives identical initial policy parameters for the same
@@ -356,21 +359,21 @@ only in simulation.
 
 ## Actor observations for G1, H1 and RP1
 
-New runs set `env.extensions.motion_tracking.reference_displacement: true`.
-For each future frame the actor receives the displacement from the current
-reference root to the future reference root, in the current reference frame.
-It still compares the future reference orientation with the robot orientation.
-The default actor needs no measured robot XYZ. Each of the ten targets keeps its
-three displacement values.
+The default actor has ten history frames and ten reference targets.
+For a robot with J joints, each history frame contains J joint positions,
+J velocities, three gyro and three gravity components, and J previous control
+values. The compact methods add six values for relative reference orientation.
+Each target has 15 root features and 2J joint features. All supplied training
+presets use reference displacement without measured robot XYZ.
 
 | Policy | History | Preview | Total inputs |
 | --- | ---: | ---: | ---: |
 | G1 SuperMimic and PPO | 930 | 730 | 1,660 |
-| G1 BlinkMimic and XMimic v2 | 990 | 730 | 1,720 |
+| G1 BlinkMimic 2 and XMimic v2 | 990 | 730 | 1,720 |
 | H1 SuperMimic and PPO | 990 | 770 | 1,760 |
-| H1 BlinkMimic and XMimic v2 | 1,050 | 770 | 1,820 |
+| H1 BlinkMimic 2 and XMimic v2 | 1,050 | 770 | 1,820 |
 | RP1 SuperMimic and PPO | 900 | 710 | 1,610 |
-| RP1 BlinkMimic and XMimic v2 | 960 | 710 | 1,670 |
+| RP1 BlinkMimic 2 and XMimic v2 | 960 | 710 | 1,670 |
 
 For XMimic v6, append 16 local features per movable link to the compact
 input. The resulting G1, H1 and RP1 widths are 2,184, 2,316 and 2,118.
@@ -380,19 +383,22 @@ relative heights and floor proximity from encoder/IMU history with the first
 reference target. Measured base XYZ is unavailable to this path. The critic
 may use the root error during training.
 
-The extra 60 values in the compact presets’ history describe relative reference
-orientation over ten frames.
-The critic receives the future position relative to the robot. World-model
-training, rewards and evaluation continue to use the full state.
+Equal input widths do not imply interchangeable policies. BlinkMimic 2
+and XMimic v6 store the previous normalized PD setpoint in history and use
+the current reference yaw to express preview displacement and orientation.
+Both critics see root position error during training. BlinkMimic 2 also
+adds joint and body tracking errors to its critic. SuperMimic and XMimic
+v2 use the previous policy action. Their previews
+use reference-relative displacement and compare orientation with the robot.
+The published G1 SuperMimic and H1 actors require position measurements.
+Use the observation settings saved with each checkpoint.
 
-The evaluator reads the observation mode saved during training. BlinkMimic,
-XMimic v2 and XMimic v6 select the EMA actor from `latest.pt` after the first
-successful policy update. BlinkMimic 2 averages up to five recent EMA snapshots
-once available. To compare individual actors, pass `--actor live` or `--actor ema`
-when scoring a full checkpoint. Numbered snapshots and `last.pt` store the
-selected actor directly. The published
-G1 SuperMimic and H1 policies require robot position. Matching tensor sizes alone cannot
-identify the mode.
+When scoring `latest.pt`, XMimic v2 and v6 select EMA after the first
+successful actor update. BlinkMimic 2 averages the most recent five EMA
+snapshots available at 500-policy-update intervals, using the latest
+normalization. Before the first snapshot it uses EMA when available.
+Pass `--actor live` or `--actor ema` to select individual actors on a full
+checkpoint. Numbered policies and `last.pt` store the selected actor directly.
 
 For all three robots, set `future_offsets` and `align_body_velocity_heading`
 under `env.extensions.motion_tracking.task`. By default, the actor previews steps 1–10 and body
@@ -426,16 +432,19 @@ embodichain eval-policy outputs/h1-full --checkpoint latest
 
 ## Train from scratch
 
-| Method | Physical collections | Policy updates | Model updates | Imagined starts |
+| Method | Online collections | Policy updates | Model updates | Imagined starts per update |
 | --- | ---: | ---: | ---: | ---: |
 | SuperMimic | 60,000 | 24,000 | 240,000 | 4,096 |
-| BlinkMimic | 60,000 | 24,000 | 120,000 | 2,048 |
+| BlinkMimic 2 | 16,250 | 6,500 | 32,500 | 2,048 |
 | XMimic v2 | 60,000 | 18,000 | 90,000 | 2,048 |
 
-These three controls use 4,096 environments, 64 prefill collections and a 32-step
-imagined horizon. SuperMimic uses the baseline APG actor-critic and learned
-kinematic dynamics. The compact methods use structured dynamics, signed
-reflection, hidden-layer Muon, Adam and an averaged actor. Under `workflow.execution`,
+These three presets use 4,096 environments, 64 prefill collections and a
+32-step imagined horizon. BlinkMimic 2 also collects 1,000 steps to refill
+replay when exams begin. Both types of refill count toward wall time and
+physical interactions. Neither earns optimizer credit. SuperMimic uses
+kinematic dynamics. The other two rows use structured dynamics, mirrored
+model training windows, hidden-layer Muon, Adam and an averaged actor.
+Under `workflow.execution`,
 `replay_cuda_graph`, `optimizer_cuda_graph` and `fit_cuda_graph` control
 replay, eligible updates and fitting independently. Inspect `result.json`
 for observed capture and fallback reasons. A stage marked `not_run` has
@@ -443,16 +452,19 @@ not executed in the current process, even if its graph was enabled.
 
 ### Compact tracking
 
-#### BlinkMimic
+#### BlinkMimic 2
 
 ```bash
 embodichain train-rl --config "$CONFIGS/blinkmimic.yaml" --gym-config "$task/env.g1.mujoco_warp.yaml" --output outputs/g1-blinkmimic
 ```
 
-The [BlinkMimic](https://github.com/fuyichen0725/blinkmimic/tree/d264658d6c9ce61fb52f9f0f8985a369f3ccc409)
-preset uses LayerNorm, uniform sampling of intact windows and 0.995 actor EMA.
-It schedules 24,000 policy updates and 120,000 world-model updates. EC's
-adaptive reset sampler replaces the upstream probe process. See [license](blinkmimic.LICENSE).
+The single `blinkmimic` preset adapts [BlinkMimic 2](https://github.com/jyl681/blinkmimic2/tree/c6a3f27a78e8e068a597aa44548e9a5c5d44a16d).
+It fits LayerNorm dynamics on eight-step windows, starts physical exams at
+2,000 policy updates and adds noise-free model starts at 3,000. The extra
+foot-contact reward applies only to imagined training. See the
+[stages and ablations](curricula.md#full-clip-exams) for the sampling rules
+and [license](blinkmimic.LICENSE) for the earlier BlinkMimic components.
+Use a historical run's expanded recipe to resume its original settings.
 
 #### XMimic v2
 
@@ -502,13 +514,20 @@ and [XMimic license](xmimic-v2.LICENSE).
 
 ### Train with a motion curriculum
 
-The original `blinkmimic` preset still selects first-generation BlinkMimic.
-Use `xmimic_v6` or `blinkmimic_v2` for the experimental curricula. The
+Use `blinkmimic` or `xmimic_v6` with a prepared training corpus. The
 [setup, ablations and comparison protocol](curricula.md) cover training
 budgets, scoring the frozen world model against physical failures, the
 actor selected for export and restrictions on resuming a run.
 
 ### Compare G1, H1 and RP1
+
+The commands below use each preset's own training budget. Compare
+equal online counts and elapsed time separately. For equal physical
+interaction budgets, include prefill and the exam refill from each run's
+`physical_steps`. The action-rate penalty can differ between residual
+actions and normalized setpoints. Include physical tracking errors and
+completion rates alongside normalized returns. A run shorter than 5,000 BlinkMimic 2 collections
+measures only the initial practice stage.
 
 Use the same solver suffix for each run in a comparison. The catalog uses
 MuJoCo Warp for `g1`, `h1` and `rp1`. Select `g1_dexuni`, `h1_dexuni` or
@@ -572,8 +591,10 @@ execution and throughput. Use the full schedule to compare convergence.
 
 Training saves `latest.pt` and the run manifest before evaluating an update.
 A report with `metrics.invalid > 0` remains available for diagnosis.
-Only a valid improvement replaces `best.pt`. Both compact presets export a
-policy every 500 collections. For a SuperMimic curve, set
+Only a valid improvement replaces `best.pt`. XMimic v2 and BlinkMimic 2
+export a policy every 500 online collections and at the end of the run.
+This export interval is independent of the BlinkMimic 2 averaging
+interval of 500 policy updates. For a SuperMimic curve, set
 `workflow.snapshot_every: 500` in a bound SuperMimic recipe. Use the producing
 revision for schema 7 artifacts, which lack explicit component settings.
 
@@ -596,11 +617,22 @@ requires the full grid. You can omit `--timing` when evaluating
 copied weights that have lost their original modification times.
 
 ```bash
+cat > outputs/score-blink.yaml <<'YAML'
+ranges:
+  - [500, 9500, 500, 8]
+  - [10000, 16000, 500, 4]
+  - [16250, 16250, 1, 4]
+clips: 40
+frames: 441140
+threshold: 0.82
+YAML
 for robot in g1 h1 rp1; do
   for method in xmimic_v2 blinkmimic; do
+    protocol="$ex/score_lafan1.yaml"
+    if [ "$method" = blinkmimic ]; then protocol=outputs/score-blink.yaml; fi
     run=outputs/$robot-$method
     python examples/learning/motion_tracking/score_checkpoints.py "$robot" "$run" \
-      --timing "$run.time" --output "$run-eval"
+      --protocol "$protocol" --timing "$run.time" --output "$run-eval"
   done
 done
 ```
@@ -612,7 +644,9 @@ count. Use `--protocol path/to/comparison.yaml` to select a different dataset
 or grid. The default grid samples every 500
 steps through 15,000, every 1,000 through 30,000 and every 2,500 through
 60,000. The first 19 points use eight runs per clip, the remaining 38 use
-four. Full evaluation is expensive. Completed reports are cached by snapshot
+four. The shorter grid above ends at the actual BlinkMimic 2 final export,
+`policy-016250.pt`. To compare the same checkpoints, restrict both grids
+to their shared collection numbers. Full evaluation is expensive. Completed reports are cached by snapshot
 digest. The scorer verifies the recorded collection number against each
 filename and checks the motion content, clip order, physical calibration,
 anchor trials and scoring protocol across every step and repetition. It
@@ -625,9 +659,10 @@ physics runtime or library.
   and heading. H1 also reports joint and root rotation errors, foot slip,
   turn success over 95 signed turns per run and head contact frame counts.
 - The first sampled mean return at or above 0.82 determines time to threshold.
-  Use unrounded returns and the original checkpoint write times. Steady-state
-  throughput divides 59,500 × 4,096 by elapsed seconds between the 500 and
-  60,000 snapshots. Scoring time is excluded.
+  Use unrounded returns and the original checkpoint write times. The timing summary
+  divides the difference in online collection counts times the world count
+  by elapsed seconds between the first and last snapshots. This includes
+  training-time screening and refill overhead. Offline scoring is excluded.
 - The original G1 comparison used a separate batched MuJoCo Warp evaluator
   with seed 10000, FP32 inference, 19 checkpoints per batch and four replicas
   of each clip. An additional batch covered the first 19 points. H1 used
@@ -724,8 +759,10 @@ checks the training purpose, learning settings, deployment, corpus, ordered
 optimizer groups and update counts before loading component state. Existing
 schema 8 runs keep their run ID and support the original HiddenMuon type.
 Keep the method, pairing mode, control settings and learning-rate schedule fixed.
-SuperMimic, BlinkMimic and XMimic v2 write the original schema 8 schedule keys and retain the
-two resolved motion paths for older readers.
+SuperMimic and XMimic v2 retain the schema 8 schedule and resolved motion
+paths. For historical BlinkMimic runs, load the self-contained checkpoint
+for evaluation. Use its matching `configs/train.json` and `latest.pt` for
+resume. Selecting `blinkmimic` in a fresh recipe always starts BlinkMimic 2.
 
 Early schema 8 files from #1468 (`bb6464765`) can be evaluated directly with
 `last.pt` or `latest.pt`. To resume, use the saved `configs/train.json` and

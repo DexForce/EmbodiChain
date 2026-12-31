@@ -75,7 +75,12 @@ def preview_fields(
 
 @configclass
 class MotionTrackingCfg:
-    """Tracking objective, history and termination parameters."""
+    """Tracking objective, history and termination parameters.
+
+    A positive ``imagined_contact_weight`` rewards matching foot stance during
+    model rollouts only. ``imagined_contact_height`` is the midpoint in metres
+    of the predicted stance probability, measured at each foot link origin.
+    """
 
     control_dt: float = 0.02
     history_steps: int = 10
@@ -94,6 +99,8 @@ class MotionTrackingCfg:
     critic_tracking_errors: bool = False
     reference_heading_preview: bool = False
     actor_body_errors: bool = False
+    imagined_contact_weight: float = 0.0
+    imagined_contact_height: float = 0.045
 
     def __post_init__(self) -> None:
         if (
@@ -111,6 +118,10 @@ class MotionTrackingCfg:
                 "Future offsets must be nonnegative, strictly increasing integers"
             )
         self.future_offsets = tuple(self.future_offsets)
+        if not 0 <= self.imagined_contact_weight < math.inf:
+            raise ValueError("Imagined contact weight must be finite and nonnegative")
+        if not 0 < self.imagined_contact_height < math.inf:
+            raise ValueError("Imagined contact height must be finite and positive")
         if not 0 <= self.velocity_feedforward <= 1:
             raise ValueError("velocity_feedforward must be in [0, 1]")
         if not isinstance(self.align_body_velocity_heading, bool):
@@ -273,6 +284,14 @@ class MotionTrackingTask:
     def max_step_reward(self) -> float:
         """Sum of the six positive tracking weights times control duration."""
         return sum(self.cfg.reward_weights[:6]) * self.cfg.control_dt
+
+    @property
+    def max_imagined_step_reward(self) -> float:
+        """Bound training returns including stance matching and stationary support."""
+        return (
+            self.max_step_reward
+            + 2 * self.cfg.imagined_contact_weight * self.cfg.control_dt
+        )
 
     @staticmethod
     def _local(rotation: torch.Tensor, vector: torch.Tensor) -> torch.Tensor:
@@ -459,9 +478,13 @@ class MotionTrackingTask:
         reference_qpos: torch.Tensor,
         encoder_bias: torch.Tensor,
         reference_qvel: torch.Tensor | None = None,
+        *,
+        setpoint_clip: float = 0.0,
     ) -> tuple[torch.Tensor, torch.Tensor]:
         """Return normalized setpoint and the actual encoder-corrected joint target."""
         setpoint = self.setpoint(action, reference_qpos, reference_qvel)
+        if setpoint_clip:
+            setpoint = setpoint.clamp(-setpoint_clip, setpoint_clip)
         target = self.resting_position + self.action_scale * setpoint - encoder_bias
         return setpoint, target
 

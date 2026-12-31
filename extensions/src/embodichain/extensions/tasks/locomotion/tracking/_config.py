@@ -324,8 +324,20 @@ def _validate_components(config: dict, opts: dict) -> None:
     if method["symmetry"]["average_actor"] and method["symmetry"]["tie_actor"]:
         raise ValueError("Choose either tied weights or actor reflection averaging")
     starts, screen = method["starts"], method["screen"]
-    if (starts["deployment_share"] or starts["priority_share"]) and not screen["every"]:
-        raise ValueError("Deployment and priority starts require world-model screening")
+    if starts["priority_share"] and not screen["every"]:
+        raise ValueError("Priority starts require world-model screening")
+    if (screen["prefix_steps"] or screen["near_threshold"]) and (
+        curriculum.kind != "exam" or not screen["every"]
+    ):
+        raise ValueError("Prefix screening and rotation require active exam screening")
+    if (
+        curriculum.reset_previous_setpoint or curriculum.physical_setpoint_clip
+    ) and not opts.get("task", {}).get("setpoint_history"):
+        raise ValueError(
+            "reset_previous_setpoint or physical_setpoint_clip requires setpoint_history"
+        )
+    if starts["deployment_share"] and not method["ema"]["enabled"]:
+        raise ValueError("Deployment starts require an EMA policy")
     if curriculum.exam_risk_ramp and (curriculum.kind != "exam" or not screen["every"]):
         raise ValueError("The risk-based exam share requires exams and screening")
     if starts["exam_share"] and curriculum.kind != "exam":

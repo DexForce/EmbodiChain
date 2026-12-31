@@ -328,3 +328,22 @@ def test_sdk_windows_apply_only_declared_selection_fields() -> None:
     assert set(sample) == {"valid", "tick"}
     assert sample["valid"].all()
     torch.testing.assert_close(sample["tick"], torch.tensor([[6, 7]]))
+
+
+def test_external_resets_cut_only_open_episodes_and_allow_weighted_starts():
+    replay = TransitionReplay(4, 2, 3, 1, seed=9)
+    for step in range(4):
+        _append(replay, step)
+    replay.truncate_episodes(torch.tensor([0, 1]))
+    _append(replay, 4)
+    for i in range(2):
+        batch = replay.sample_starts(128, 3, environment_weights=torch.eye(2)[i])
+        data = batch["start"]
+        last = data["state"][:, 0] == 3
+        reset = data["state"][:, 0] == 4
+        assert last.any() and reset.any()
+        assert (data["truncated"][last] == bool(i)).all()
+        assert (data["episode_id"][reset] == 1).all()
+        assert not batch["history_valid"][reset, :-1].any()
+    with pytest.raises(ValueError, match="weight"):
+        replay.sample_starts(2, 2, environment_weights=torch.ones(1))

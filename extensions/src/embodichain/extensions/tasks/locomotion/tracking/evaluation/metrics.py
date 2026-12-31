@@ -11,6 +11,7 @@ import numpy as np
 import torch
 from .drift import root_drift, summarize_drift
 from .._clearance import SelfClearance
+from .._contact import foot_links
 
 if TYPE_CHECKING:
     from embodichain.compute.kinematics import LinkKinematics
@@ -31,9 +32,7 @@ class ContactProxies:
     def __init__(self, env: MotionTrackingEnv) -> None:
         profile = env.profile
         groups = getattr(profile, "clearance", None)
-        feet = getattr(profile, "feet", ())
-        if not feet and groups:
-            feet = [groups[k][-1][1] for k in ("left_leg", "right_leg")]
+        feet = foot_links(profile)
         self.settings = dict(
             foot_links=feet,
             foot_height_max_m=self.height,

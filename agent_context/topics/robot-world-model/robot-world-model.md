@@ -248,7 +248,8 @@ projected actor updates. Ordinary collection uses live weights. Exam and screeni
 Restore those random streams with the training state.
 The task applies the reference residual once, during conversion to joint
 setpoints. Observation history uses the reference frame at each recorded
-time. Reset friction and bias independently of the per-world torso offset.
+time. The `blinkmimic` preset selects BlinkMimic 2 and fixes friction
+and torso offset per world. Encoder bias still resets per episode.
 Full checkpoints include EMA state when enabled. `evaluate.py` and `screen.py`
 can select `--actor live|ema` from a full checkpoint. Match the reported
 source as well as the file digest. Timed EMA and model-budget switches
@@ -258,10 +259,14 @@ review and exam sampling in `_review.py` and `_exam.py`, and sparse
 state storage in `_start_cache.py`. Keep model windows and actor starts
 in separate `_training/learning/` stores. `_training/practice.py` owns
 collection roles and the measured progress clock. Only measured transitions can
-train the world model. `evaluation/screening.py` audits a frozen model
+train the world model. On exam role changes, cut replay histories before
+refilling at the first switch. Keep prefix screening separate from the persistent
+nominal EMA stream in `_training/learning/deployment.py`. The latter supplies
+actor starts only. Keep `_contact.py` labels and their imagined reward out of
+physical scoring. `evaluation/screening.py` audits a frozen model
 on the training split. Never use held-out outcomes as practice signals.
 XMimic v6 and BlinkMimic 2 opt into `method.bound_critic`. The training session derives
-the discounted value ceiling from the task reward and APG discount.
+the discounted value ceiling from the maximum imagined reward and APG discount.
 Keep the target bounds separate from scalar regression and histogram support.
 Use the [curriculum guide](../../../examples/learning/motion_tracking/curricula.md)
 for the comparison protocol.

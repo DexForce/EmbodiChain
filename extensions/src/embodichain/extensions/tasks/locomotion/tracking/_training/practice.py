@@ -15,7 +15,6 @@ import torch
 
 from .._components import ScreenCfg
 from .._screen import MotionScreen
-from ..motion_model import MotionModelStart
 from .learning.starts import ActorStarts
 
 __all__: list[str] = []
@@ -145,12 +144,10 @@ class ProgressClock:
 
 
 class PhysicalCollection:
-    """Select exam actions and preserve pre-reset origins for measured starts."""
+    """Select actions for the current physical roles."""
 
-    def __init__(self, env: Any, starts: ActorStarts | None) -> None:
+    def __init__(self, env: Any) -> None:
         self.env = env
-        self.starts = starts if starts is not None and "exam" in starts.banks else None
-        self.origins = None
 
     def actions(
         self,
@@ -171,32 +168,18 @@ class PhysicalCollection:
                 and 0 < cfg.review_start <= updates
             ):
                 # Recheck only the training rows assigned to risky clips.
-                rows = course.clean_mask.nonzero().flatten()
+                clean = course.clean_mask
+                if clean is None:
+                    return action
+                rows = clean.nonzero().flatten()
                 if len(rows):
                     return action.index_copy(0, rows, select(cfg.actor)(obs[rows]))
             return action
         if updates < cfg.exam_start:
             return action
-        if self.starts is not None and updates >= self.starts.cfg["exam_start"]:
-            self.origins = course.exam_mask.clone(), self.env.clean_history.clone()
         if cfg.actor == "live" or not updates:
             return action
         return torch.where(course.exam_mask[:, None], select(cfg.actor)(obs), action)
-
-    def record(self, before: dict, step: Any, updates: int) -> None:
-        if self.origins is None:
-            return
-        exam, history = self.origins
-        self.origins = None
-        start = MotionModelStart(
-            step.state,
-            before["context"],
-            before["frame"],
-            history,
-            before["previous_action"],
-            step.extras["usable"],
-        )
-        self.starts.record(start, exam, updates)
 
 
 class Practice:
@@ -230,7 +213,7 @@ class Practice:
                 source_ids=source_ids,
                 paired_ablation=flow["paired_ablation"],
             )
-        self.collection = PhysicalCollection(env, self.starts)
+        self.collection = PhysicalCollection(env)
         self.cost = method["actor_cost"]
 
     def failure_weight(self, updates: int) -> float:
@@ -302,19 +285,25 @@ class Practice:
         if self.screen is None:
             actor = select(cfg.actor)
             self.screen = MotionScreen(self.env, model, actor, cfg, measure_body=False)
-        store = self.starts.begin_screen() if self.starts else None
-        outcome = self.screen.run(store)
+        selected = (
+            course.screen_selection(updates, cfg.near_threshold, cfg.rotation)
+            if course is not None and cfg.near_threshold
+            else None
+        )
+        outcome = self.screen.run(selected)
+        risk = outcome.risk
         if course is not None:
             course.set_progress(updates)
-            course.observe_screen(outcome.risk, outcome.practice_frame)
+            risk = course.observe_screen(risk, outcome.practice_frame, selected)
         if self.starts:
-            self.starts.risk.copy_(outcome.risk)
-        failures = int((outcome.risk > 1).sum())
+            self.starts.risk.copy_(risk)
+        failures = int((risk >= 1 if cfg.prefix_steps else risk > 1).sum())
         elapsed = time.perf_counter() - start
         self.screen_estimate = elapsed
         self.last_screen = updates
         return dict(
             predicted_failures=failures,
+            screened_clips=outcome.risk.numel(),
             seconds=elapsed,
             policy_updates=updates,
             t0=self.clock.t0,

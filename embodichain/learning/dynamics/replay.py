@@ -203,6 +203,29 @@ class TransitionReplay:
         self.cursor = (self.cursor + 1) % self.capacity
         self.size = min(self.size + 1, self.capacity)
 
+    @torch.no_grad()
+    def truncate_episodes(self, env_ids: torch.Tensor) -> None:
+        """Close open histories for environments reset between collection steps.
+
+        Args:
+            env_ids: One-dimensional replay-device indices of reset environments.
+                Already terminated or truncated rows are left unchanged.
+        """
+        if (
+            env_ids.ndim != 1
+            or env_ids.dtype != torch.long
+            or env_ids.device != self._episode_id.device
+        ):
+            raise ValueError("Expected a vector of replay-device environment indices")
+        if not self.size or not len(env_ids):
+            return
+        if ((env_ids < 0) | (env_ids >= self.num_envs)).any():
+            raise ValueError("Invalid environment index")
+        ids = env_ids[self._episode_step[env_ids] > 0]
+        self._data["truncated"][(self.cursor - 1) % self.capacity, ids] = True
+        self._episode_id[ids] += 1
+        self._episode_step[ids] = 0
+
     def _row(self, ages: torch.Tensor) -> torch.Tensor:
         return (self.cursor - self.size + ages) % self.capacity
 
@@ -278,12 +301,15 @@ class TransitionReplay:
         *,
         generator: torch.Generator | None = None,
         fields: Sequence[str] | None = None,
+        environment_weights: torch.Tensor | None = None,
     ) -> dict[str, Any]:
         """Gather sampled starts and oldest-first boundary-padded history.
 
         Args:
             batch_size: Number of starts.
             history_length: Number of states including the selected current one.
+            environment_weights: Optional nonnegative sampling weights per environment
+                with positive total mass. Ages remain uniform within each environment.
             generator: Optional sampling RNG on the replay device.
             fields: Optional field names for both start and history. Names are
                 deduplicated and returned in declared schema order. None includes
@@ -306,7 +332,23 @@ class TransitionReplay:
             raise ValueError("Need nonempty replay and positive start/history sizes")
         selected = self._select_fields(fields)
         ages = self._draw(batch_size, self.size, generator)
-        envs = self._draw(batch_size, self.num_envs, generator)
+        if environment_weights is None:
+            envs = self._draw(batch_size, self.num_envs, generator)
+        else:
+            if (
+                environment_weights.shape != (self.num_envs,)
+                or environment_weights.device != self._episode_id.device
+                or not environment_weights.is_floating_point()
+            ):
+                raise ValueError(
+                    "Expected one floating-point weight per environment on the replay device"
+                )
+            envs = torch.multinomial(
+                environment_weights,
+                batch_size,
+                replacement=True,
+                generator=self.generator if generator is None else generator,
+            )
         rows = self._row(ages)
         steps = self._data["episode_step"][rows, envs]
         back = torch.arange(history_length - 1, -1, -1, device=self.device)

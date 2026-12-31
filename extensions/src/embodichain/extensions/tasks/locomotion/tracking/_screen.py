@@ -6,7 +6,7 @@
 
 from __future__ import annotations
 
-from typing import Any, Callable, NamedTuple
+from typing import Any, NamedTuple
 
 import torch
 
@@ -17,7 +17,6 @@ from embodichain.extensions.models.dynamics.rwm.robot_state import (
 from embodichain.utils.cuda_graph import CUDAGraphCallable
 from ._components import ScreenCfg
 from ._start_state import LegSeparator, start_positions
-from .motion_model import MotionModelStart
 
 __all__: list[str] = []
 
@@ -34,6 +33,8 @@ def _jobs(lengths: list[int], cfg: ScreenCfg) -> list[tuple[int, int, int, int]]
     jobs = []
     for clip, frames in enumerate(lengths):
         steps = frames - 1
+        if cfg.prefix_steps:
+            steps = min(steps, cfg.prefix_steps)
         width = cfg.segment or steps
         for begin in range(0, steps, width):
             jobs.append(
@@ -42,40 +43,22 @@ def _jobs(lengths: list[int], cfg: ScreenCfg) -> list[tuple[int, int, int, int]]
     return sorted(jobs, key=lambda job: job[1] - job[3])
 
 
-class MotionScreen:
-    """Cache a fixed-width step graph and a length-bucketed plan for one training bank."""
+class NominalStep:
+    """Advance the shared, noise-free model and observation history for one step."""
 
     def __init__(
         self,
         env: Any,
         model: torch.nn.Module,
         actor: torch.nn.Module,
-        cfg: ScreenCfg,
         *,
-        measure_body: bool = True,
+        measure_body: bool,
     ) -> None:
         self.motion, self.task = env.motion, env.task
-        self.measure_body = measure_body
-        m = self.motion
         self.actor, self.model = actor, model
-        self.context_dim = env.context_dim
-        self.friction = getattr(env, "nominal_friction", 1.0)
-        self.separator = (
-            LegSeparator(self.task.kinematics, env.profile, env.motion_cfg.start_gap)
-            if env.motion_cfg.start_gap
-            else None
-        )
-        jobs = _jobs(m.lengths.tolist(), cfg)
-        self.batch = min(len(jobs), cfg.batch)
-        self.jobs = torch.tensor(jobs, device=m.device)
-        self.horizons = [end - origin for _, origin, _, end in jobs[:: self.batch]]
-        self.step = (
-            CUDAGraphCallable(self._step, device=m.device, isolated_workspace=True)
-            if cfg.graph and m.device.type == "cuda"
-            else self._step
-        )
+        self.measure_body = measure_body
 
-    def _step(
+    def __call__(
         self,
         packed: torch.Tensor,
         history: torch.Tensor,
@@ -139,31 +122,73 @@ class MotionScreen:
             body,
         )
 
+
+class MotionScreen:
+    """Cache a fixed-width step graph and a length-bucketed plan for one training bank."""
+
+    def __init__(
+        self,
+        env: Any,
+        model: torch.nn.Module,
+        actor: torch.nn.Module,
+        cfg: ScreenCfg,
+        *,
+        measure_body: bool = True,
+    ) -> None:
+        self.motion, self.task = env.motion, env.task
+        self.measure_body = measure_body
+        self.prefix = bool(cfg.prefix_steps)
+        m = self.motion
+        self.context_dim = env.context_dim
+        self.friction = getattr(env, "nominal_friction", 1.0)
+        self.separator = (
+            LegSeparator(self.task.kinematics, env.profile, env.motion_cfg.start_gap)
+            if env.motion_cfg.start_gap and not self.prefix
+            else None
+        )
+        jobs = _jobs(m.lengths.tolist(), cfg)
+        self.batch = min(len(jobs), cfg.batch)
+        self.jobs = torch.tensor(jobs, device=m.device)
+        self.horizons = [end - origin for _, origin, _, end in jobs[:: self.batch]]
+        step = NominalStep(env, model, actor, measure_body=measure_body)
+        self.step = (
+            CUDAGraphCallable(step, device=m.device, isolated_workspace=True)
+            if cfg.graph and m.device.type == "cuda"
+            else step
+        )
+
     @torch.no_grad()
-    def run(
-        self, store: Callable[[MotionModelStart], None] | None = None
-    ) -> ScreenResult:
+    def run(self, selected: torch.Tensor | None = None) -> ScreenResult:
+        """Score the chosen clips in library order, preserving full preview at a prefix end."""
         m, task = self.motion, self.task
+        jobs, horizons = self.jobs, self.horizons
+        if selected is not None:
+            jobs = jobs[selected[jobs[:, 0]]]
+            heads = jobs[:: self.batch]
+            horizons = (heads[:, 3] - heads[:, 1]).tolist()
         risk = torch.full_like(m.starts, -1, dtype=torch.float32)
         peak = m.ends.clone()
         first = m.ends.clone()
         body = torch.zeros_like(risk) if self.measure_body else None
-        for jobs, horizon in zip(
-            self.jobs.split(self.batch), self.horizons, strict=True
-        ):
-            n = len(jobs)
+        for block, horizon in enumerate(horizons):
+            window = jobs[block * self.batch : (block + 1) * self.batch]
+            n = len(window)
             if n != self.batch:
-                jobs = torch.cat((jobs, jobs[:1].expand(self.batch - n, -1)))
-            clip, origin, begin, end = jobs.unbind(1)
+                window = torch.cat((window, window[:1].expand(self.batch - n, -1)))
+            clip, origin, begin, end = window.unbind(1)
             frame, begin, end = (m.starts[clip] + x for x in (origin, begin, end))
             initial = m.frame(frame)
-            state = initial.copy()
-            state["q"] = start_positions(
-                initial["q"],
-                task.kinematics.position_limits,
-                self.separator,
-                origin == 0,
-            )
+            # Pre-exams and the deployment stream both start from the raw
+            # reference. Segmented diagnostics also support physical resets.
+            state = initial
+            if not self.prefix:
+                state = initial.copy()
+                state["q"] = start_positions(
+                    initial["q"],
+                    task.kinematics.position_limits,
+                    self.separator,
+                    origin == 0,
+                )
             clip_last = m.ends[clip] - 1
             packed = pack_robot_state(state)
             zero = torch.zeros_like(state["q"])
@@ -180,31 +205,19 @@ class MotionScreen:
             for i in range(horizon):
                 if i % 32 == 31 and not bool(active.any()):
                     break
-                packed, history, action, margin, dist = self.step(
+                packed, history, _, margin, dist = self.step(
                     packed, history, context, frame, end, clip_last
                 )
                 frame = torch.minimum(frame + 1, end)
                 # A failure during run-up is itself evidence on this same clip.
-                score = active & ((frame > begin) | (margin > 1))
+                failed = margin >= 1 if self.prefix else margin > 1
+                score = active & ((frame > begin) | failed)
                 better = score & (margin > worst)
                 worst = torch.where(better, margin, worst)
                 where = torch.where(better, frame, where)
                 if dist is not None:
                     error = torch.where(score, torch.maximum(error, dist), error)
-                active = active & (margin <= 1)
-                if store is not None and i % 16 == 0:
-                    store(
-                        MotionModelStart(
-                            packed,
-                            context,
-                            frame,
-                            history,
-                            action,
-                            active & (frame >= begin) & (frame < clip_last),
-                        )
-                    )
-                # A window endpoint can still start an imagined rollout.
-                active = active & (frame < end)
+                active = active & ~failed & (frame < end)
             clip = clip[:n]
             previous = risk[clip]
             risk.scatter_reduce_(0, clip, worst[:n], "amax")
@@ -220,4 +233,8 @@ class MotionScreen:
             )
             peak.scatter_reduce_(0, clip, best, "amin", include_self=False)
         practice = torch.where(risk > 1, first, peak)
+        if selected is not None:
+            risk, peak, practice = risk[selected], peak[selected], practice[selected]
+            if body is not None:
+                body = body[selected]
         return ScreenResult(risk, peak, practice, body)

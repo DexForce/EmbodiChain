@@ -114,7 +114,7 @@ Fit a model to controlled accelerations and check multi-step predictions and
 action gradients with the [RWM fitting example](https://github.com/DexForce/EmbodiChain/tree/main/examples/learning/rwm).
 The [motion tracking workflow](../../task/locomotion/tracking.rst) fits a
 world model from measured simulator transitions. SuperMimic uses the kinematic model.
-BlinkMimic, BlinkMimic 2 and XMimic v2 use structured dynamics. XMimic v6
+BlinkMimic 2 and XMimic v2 use structured dynamics. XMimic v6
 adds body-frame increments and contact features. Custom recipes can enable
 semi-implicit integration and a body-position loss on tracked links.
 For complete windows, `workflow.execution.compile_fit` compiles prediction

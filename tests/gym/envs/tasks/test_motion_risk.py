@@ -190,7 +190,7 @@ def test_ema_selection_only_changes_recheck_rows():
     qvel[30, 5] = 4
     m = MotionLibrary(qpos, qvel, [40, 40], ["turn", "still"], ["knee"], 10)
     c = _course(m, 3, actor="ema", review_start=3, risk_share=1, review_share=0)
-    collect = PhysicalCollection(SimpleNamespace(curriculum=c), starts=None)
+    collect = PhysicalCollection(SimpleNamespace(curriculum=c))
     measured = []
 
     def select(source):

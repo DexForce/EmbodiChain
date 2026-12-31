@@ -48,6 +48,7 @@ class TrackingOptions:
     reset_noise: bool = False
     domain_randomization: bool = False
     randomize_com_once: bool = False
+    randomize_friction_once: bool = False
     reference_orientation_history: bool = False
     full_reference_residual: bool = False
     xy_feedback: bool = False

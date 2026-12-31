@@ -504,6 +504,9 @@ def test_control_uses_next_frame_independent_of_goal_offsets(future_offsets):
         task=task,
         motion=motion,
         motion_frame=torch.tensor([0, 7]),
+        motion_cfg=SimpleNamespace(
+            curriculum=SimpleNamespace(physical_setpoint_clip=0.0)
+        ),
         num_envs=2,
         device=torch.device("cpu"),
         robot=SimpleNamespace(
@@ -521,6 +524,18 @@ def test_control_uses_next_frame_independent_of_goal_offsets(future_offsets):
     torch.testing.assert_close(call.args[0], torch.tensor([[1.0], [7.0]]))
     assert call.kwargs["joint_ids"] == [0]
     assert call.kwargs["clamp_target_qpos"] is False
+
+    # Clamp the complete normalized command after adding the reference, then
+    # apply the encoder correction. The policy residual is still observable.
+    env.motion_cfg.curriculum.physical_setpoint_clip = 20.0
+    action.position_bias.fill_(0.125)
+    residual = torch.tensor([[-25.0], [9.0]])
+    action.process_actions(residual)
+    torch.testing.assert_close(action.raw_actions, residual)
+    torch.testing.assert_close(action.setpoint_actions, torch.tensor([[-20.0], [20.0]]))
+    torch.testing.assert_close(
+        action.processed_actions, torch.tensor([[-10.125], [9.875]])
+    )
 
 
 if __name__ == "__main__":

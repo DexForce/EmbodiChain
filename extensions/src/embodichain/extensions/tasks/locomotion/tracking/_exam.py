@@ -43,11 +43,14 @@ class ExamSampler:
         self._measured_at = rows.new_full((m.num_clips + 1,), -1)
         self._failure = torch.full_like(self._measured_at, m.num_frames)
         self._prediction = torch.zeros_like(m.starts, dtype=torch.float32)
-        self._predicted_at = rows.new_full((), -1)
+        self._predicted_at = torch.full_like(m.starts, -1)
+        # Rotation consumes neither reset randomness nor the learner's RNG.
+        rng = torch.Generator().manual_seed((generator.initial_seed() + 7919) % 2**64)
+        self._rotation = torch.randperm(m.num_clips, device="cpu", generator=rng).to(
+            m.device
+        )
         self._predicted_failure = torch.full_like(m.starts, m.num_frames)
         self._limit = rows.new_tensor(round(len(rows) * cfg.exam_share))
-        self._priority = torch.zeros_like(self._prediction)
-        self._prior = torch.zeros_like(self._prediction)
         self._lower = m.starts.clone()
         self._frontier = torch.zeros_like(m.starts)
 
@@ -59,10 +62,9 @@ class ExamSampler:
             exam_failure=self._failure[:-1],
             exam_prediction=self._prediction,
             exam_predicted_at=self._predicted_at,
+            exam_rotation=self._rotation,
             exam_predicted_failure=self._predicted_failure,
             exam_limit=self._limit,
-            exam_priority=self._priority,
-            exam_prior=self._prior,
             exam_lower=self._lower,
             exam_frontier=self._frontier,
         )
@@ -96,25 +98,42 @@ class ExamSampler:
         self._failure.scatter_reduce_(0, ids, failure, "amin", include_self=False)
         self._measured_at.index_fill_(0, ids, updates)
 
+    def selection(
+        self, updates: int, completed: int, threshold: float, rotation: int
+    ) -> torch.Tensor | None:
+        """Screen everything once, then all near-boundary clips and a rotating slice."""
+        if not completed or not threshold:
+            return None
+        estimate, _ = self._estimate(updates)
+        return (estimate >= threshold) | (
+            self._rotation % rotation == completed % rotation
+        )
+
     def screen(
-        self, risk: torch.Tensor, practice_frame: torch.Tensor, updates: int
-    ) -> None:
-        """Refresh model evidence and quantize the target share after a full screen."""
-        self._prediction.copy_(risk)
-        self._predicted_at.fill_(updates)
-        failed = risk > 1
-        self._predicted_failure.copy_(
-            torch.where(failed, practice_frame, self.motion.num_frames)
+        self,
+        risk: torch.Tensor,
+        practice_frame: torch.Tensor,
+        updates: int,
+        selected: torch.Tensor | None = None,
+    ) -> torch.Tensor:
+        """Refresh scored rows only. The share always uses the entire risk table."""
+        rows = slice(None) if selected is None else selected
+        self._prediction[rows] = risk
+        self._predicted_at[rows] = updates
+        self._predicted_failure[rows] = torch.where(
+            risk >= 1, practice_frame, self.motion.num_frames
         )
         if self.cfg.exam_risk_ramp:
             lo, hi = self.cfg.exam_share, self.cfg.exam_share_max
             # Target the low share at 50 predicted failures, high at zero.
-            fraction = 1 - failed.sum().clamp_max(50) / 50
+            fraction = 1 - (self._prediction >= 1).sum().clamp_max(50) / 50
             share = (lo + 0.1 * ((hi - lo) * fraction * 10).round()).clamp_max(hi)
             self._limit.copy_((share * len(self._assigned)).round())
 
-    def refresh(self, falls: torch.Tensor, passes: torch.Tensor, updates: int) -> None:
-        """Fuse age-dependent precisions once per refresh, outside the reset hot path."""
+        return self._prediction
+
+    def _estimate(self, updates: int) -> tuple[torch.Tensor, torch.Tensor]:
+        """Fuse physical and model margins according to each clip's evidence age."""
 
         def precision(at: torch.Tensor, noise: float) -> torch.Tensor:
             variance = noise**2 + 5e-5 * (updates - at).clamp_min(0)
@@ -127,22 +146,26 @@ class ExamSampler:
         estimate = (
             measured * self._measured[:-1] + predicted * self._prediction
         ) / total.clamp_min(1e-12)
-        inv_std = total.sqrt()
-        z = (1 - estimate) * inv_std
-        self._priority.copy_(
-            torch.where(z <= 3, inv_std * (-0.5 * z.square()).exp(), 0.0)
-        )
-        rate = falls / (1 + falls + passes)
-        self._prior.zero_().scatter_reduce_(0, self._clips, rate, "amax")
+        return estimate, total.sqrt()
 
+    def refresh(self) -> None:
+        """Rebuild the practice frontier, preferring physical results over predictions."""
         frame = torch.where(
             self._measured_at[:-1] >= 0, self._failure[:-1], self._predicted_failure
         )
         self._lower.copy_((frame - 50).maximum(self.motion.starts))
         self._frontier.copy_((frame < self.motion.num_frames).cumsum(0))
 
-    def _draw(self, exam: torch.Tensor) -> torch.Tensor:
-        """Sample 60/20/20, spilling missing weighted draws into the next source."""
+    def _draw(
+        self, exam: torch.Tensor, updates: int, practice_failure: torch.Tensor
+    ) -> torch.Tensor:
+        """Sample 60/20/20 using fresh evidence, independently of frontier refresh."""
+        estimate, inv_std = self._estimate(updates)
+        z = (1 - estimate) * inv_std
+        priority = torch.where(z <= 3, inv_std * (-0.5 * z.square()).exp(), 0.0)
+        prior = torch.zeros_like(priority).scatter_reduce_(
+            0, self._clips, practice_failure, "amax"
+        )
         m = self.motion
         n = len(exam)
         options = dict(device=m.device, generator=self.generator)
@@ -151,7 +174,7 @@ class ExamSampler:
         busy = torch.zeros(m.num_clips + 1, dtype=torch.bool, device=m.device)
         busy.index_fill_(0, self._assigned, True)
         remaining = exam
-        for threshold, mass in ((0.6, self._priority), (0.8, self._prior)):
+        for threshold, mass in ((0.6, priority), (0.8, prior)):
             # Independent exponential races give weighted draws without
             # replacement. Only the uniform fallback may duplicate a clip.
             race = torch.empty_like(mass).exponential_(generator=self.generator)
@@ -166,18 +189,11 @@ class ExamSampler:
             busy.index_fill_(0, torch.where(use, clips, m.num_clips), True)
         return clips
 
-    def sample(
-        self,
-        ids: torch.Tensor,
-        frames: torch.Tensor,
-        updates: int,
-    ) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor]:
-        """Assign reset roles, preserving the base draw when no frontier exists."""
-        cfg, m = self.cfg, self.motion
-        self.exclude(ids)
-        if updates < cfg.exam_start or not len(ids):
-            empty = torch.zeros_like(ids, dtype=torch.bool)
-            return frames, empty, empty
+    def roles(self, ids: torch.Tensor, updates: int) -> torch.Tensor:
+        """Allocate a contiguous suffix of the physical batch to full exams."""
+        cfg = self.cfg
+        if updates < cfg.exam_start:
+            return torch.zeros_like(ids, dtype=torch.bool)
         if not cfg.exam_risk_ramp:
             progress = (
                 min(1.0, (updates - cfg.exam_start) / cfg.exam_ramp)
@@ -186,8 +202,23 @@ class ExamSampler:
             )
             share = cfg.exam_share + progress * (cfg.exam_share_max - cfg.exam_share)
             self._limit.fill_(round(len(self._assigned) * share))
-        exam = ids < self._limit
-        clips = self._draw(exam)
+        return ids >= len(self._assigned) - self._limit
+
+    def sample(
+        self,
+        ids: torch.Tensor,
+        frames: torch.Tensor,
+        updates: int,
+        practice_failure: torch.Tensor,
+    ) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor]:
+        """Assign reset roles, preserving the base draw when no frontier exists."""
+        cfg, m = self.cfg, self.motion
+        self.exclude(ids)
+        if updates < cfg.exam_start or not len(ids):
+            empty = torch.zeros_like(ids, dtype=torch.bool)
+            return frames, empty, empty
+        exam = self.roles(ids, updates)
+        clips = self._draw(exam, updates, practice_failure)
         self._assigned[ids] = torch.where(exam, clips, m.num_clips)
         # Each failing clip has equal mass, regardless of remaining duration.
         choose, pick, offset = torch.rand(

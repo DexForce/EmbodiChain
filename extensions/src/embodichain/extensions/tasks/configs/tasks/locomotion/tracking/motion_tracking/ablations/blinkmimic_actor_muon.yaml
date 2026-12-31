@@ -4,6 +4,5 @@ workflow:
   preset: blinkmimic
   method:
     muon:
-      actor_encoder: true
-      actor_decoder: true
+      # Keep the BlinkMimic 2 actor on Muon and fit all dynamics weights with Adam.
       world_model: false

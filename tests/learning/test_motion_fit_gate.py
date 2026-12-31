@@ -236,7 +236,6 @@ def test_sparse_reset_padding_keeps_other_worlds_and_random_stream(device):
                 history_actions=measured["q"], position_bias=-measured["q"]
             ),
             _history=torch.zeros(6, 2, task.observation_dim, device=device),
-            clean_history=torch.zeros(6, 2, task.observation_dim, device=device),
             _goal=torch.zeros(6, task.goal_dim, device=device),
             _critic_goal=torch.zeros(6, task.critic_goal_dim, device=device),
             _features=torch.zeros(6, task.feature_dim, device=device),
@@ -272,7 +271,6 @@ def test_sparse_reset_padding_keeps_other_worlds_and_random_stream(device):
         return (
             policies,
             env._history,
-            env.clean_history,
             env._goal,
             env._critic_goal,
             env._features,

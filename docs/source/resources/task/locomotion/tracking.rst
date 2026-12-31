@@ -53,8 +53,10 @@ credit remains. The eighth collection triggers five model updates followed
 by one policy update, bringing the totals to 15 and 3 with 0.2 credit left.
 Remove ``--max-steps`` to score full clips.
 
-The baseline presets ``supermimic``, ``blinkmimic`` and ``xmimic_v2`` work
-with any prepared deployment. Each defaults to 60,000 online collections.
+The ``blinkmimic`` selector trains BlinkMimic 2 on G1, H1 or RP1. It defaults
+to 16,250 online collections. The ``supermimic`` and ``xmimic_v2`` presets
+each default to 60,000. Use a saved expanded recipe when resuming an older
+BlinkMimic run. Its source label does not reselect today's defaults.
 Use ``train.py --iterations`` for a collection target or
 ``embodichain train-rl --updates`` for a policy update target. Both count
 from the beginning of the run. Pair a packaged
@@ -263,12 +265,12 @@ measured frames. A short prefix can have low error despite failing the clip.
 Train and audit a motion curriculum
 -----------------------------------
 
-Choose ``--agent xmimic_v6`` or ``--agent blinkmimic_v2`` on any of the
-three deployments. ``blinkmimic`` retains the first-generation recipe.
-The new presets enable self-collision and a 1 cm initial leg gap target.
-Use the same physics and pose rule on every arm of a comparison.
-Compact training references keep the root position in FP32 and other
-columns in FP16. Physical evaluation and offline screening use FP32.
+Choose ``--agent xmimic_v6`` or ``--agent blinkmimic`` on any of the
+three deployments. Both presets enable self-collision and a 1 cm initial
+leg gap target. Use the same physics and pose rule for each comparison.
+BlinkMimic 2 keeps FP32 training references. XMimic v6 uses compact training
+references with FP32 root positions and other columns in FP16.
+Physical evaluation and offline screening use FP32.
 
 From the checkout root, set ``bank`` to the prepared G1 corpus directory.
 
@@ -277,8 +279,8 @@ From the checkout root, set ``bank`` to the prepared G1 corpus directory.
    ex=examples/learning/motion_tracking
    task=extensions/src/embodichain/extensions/tasks/configs/tasks/locomotion/tracking/motion_tracking
    bank=outputs/mixed/g1
-   out=outputs/g1-blinkmimic_v2
-   python "$ex/train.py" --env "$task/env.g1.mujoco_warp.yaml" --agent blinkmimic_v2 --corpus "$bank" --seed 0 --output "$out"
+   out=outputs/g1-blinkmimic
+   python "$ex/train.py" --env "$task/env.g1.mujoco_warp.yaml" --agent blinkmimic --corpus "$bank" --seed 0 --output "$out"
    python "$ex/evaluate.py" "$out/latest.pt" --output "$out/physical.json"
    python "$ex/screen.py" "$out/latest.pt" --physical "$out/physical.json" --fraction 0.15 --output "$out/screen.json"
 
@@ -387,26 +389,39 @@ Use ``--generalization`` only for a separate physical holdout evaluation.
 
 XMimic v6 uses measured failures and near misses for review. Its
 differentiable clearance cost affects the actor objective. BlinkMimic 2
-begins physical full-clip attempts at 2,000 policy updates and adds
-predicted starts at 3,000. Its default 6,500 policy updates correspond to
-16,250 collections. Both presets enable ``workflow.method.bound_critic``.
-It limits the actor bootstrap, successor values and critic targets to the
-maximum step reward divided by ``1 - gamma``. The default upper bound is 10.
-BlinkMimic 2 fits raw scalar predictions. XMimic v6 fits a 32-bin histogram.
+uses 6,500 policy updates and 32,500 world-model fits. The actor sees
+setpoint history and a future heading preview. Root position error is
+available to the critic only. Training adds a per-foot contact reward in
+imagination. The physical score stays unchanged. Both presets bound the
+bootstrap and critic targets by the maximum imagined step reward divided
+by ``1 - gamma``. The default is 11 for BlinkMimic 2's scalar critic
+and 10 for XMimic v6's 32-bin critic.
 
-Exam selection mixes boundary uncertainty, real failures and uniform draws.
-The full-clip share changes with predicted failures. Both exam and screening
-actors can be configured independently of the evaluation actor. The default
+* At 2,000 policy updates, full-clip exams use the EMA actor under the
+  same physical randomization and noise as practice. The first switch
+  refills 1,000 replay rows. This counts toward physical interactions
+  without advancing the online budget. Later switches cut only affected
+  histories. Exam worlds supply 90% of measured start draws in expectation.
+* Every 500 updates from that boundary, the EMA actor screens up to 300
+  steps per selected clip. The first pass covers the training split.
+  Later passes include at-risk clips and a rotating eighth of the rest.
+  Physical results and predicted failures guide the next exam selection.
+* From 3,000 updates, a separate clean EMA stream of 8,192 model worlds
+  advances twice per policy update after 300 warmup rounds. It supplies
+  up to a quarter of policy starts. Short tails fall back to replay.
+  Only physical transitions enter world-model fitting.
+
+The default
 BlinkMimic 2 export averages the five most recent EMA snapshots, taken
 500 policy updates apart, and retains the newest normalization statistics.
-Training checkpoint schema 9 stores only occupied start rows and preserves
-the original fallback update on resume. The collector publishes queued rows
+Schema 9 checkpoints save nominal deployment rows, their sampling stream,
+and the curriculum state. Resume restores the original fallback update. The collector publishes queued rows
 before saving. A checkpoint inside a frozen group retains the actor and its
 normalization until the remaining online rows have been collected. Refilling
 replay uses the live actor and leaves that remainder intact. Earlier schema 9
 files without a frozen group resume with live collection. Generalization
 scores cannot select the best checkpoint or feed the training screen.
-The original reward remains the physical score. Both presets are
+Both presets are
 EmbodiChain adaptations. See the
 `configuration and ablation examples <https://github.com/DexForce/EmbodiChain/blob/main/examples/learning/motion_tracking/curricula.md>`_
 for the independent sampling shares and export rules.

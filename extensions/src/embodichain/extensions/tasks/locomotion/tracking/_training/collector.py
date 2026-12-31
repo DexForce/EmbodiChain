@@ -18,7 +18,7 @@ if TYPE_CHECKING:
     from embodichain.extensions.models.policy.motion_tracking import (
         MotionTrackingPolicy,
     )
-    from ..motion_tracking import MeasuredStep, MotionTrackingEnv
+    from ..motion_tracking import MotionTrackingEnv
     from .learning.execution import CyclePipeline
 
 __all__: list[str] = []
@@ -37,7 +37,6 @@ class TrackingCollector:
         tied: Any | None,
         *,
         actions: Callable[[torch.Tensor, torch.Tensor], torch.Tensor] | None = None,
-        record: Callable[[dict, MeasuredStep], None] | None = None,
     ) -> None:
         self.env = env
         self.policy = policy
@@ -49,7 +48,6 @@ class TrackingCollector:
         self.generator = generator
         self.tied = tied
         self.actions = actions
-        self.record = record
         self.cycles: CyclePipeline | None = None
         self.invalid_transitions = 0
         self.latest_collection: dict[str, torch.Tensor | int] = {}
@@ -93,8 +91,6 @@ class TrackingCollector:
                 before_publish()
             publish(self.replay, before, step)
             cycles.pending.popleft()
-        if self.record is not None:
-            self.record(before, step)
         self.invalid_transitions += int((~step.extras["usable"]).sum())
         self.latest_collection = {
             "step_reward": step.reward.mean(),

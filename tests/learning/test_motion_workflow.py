@@ -49,7 +49,7 @@ def _deployment(robot: str) -> str:
 
 @pytest.mark.parametrize("robot", ["g1", "h1", "rp1"])
 @pytest.mark.parametrize(
-    ("name", "updates"), [("blinkmimic", 24000), ("xmimic_v2", 18000)]
+    ("name", "updates"), [("blinkmimic", 6500), ("xmimic_v2", 18000)]
 )
 def test_tracking_recipe_budget_and_observability(
     robot: str, name: str, updates: int
@@ -83,7 +83,9 @@ def test_tracking_recipe_budget_and_observability(
     assert options["full_reference_residual"] and not options["xy_feedback"]
     assert options["randomize_com_once"]
     assert not flow["evaluate_final"] and "action_dim" not in config["policy"]["cfg"]
-    assert flow["collections"] == 60000 and flow["snapshot_every"] == 500
+    blink = name == "blinkmimic"
+    assert flow["collections"] == (16250 if blink else 60000)
+    assert flow["snapshot_every"] == 500
     assert flow["learning_batch"] == 2048
     ratio = flow["updates_per_collect"]
     batch = trainer["num_envs"]
@@ -93,7 +95,10 @@ def test_tracking_recipe_budget_and_observability(
     assert flow["source_preset"] == name
     method = flow["method"]
     assert method["world_model"]["kind"] == "structured"
-    assert method["world_model"]["optimizer"]["kwargs"]["betas"] == [0.9, 0.95]
+    assert method["world_model"]["optimizer"]["kwargs"]["betas"] == [
+        0.9,
+        0.999 if blink else 0.95,
+    ]
     assert method["lr_schedule"]["counter"] == "policy_updates"
     assert method["symmetry"]["tie_actor"] == (name == "xmimic_v2")
     assert batch == 4096 and flow["prefill_steps"] == 64
@@ -106,7 +111,7 @@ def test_tracking_recipe_budget_and_observability(
     )
     for _ in range(500):
         schedule.step(lambda: batch, dict, dict)
-    assert schedule.policy_updates * 120 == updates
+    assert schedule.policy_updates * flow["collections"] == updates * 500
     assert schedule.model_updates == 5 * schedule.policy_updates
     optimizer = config["algorithm"]["cfg"]["optimizer"]
     optimizer["name"] = "sgd"
@@ -169,7 +174,7 @@ def test_override_preserves_explicit_deployment_and_learner_settings(tmp_path) -
         clips=["stand"],
         reference_displacement=False,
         xy_feedback=True,
-        task={"tilt_threshold": 0.9},
+        task={"tilt_threshold": 0.9, "reference_heading_preview": False},
     )
     (tmp_path / "custom.json").write_text(json.dumps(gym))
     selector = dict(
@@ -186,7 +191,14 @@ def test_override_preserves_explicit_deployment_and_learner_settings(tmp_path) -
     config = compose(selector, tmp_path)
     flow = config["workflow"]
     options = deployment(config).gym["env"]["extensions"]["motion_tracking"]
-    assert options["task"] == {"tilt_threshold": 0.9, "history_steps": 4}
+    assert (
+        options["task"]["tilt_threshold"] == 0.9
+        and options["task"]["history_steps"] == 4
+    )
+    assert (
+        not options["task"]["reference_heading_preview"]
+        and options["task"]["setpoint_history"]
+    )
     restored = compose(json.loads(json.dumps(config)), tmp_path)
     assert restored == config
     assert canonical_recipe(restored) == canonical_recipe(config)
@@ -1869,13 +1881,12 @@ def test_tracking_value_bound_uses_task_reward_and_algorithm_discount():
     from embodichain.extensions.tasks.locomotion.tracking._training import session
 
     for preset, method, expected in [
-        ("blinkmimic", {}, None),
-        ("blinkmimic_v2", {}, 2.5),
+        ("blinkmimic", {}, 2.5),
         ("xmimic_v6", {}, 2.5),
         ("supermimic", {}, None),
         ("xmimic_v2", {}, None),
-        ("blinkmimic_v2", {"bound_critic": False}, None),
-        ("blinkmimic", {"bound_critic": True}, 2.5),
+        ("blinkmimic", {"bound_critic": False}, None),
+        ("xmimic_v2", {"bound_critic": True}, 2.5),
     ]:
         cfg = compose(
             dict(
@@ -1900,6 +1911,49 @@ def test_tracking_value_bound_uses_task_reward_and_algorithm_discount():
         validate_recipe(cfg, gym)
 
 
+def test_exam_role_switch_cuts_before_refill_and_preserves_online_credit():
+    from embodichain.extensions.tasks.locomotion.tracking._training.session import (
+        TrackingSession,
+    )
+    from embodichain.learning.dynamics import (
+        OnlineModelBasedSchedule,
+        OnlineModelBasedScheduleCfg,
+    )
+
+    events = []
+    run = object.__new__(TrackingSession)
+    run.env = SimpleNamespace(
+        curriculum=SimpleNamespace(
+            cfg=SimpleNamespace(kind="exam", exam_start=2, refill_on_exam=True)
+        ),
+        reset_exam_roles=lambda updates: torch.tensor([updates]),
+    )
+    run.schedule = OnlineModelBasedSchedule(
+        OnlineModelBasedScheduleCfg(updates_per_collect=0.4)
+    )
+    run.replay = SimpleNamespace(
+        capacity=3, truncate_episodes=lambda ids: events.append(ids.tolist())
+    )
+
+    def collect():
+        events.append("row")
+        return 8
+
+    run.collect = collect
+    for previous in (0, 1, 2, 3):
+        run.schedule.policy_updates = previous + 1
+        count = run._sync_exam_roles(previous, screened=previous == 3)
+        assert count == (3 if previous == 1 else 0)
+    assert events == [[2], "row", "row", "row", [4]]
+    assert run.schedule.physical_transitions == 24 and run.schedule.prefill_steps == 3
+    assert (
+        run.schedule.iterations
+        == run.schedule.credit
+        == run.schedule.model_updates
+        == 0
+    )
+
+
 def test_blink_second_generation_phases_and_checkpoint_average(tmp_path):
     from embodichain.extensions.tasks.locomotion.tracking._training.practice import (
         Practice,
@@ -1914,7 +1968,7 @@ def test_blink_second_generation_phases_and_checkpoint_average(tmp_path):
     from embodichain.extensions.tasks.locomotion.tracking._config import compose
 
     spec = dict(
-        trainer={"gym_config": _deployment("g1")}, workflow={"preset": "blinkmimic_v2"}
+        trainer={"gym_config": _deployment("g1")}, workflow={"preset": "blinkmimic"}
     )
     config = compose(spec, Path.cwd())
     flow = config["workflow"]
@@ -1922,6 +1976,14 @@ def test_blink_second_generation_phases_and_checkpoint_average(tmp_path):
         0.00064
     )
     assert flow["collections"] * flow["updates_per_collect"] == 6500
+    method = flow["method"]
+    assert (
+        method["starts"]["exam_share"] == 0.9
+        and method["starts"]["deployment_share"] == 0.25
+    )
+    assert method["screen"]["prefix_steps"] == 300 and method["screen"]["rotation"] == 8
+    assert flow["task_options"]["task"]["imagined_contact_weight"] == 0.25
+    assert flow["task_options"]["curriculum"]["refill_on_exam"]
     actor = torch.nn.Linear(1, 1, bias=False)
     actor.register_buffer("count", torch.tensor(10))
     clock = SimpleNamespace(policy_updates=0, iterations=0)
@@ -1969,7 +2031,7 @@ def test_blink_second_generation_phases_and_checkpoint_average(tmp_path):
     state = dict(
         schema=LESSON_SCHEMA,
         purpose="training",
-        method="blinkmimic_v2",
+        method="blinkmimic",
         run_id="test",
         num_updates=6500,
         schedule={"iterations": 16250},
@@ -2026,7 +2088,7 @@ def test_physical_progress_clock_triggers_only_on_measured_evidence():
     course = SimpleNamespace(
         active_clips=lambda: next(evidence),
         set_progress=lambda _: None,
-        observe_screen=lambda *args: None,
+        observe_screen=lambda risk, *args: risk,
     )
     env = SimpleNamespace(device="cpu", curriculum=course)
     plan = Practice(flow, env)
@@ -2036,7 +2098,7 @@ def test_physical_progress_clock_triggers_only_on_measured_evidence():
     resumed.load_state_dict(plan.state_dict())
     assert resumed.clock.fallback == 19200
     plan.screen = SimpleNamespace(
-        run=lambda store: SimpleNamespace(
+        run=lambda selected: SimpleNamespace(
             risk=torch.ones(200), practice_frame=torch.zeros(200, dtype=torch.long)
         )
     )

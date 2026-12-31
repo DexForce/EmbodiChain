@@ -99,7 +99,6 @@ def test_motion_tracking_displays_shared_presets_per_deployment(
             "blinkmimic.yaml",
             "xmimic_v2.yaml",
             "xmimic_v6.yaml",
-            "blinkmimic_v2.yaml",
         }
         expected.update(
             {

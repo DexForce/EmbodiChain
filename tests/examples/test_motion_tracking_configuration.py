@@ -53,7 +53,7 @@ _ROOT = "embodichain/extensions/tasks/configs/tasks/locomotion/tracking/motion_t
 
 
 @pytest.mark.parametrize(
-    "method", ["supermimic", "blinkmimic", "blinkmimic_v2", "xmimic_v2", "xmimic_v6"]
+    "method", ["supermimic", "blinkmimic", "xmimic_v2", "xmimic_v6"]
 )
 def test_solver_selection_is_independent_of_profile_and_method(method):
     """Each robot keeps its controls and protocol when the solver changes."""
@@ -346,7 +346,6 @@ def test_full_checkpoint_inference_uses_averaged_actor_and_rejects_old_schema(
         schedule={"iterations": 3},
         identity={},
         gym_config={},
-        config=compose(_load_recipe("blinkmimic.g1"), tmp_path),
         trainer={"num_skipped_updates": 0},
         policy={
             "actor.weight": torch.zeros(1, 1),
@@ -356,6 +355,25 @@ def test_full_checkpoint_inference_uses_averaged_actor_and_rejects_old_schema(
         },
         ema=ema.state_dict(),
     )
+    # A self-contained schema 8 recipe keeps its original EMA-only export,
+    # even when the current preset of the same name uses snapshots.
+    # Rebuild the old, fixed learning configuration from the common defaults.
+    config = compose(
+        dict(
+            trainer=_load_recipe("blinkmimic.g1")["trainer"],
+            policy=dict(cfg=dict(latent_dim=32)),
+            algorithm=dict(cfg=dict(optimizer=dict(learning_rate=0.0016))),
+            workflow=dict(
+                source_preset="blinkmimic",
+                learning_batch=2048,
+                wm_batches=5,
+                method=dict(ema=dict(enabled=True, decay=0.995, evaluation="ema")),
+            ),
+        ),
+        tmp_path,
+    )
+    state["config"] = compose(config, tmp_path)
+    assert state["config"] == config
     state["identity"]["training"] = canonical_recipe(state["config"])
     torch.save(state, path)
     policy = load_evaluation_state(path)["policy"]
@@ -602,9 +620,13 @@ def test_prefill_tracks_deployed_history_and_world_model_horizon() -> None:
 
 
 def test_resume_compares_effective_learning_and_control_settings(tmp_path, monkeypatch):
-    config = compose(_load_recipe("blinkmimic_v2.g1"), tmp_path)
+    config = compose(_load_recipe("blinkmimic.g1"), tmp_path)
     controls = dict(
-        velocity_feedforward=0.0, setpoint_history=False, critic_root_error=False
+        velocity_feedforward=0.0,
+        setpoint_history=False,
+        critic_root_error=False,
+        imagined_contact_weight=0.0,
+        imagined_contact_height=0.045,
     )
     current = dict(
         training=canonical_recipe(config),
@@ -630,6 +652,7 @@ def test_resume_compares_effective_learning_and_control_settings(tmp_path, monke
     assert "actor_spike_window" in current["training"]["algorithm"]["cfg"]
     for block, key in (
         (controls, "critic_root_error"),
+        (controls, "imagined_contact_weight"),
         (current["training"]["workflow"], "wm_staged_batches"),
         (current["training"]["workflow"]["method"]["ema"], "start_seconds"),
         (current["training"]["workflow"]["method"]["actor_cost"], "progress_weight"),
@@ -731,7 +754,10 @@ def test_corpus_reset_controls_are_independent_of_recipe_and_robot(tmp_path, met
         baseline = compose(recipe, tmp_path)
         original = deployment(baseline).gym["env"]["extensions"]
         _, defaults = resolve_options(original["motion_tracking"])
-        assert defaults.sampler.clusters == defaults.sampler.failure_fraction == 0
+        assert defaults.sampler.clusters == 0
+        assert defaults.sampler.failure_fraction == (
+            0.3 if method == "blinkmimic" else 0
+        )
         assert defaults.motion_path == f"LAFAN1{robot.upper()}/motion.npz"
         recipe["workflow"]["corpus"] = "./"
         config = compose(recipe, tmp_path)
@@ -1140,12 +1166,12 @@ def test_curriculum_ablation_validates_effective_sources() -> None:
     assert settings["lr_schedule"]["adaptive"]
     with pytest.raises(ValueError, match="Physical progress"):
         resolve("supermimic", lr_schedule={"adaptive": True})
-    with pytest.raises(ValueError, match="priority starts"):
-        resolve("blinkmimic", starts={"priority_share": 0.1})
+    with pytest.raises(ValueError, match="Priority starts"):
+        resolve("xmimic_v2", starts={"priority_share": 0.1})
     with pytest.raises(ValueError, match="requires enabled EMA"):
         resolve("supermimic", screen={"every": 250, "actor": "ema"})
     method = resolve(
-        "blinkmimic_v2", snapshots={"source": "live"}, screen={"actor": "live"}
+        "blinkmimic", snapshots={"source": "live"}, screen={"actor": "live"}
     )
     assert method["ema"]["evaluation"] == "ema"
 

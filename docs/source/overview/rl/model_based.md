@@ -84,7 +84,7 @@ to measured and imagined histories.
 | Preset | Collections | Policy updates | World-model updates | Imagined starts |
 |---|---:|---:|---:|---:|
 | SuperMimic | 60,000 | 24,000 | 240,000 | 4,096 |
-| BlinkMimic | 60,000 | 24,000 | 120,000 | 2,048 |
+| BlinkMimic 2 (`blinkmimic`) | 16,250 | 6,500 | 32,500 | 2,048 |
 | XMimic v2 | 60,000 | 18,000 | 90,000 | 2,048 |
 
 The presets use a constant fitting budget. For a custom Python workflow,
@@ -100,10 +100,12 @@ training time to `loop.step(elapsed_seconds=...)` and persist that clock across
 resumes. Prefill leaves fractional credit intact. When staging work, publish
 one transition row after its readers finish and return each completed fit
 through the step callback exactly once. These are SDK options for custom
-loops. The tracking preset YAML files retain their original budgets.
+loops. BlinkMimic 2 refills replay once when physical exams start. The
+refill is counted in physical transitions outside the online collection budget.
 
 The presets use 4,096 physical environments. `workflow.learning_batch`
-counts starts sampled from measured replay. `--num-envs` caps this batch.
+counts imagined starts. BlinkMimic 2 can replace a quarter of measured
+starts with nominal EMA predictions after 3,000 policy updates. `--num-envs` caps this batch.
 The optional `action_adjoint_max_norm` sets a per-environment bound on
 the action gradient. Zero disables the bound in all three presets.
 `--updates` counts optimizer updates of the policy. The run records physical
@@ -247,7 +249,7 @@ The resolved challenge set forms part of the resume identity.
 ### CUDA Graph replay for online world-model fitting
 
 Under `workflow.execution`, `compile_mode` selects the PyTorch compilation
-mode or `null`. BlinkMimic and XMimic v2 enable `fit_cuda_graph`,
+mode or `null`. BlinkMimic 2 and XMimic v2 enable `fit_cuda_graph`,
 `replay_cuda_graph` and `optimizer_cuda_graph` independently. SuperMimic
 leaves all three off. By default the graph records eager tensor operations.
 With `compile_fit: true`, PyTorch compiles the prediction and loss separately

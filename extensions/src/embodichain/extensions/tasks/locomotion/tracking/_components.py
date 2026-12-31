@@ -273,7 +273,12 @@ class ArchiveCfg:
 
 @configclass
 class StartCfg:
-    """Disjoint actor sampling budgets. Unfilled draws keep their replay rows."""
+    """Actor sampling budgets relative to the measured portion of each batch.
+
+    Deployment reserves a share of the whole batch. Exam share controls the
+    distribution of measured replay draws. Memory and direction replacements
+    occupy disjoint slots within the measured portion.
+    """
 
     balance_sources: bool = False
     memory_share: float = 0.0
@@ -285,6 +290,9 @@ class StartCfg:
     exam_start: int = 2000
     deployment_share: float = 0.0
     deployment_start: int = 3000
+    deployment_worlds: int = 8192
+    deployment_steps: int = 2
+    deployment_burn: int = 300
     capacity: int = 131072
 
     def __post_init__(self) -> None:
@@ -298,9 +306,22 @@ class StartCfg:
         )
         if (
             not all(0 <= value <= 1 for value in shares)
-            or sum(shares[:-1]) > 1
+            or self.memory_share
+            + self.priority_share
+            + self.backward_share
+            + self.lateral_share
+            > 1
+            or any(
+                type(n) is not int or n < 1
+                for n in (self.deployment_worlds, self.deployment_steps)
+            )
+            or type(self.deployment_burn) is not int
+            or self.deployment_burn < 0
             or not 0 < self.direction_min_speed < float("inf")
-            or min(self.exam_start, self.deployment_start) < 0
+            or any(
+                type(n) is not int or n < 0
+                for n in (self.exam_start, self.deployment_start)
+            )
             or self.capacity < 1
         ):
             raise ValueError("Invalid actor start shares, capacity or activation step")
@@ -316,12 +337,21 @@ class ScreenCfg:
     segment: int = 500
     pre_roll: int = 100
     graph: bool = True
+    prefix_steps: int = 0
+    near_threshold: float = 0.0
+    rotation: int = 8
 
     def __post_init__(self) -> None:
         if (
             self.trigger not in ("periodic", "physical")
             or min(self.first, self.every, self.segment, self.pre_roll) < 0
             or self.batch < 1
+            or type(self.prefix_steps) is not int
+            or self.prefix_steps < 0
+            or type(self.rotation) is not int
+            or self.rotation < 1
+            or not 0 <= self.near_threshold < float("inf")
+            or (self.segment and (self.prefix_steps or self.near_threshold))
         ):
             raise ValueError("Invalid world-model screening schedule")
 

@@ -47,7 +47,7 @@ def test_blink_phases_apply_to_named_soap_groups_after_resume() -> None:
                 gym_config="embodichain/extensions/tasks/configs/tasks/locomotion/tracking/motion_tracking/env.g1.mujoco_warp.yaml"
             ),
             workflow=dict(
-                preset="blinkmimic_v2",
+                preset="blinkmimic",
                 method=dict(
                     muon=dict(
                         actor_encoder=False, actor_decoder=False, world_model=False

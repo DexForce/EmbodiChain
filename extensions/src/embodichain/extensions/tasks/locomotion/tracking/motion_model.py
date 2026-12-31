@@ -42,6 +42,7 @@ from embodichain.extensions.models.dynamics.rwm.robot_state import unpack_robot_
 from embodichain.extensions.robots.motion import TrackingProfile
 from ._clearance import ActorCostCfg, SelfClearance
 from ._components import validate_adjoint_clipping
+from ._contact import ImaginedContact
 from ._task import BodyTarget, LocalLinks, MotionTrackingTask
 
 __all__ = [
@@ -66,7 +67,7 @@ def model_error_weights(
 
 @dataclass(frozen=True)
 class MotionModelStart:
-    """Owned, detached measured state and clean oldest-first observation history."""
+    """Owned, detached rollout state and clean oldest-first observation history."""
 
     state: torch.Tensor
     context: torch.Tensor
@@ -84,11 +85,13 @@ def replay_motion_starts(
     motion: MotionLibrary | None = None,
     *,
     generator: torch.Generator | None = None,
+    environment_weights: torch.Tensor | None = None,
 ) -> MotionModelStart:
     """Sample usable starts with episode-padded history and preserved encoder bias.
 
     Pass a dedicated generator to keep the sampled starts independent of the
     world-model window sampler. Otherwise the replay instance owns the draws.
+    Optional environment weights bias the measured start distribution only.
     """
     for _ in range(4):
         data = replay.sample_starts(
@@ -96,6 +99,7 @@ def replay_motion_starts(
             task.cfg.history_steps,
             fields=("state", "context", "frame", "previous_action", "usable"),
             generator=generator,
+            environment_weights=environment_weights,
         )
         mask = (
             data["history_complete"]
@@ -287,6 +291,11 @@ class MotionModelEnv:
             self.cfg.adjoint_clip_mode,
             self.cfg.action_adjoint_rms_clip,
         )
+        self._contact = (
+            ImaginedContact(motion, task, profile)
+            if task.cfg.imagined_contact_weight
+            else None
+        )
         self._pair_body_fk = (
             self.cfg.actor_geometry == "batched"
             and task.cfg.actor_body_errors
@@ -452,12 +461,9 @@ class MotionModelEnv:
             )
             self._reference = self.motion.future(self.frame, offsets)
             raw = self.frame[:, None] + offsets[None]
-            self._valid = (
-                raw < self.motion.ends[self.motion.clip_ids(self.frame), None]
-            ) & s.valid[:, None]
-            self._remaining = (
-                self.motion.ends[self.motion.clip_ids(self.frame), None] - raw - 1
-            ).clamp(0, 100).float() / 100
+            ends = self.motion.ends[self.motion.clip_ids(self.frame), None]
+            self._valid = (raw < ends) & s.valid[:, None]
+            self._remaining = (ends - raw - 1).clamp(0, 100).float() / 100
             ref = {k: v[:, : self._horizon + 1] for k, v in self._reference.items()}
             if self.actor_cost.progress_weight:
                 # Score only complete windows within the current reference clip.
@@ -477,6 +483,10 @@ class MotionModelEnv:
                     k, -1, -1
                 )
             links = self._reference_links_fn(ref)
+            if self._contact is not None:
+                # The scorer only needs predictions, never the policy preview.
+                indices = torch.minimum(raw[:, 1 : self._horizon + 1], ends - 1)
+                self._reference_contact = self._contact.labels[indices.T].float()
             # Own the compiled FK outputs across graph steps. Time-major storage
             # keeps each captured frame dense, so CUDA Graph input buffers don't
             # span the entire horizon for each of the backward pass's live steps.
@@ -593,6 +603,8 @@ class MotionModelEnv:
             )
         index = self._steps
         reference, future, action_noise, noise, goal_noise = self._inputs(index)
+        if self._contact is not None:
+            reference["contact"] = self._reference_contact[index]
         executed, action = self._controls(action, reference, action_noise)
         ref_links = LinkKinematics(
             **{name: value[index + 1] for name, value in self._reference_links.items()}
@@ -799,6 +811,9 @@ class MotionModelEnv:
         reward, terms = self.task.reward(
             state_dict, reference, action, previous, links, ref_links
         )
+        if self._contact is not None:
+            terms["contact"] = self._contact(links, reference["contact"])
+            reward = reward + terms["contact"] * self.task.cfg.control_dt
         hard, continuation = self.task.termination(state_dict, reference)
         # Failure must be measured before masking a natural clip ending.
         # This signal is differentiated inside the horizon, never bootstrapped.
@@ -951,6 +966,8 @@ class MotionModelEnv:
             k: v[:, window].transpose(0, 1).flatten(0, 1)
             for k, v in self._reference.items()
         }
+        if self._contact is not None:
+            refs["contact"] = self._reference_contact[start:stop].flatten(0, 1)
         links = LinkKinematics(
             **{k: v[window].flatten(0, 1) for k, v in self._reference_links.items()}
         )

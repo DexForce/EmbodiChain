@@ -11,26 +11,33 @@ holdouts for a final generalization check after selecting the recipe.
 The [BlinkMimic 2](https://github.com/jyl681/blinkmimic2/tree/c6a3f27a78e8e068a597aa44548e9a5c5d44a16d)
 adaptation uses the shared tracking environment and measured-data learner.
 Choose `g1`, `h1` or `rp1` and supply a prepared corpus for that robot.
+Use `blinkmimic` for all new BlinkMimic 2 runs. Earlier BlinkMimic policies
+keep their original inputs and learning recipe in the saved run. For a
+G1 BONES-SEED run, replace the example bank with the matching corpus root.
 
 ```bash
 ex=examples/learning/motion_tracking
 task=extensions/src/embodichain/extensions/tasks/configs/tasks/locomotion/tracking/motion_tracking
 robot=g1
 bank=outputs/mixed/$robot
-method=blinkmimic_v2
+method=blinkmimic
 out=outputs/$robot-$method
 python "$ex/train.py" --env "$task/env.$robot.mujoco_warp.yaml" --agent "$method" --corpus "$bank" --output "$out" --seed 0
 python "$ex/evaluate.py" "$out/latest.pt" --output "$out/physical.json"
 python "$ex/screen.py" "$out/latest.pt" --physical "$out/physical.json" --fraction 0.15 --output "$out/screen.json"
 ```
 
-The full recipe runs 16,250 collections across 4,096 physical worlds, giving
-6,500 actor updates. Count the additional 64 prefill steps when comparing
-physical transitions.
+The default run schedules 16,250 online collections, 6,500 policy updates
+and 32,500 model fits. It also collects 64 initial steps and refills the
+1,000-step replay ring once at the first exam. Across 4,096 worlds that is
+70,918,144 physical transitions for an uninterrupted run. Report actual
+counts from `result.json` for timed or resumed runs. Model-only screening
+and the deployment stream consume compute time without adding physical steps.
 
 Use a fresh output directory for each run. For a smoke test use a small
 archive and add `--num-envs 32 --iterations 8 --no-evaluate-final`.
-The first training screen runs at 2,000 actor updates. For offline screening,
+This checks the initial practice stage. The first online screen at 2,000
+actor updates scores up to 300 steps per training clip. For offline screening,
 use `--segment 0` to measure full-length model drift. Otherwise, each window scores 500 steps
 with up to 100 steps of preceding context. A failure during that context
 also counts. Compare the **same full checkpoint** in both commands.
@@ -39,8 +46,10 @@ A policy-only export lacks the dynamics needed by the screen. Use
 Keep the training manifest and archive accessible at their saved paths. Each
 scorer hashes the same open file used for loading. Use an immutable copy
 if training might replace `latest.pt` between commands. A nonzero initial
-gap also requires identical capsule geometry. All simulated joint starts
-respect the physical limits. The reference remains unchanged.
+gap also requires identical capsule geometry. Physical resets enforce
+joint limits. Online model pre-exams and the deployment stream start
+directly on the unperturbed reference.
+
 The held-out set is only for `evaluate.py --generalization "$bank"` after selection.
 
 `--max-wall-seconds` is a soft limit. The CLI includes imports and construction,
@@ -254,7 +263,7 @@ recipe and full training checkpoint. For example, continue a run stopped
 at 100 physical collections to a total of 200.
 
 ```bash
-run=outputs/g1-blinkmimic_v2
+run=outputs/g1-blinkmimic
 python examples/learning/motion_tracking/train.py --config "$run/configs/train.json" \
   --resume "$run/latest.pt" --iterations 200 --output "$run"
 ```
@@ -266,9 +275,17 @@ time, including setup and excluding time between invocations. An optional
 restored counters in `result.json`. The simulator starts fresh and refills the
 short-term ring without consuming update credit.
 
-Schema 9 saves the enabled course, occupied start rows, window archive,
-practice milestones and selected actor history. A lagged run drains measured
-rows before a full checkpoint. If a boundary interrupts a frozen group,
+Schema 9 saves the enabled course, exam evidence and rotation, occupied
+start rows, persistent deployment states and their random stream, optional
+window archive, practice milestones and selected actor history. The simulator
+and its recent measured transitions are rebuilt. Use the original expanded
+`configs/train.json` and full checkpoint for a historical BlinkMimic run.
+A fresh `blinkmimic` preset changes those learning settings. A legacy
+fixed recipe can still use schema 8. Do not rename a preset or edit the
+schema number to migrate a checkpoint.
+
+A lagged run drains measured rows before a full checkpoint. If a boundary
+interrupts a frozen group,
 the checkpoint retains its actor, normalization and remaining row count.
 The live actor refills replay first. Only subsequent online collections spend
 the frozen remainder. Earlier schema 9 checkpoints without this state restart
@@ -481,8 +498,9 @@ horizontal position input.
   with live normalization. The actor gradient uses the live critic. A zero
   coefficient disables the copy. Training checkpoints preserve the weights.
 * `workflow.method.starts.backward_share` and `lateral_share` reserve disjoint
-  portions of the real actor batch, alongside memory, priority and exam
-  shares. The direction uses net reference travel over a complete rollout,
+  portions of the measured actor batch alongside memory and priority
+  substitutions. Exam weighting applies to the initial replay draw.
+  The direction uses net reference travel over a complete rollout,
   projected on the initial horizontal heading. Backward is beyond 135 degrees,
   lateral is 45–135 degrees. The default minimum speed is 0.4 m/s.
   A missing direction keeps the original draw. Each substitution copies the
@@ -510,67 +528,110 @@ Use a separate held-out split to measure generalization.
 
 ## What changes during training
 
-| Setting | `xmimic_v6` (large library) | `blinkmimic_v2` |
+| Setting | `xmimic_v6` (large library) | `blinkmimic` |
 | --- | --- | --- |
 | Default budget | 3,796 collections, 1,150 actor updates | 16,250 collections, 6,500 actor updates |
 | Physical starts | Risk events and rare postures, then rolling rechecks from 850 updates | Exams from 2,000 updates. The target share ranges from 50% for at least 50 predicted failures to 90% for none |
-| Model fitting | Structured local dynamics, contact features and NorMuon | Structured dynamics, mirrored windows and hidden-layer Muon |
-| Imagined starts | Measured transitions, 2,048 starts for 32 steps then 1,024 starts for 64 steps | From 2,000 updates, 90% exams and 10% practice among real starts. From 3,000, reserve 25% of starts for clean predictions |
+| Model fitting | Structured local dynamics, contact features and NorMuon | Structured dynamics, LayerNorm, 50% mirrored windows and hidden-layer Muon |
+| Imagined starts | Measured transitions, 2,048 starts for 32 steps then 1,024 starts for 64 steps | Target 90% exam and 10% practice among measured draws after 2,000 updates. At 3,000 reserve up to 25% for the separate deployment stream |
 | Actor and critic | Reflection-tied networks, capsule clearance costs and a 32-bin critic | 2,048 starts and a predicted failure cost of 3 from 2,000 updates. One critic epoch from 3,000 |
 | Evaluation actor | EMA with update-based decay | Mean of up to five recent EMA snapshots at 500-update intervals with the latest normalization. Use EMA until the first snapshot |
 
-Both recipes enable physical self-collision, a 1 cm initial leg clearance
-target and compact training references. Joint limits can prevent the full
-correction. Reference root positions remain FP32. The other reference columns
-use FP16 storage, with FP32 reads and unchanged source archives. Evaluation
-loads FP32 references. The actor has no measured horizontal root position
-input. Costs apply to the actor alone. The critic and physical report use
-the underlying tracking reward. Body and leg clearances use profile-specific
-capsules. Calibrate them against physical geometry before using a new robot.
+Both recipes enable physical self-collision and a 1 cm initial leg clearance
+target. Joint limits can prevent the full correction. The large-library
+XMimic v6 preset keeps reference root positions in FP32 and stores the other
+columns in FP16 with FP32 reads. BlinkMimic 2 uses FP32 references by
+default. Neither actor receives measured root position. Evaluation uses FP32
+references and the same physical tracking return. Body and leg clearances
+use profile-specific capsules.
 
-### Critic targets
+### Critic targets and imagined contact
 
-XMimic v6 and BlinkMimic 2 enable `workflow.method.bound_critic`.
-It caps the actor bootstrap, the successor values used in lambda returns and
-the final critic targets at the maximum step reward divided by `1 - gamma`.
-For the default weights this gives `0.1 / (1 - 0.99) = 10`. BlinkMimic 2
-fits raw scalar predictions so overestimates still receive a gradient.
-XMimic v6 fits a histogram on a fixed support. Setting `bound_critic: false`
-disables the explicit target limit, leaving that support unchanged. Custom
-tasks using either bound require nonnegative tracking weights and
-nonpositive action and joint penalties.
+Both recipes enable `workflow.method.bound_critic`. The maximum imagined
+step reward divided by `1 - gamma` caps the actor bootstrap, successor
+values for lambda returns and final critic targets. At gamma 0.99, XMimic
+v6 uses a bound of 10 with its 32-bin critic. BlinkMimic 2 uses 11 with
+its scalar critic. The scalar fit retains gradients on overestimates.
+Disabling the bound leaves any histogram support unchanged.
+
+BlinkMimic 2 adds `workflow.task_options.task.imagined_contact_weight: 0.25`
+to imagined training for both actor and critic. Reference stance requires
+each foot to be less than 1.5 cm above its clip's fifth-percentile height
+and moving horizontally below 0.5 m/s. The labels are cached at startup.
+Predicted contact uses a sigmoid centered at `imagined_contact_height`
+(default 0.045 m) with a 0.005 m scale. Each foot earns up to one unit
+for matching the label and another for remaining still during stance,
+using `exp(-horizontal_speed² / 0.3²)`. Average across feet and multiply
+by the weight and 0.02 s control interval. The maximum bonus is 0.01 per
+step. The physical metric retains its original 0.1 maximum.
 
 ### Full-clip exams
 
-The second BlinkMimic preset uses the EMA actor for exams and predictions.
-Select live or EMA weights independently with `task_options.curriculum.actor`,
-`method.screen.actor` and `method.snapshots.source`. Each active EMA path
-requires `method.ema.enabled`. The exam sampler targets 60% near the failure
-boundary, 20% by observed failure rate and 20% uniform. Empty sources spill
-into the next one. Measured and predicted margins lose precision with age.
-A real pass clears a predicted failure for practice. For remaining failures,
-sample a clip uniformly and a frame from 50 frames before failure to the
-last frame with a successor. The exam share changes at row resets. Set
-`curriculum.exam_risk_ramp: false` for an update-based ramp without a screen.
-Also set `starts.deployment_share: 0` when disabling predicted starts.
+The phase counter tracks policy updates. At 0.4 updates per online
+collection, 2,000 and 3,000 updates correspond to 5,000 and 7,500 online
+collections. The schedule follows the [upstream training recipe](https://github.com/jyl681/blinkmimic2/blob/c6a3f27a78e8e068a597aa44548e9a5c5d44a16d/src/blinkmimic2/train.py).
+EmbodiChain uses its own replay, physical solver, motion profiles and
+evaluation protocol. Report timings and coverage from the actual run.
 
-The one-time COM draw reserves the maximum exam rows with nominal COM from
-initialization. Practice in those rows also uses nominal COM. In review mode,
-a restored state inherits the destination world's fixed COM when
-`randomize_com_once` is enabled. Friction, encoder bias, previous action and
-observation history come from the recorded state.
+| Completed policy updates | Physical collection and learning |
+| --- | --- |
+| 0–1,999 | The live actor practices up to 500 steps per episode. The sampler reserves 30% for recent failures when available. The critic trains for five epochs. |
+| 2,000–2,999 | Start full-clip exams, pre-exams and targeted practice. Refill replay once. A cost of three times predicted failure probability applies to the actor inside the imagined horizon only. |
+| 3,000–6,500 | Keep the exams, use one critic epoch and add the separate noise-free deployment stream. The default run ends at 6,500 updates. |
 
-BlinkMimic 2 obtains nominal starts from periodic full-clip predictions.
-Its training exams disable action noise and change assignments at reset
-without refilling the entire replay buffer. Both methods use the same
-physical evaluation protocol.
+The cosine uses the absolute policy-update counter. Its decay endpoint
+changes from 250,000 to 5,757 at update 2,000 and to 6,200 at update 3,000.
+The floor changes from 3% to 30% at update 2,000. The EMA decay is 0.995.
+Every 500 policy updates the learner retains a successful EMA snapshot.
+At the default endpoint the trailing window covers updates 4,500 through
+6,500 if none was skipped. The exported actor averages their weights and
+uses the latest normalization.
+
+**Physical exams.** The EMA actor starts at the first frame and runs to
+failure or clip end. Exam worlds retain training noise and domain
+randomization. Each world draws friction and torso COM once. Encoder bias
+can change on reset. The physical normalized PD setpoint is clipped to
+±20. From the exam transition, practice resets in mid-clip initialize the
+previous command to hold the perturbed joints. Clip heads start at zero.
+
+**Pre-exams.** Starting at update 2,000, the EMA actor runs in the world
+model every 500 updates for up to 300 steps per selected clip. The first
+screen visits all training clips. Later screens revisit clips whose
+estimated risk is at least 0.3 and rotate through one eighth of the rest.
+The learner combines measured and predicted margins with less weight on
+older evidence. It keeps the latest prediction for unvisited clips. A
+tight wall deadline can skip a screen.
+
+**Allocation.** Physical exams occupy a contiguous block at the end of the
+physical batch, covering 50% to 90% of the worlds.
+The share moves in ten-point increments from 50% at 50 or more predicted
+failures to 90% at zero. A role change resets the affected worlds and
+cuts their replay episodes. Only the first exam transition refills the
+full buffer. Exam draws target 60% near the failure boundary, 20% by
+training failure rate and 20% uniform. Weighted draws exclude active
+assignments and duplicates. An unavailable source spills to the next.
+
+**Practice and imagined starts.** Remaining worlds choose uniformly among
+failing clips when available, then sample from one second before failure
+through the last frame with a successor. Physical evidence takes precedence
+over predictions. A physical pass clears the predicted failure. For policy
+training the measured replay draw weights exam and practice worlds 90:10,
+falling back to uniform weights if either group is empty.
+
+**Deployment stream.** At 3,000 updates a separate set of 8,192 persistent
+model worlds begins playing clips from frame zero with nominal context and
+the EMA actor. It draws clips inversely to duration, advances twice per
+update after 300 initial two-step advances, and resets on failure or clip
+end. Up to 512 of the 2,048 policy starts come from this stream. A sampled
+state with fewer than 32 steps remaining is skipped, preserving the
+original measured start.
+These states never enter model fitting or physical replay.
 
 ## Isolate a change
 
-Start with `blinkmimic` and keep the same physical options in every arm.
-Place this recipe in the checkout root, then pass `--config recipe.yaml`
-instead of `--env` and `--agent`. Keep the archive and physics fixed when
-ablating learning components.
+Copy the following recipe to the checkout root. Run both arms with the same
+`--corpus`, seed, physical deployment and budget. Use distinct output folders.
+For the control, keep `paired_ablation: true` and omit the `method` block.
 
 ```yaml
 trainer:
@@ -578,30 +639,37 @@ trainer:
 workflow:
   preset: blinkmimic
   paired_ablation: true
-  task_options:
-    enable_self_collision: true
-    start_gap: 0.01
-    curriculum: {kind: review}
   method:
-    bound_critic: true
-    screen: {first: 500, every: 500}
-    actor_cost: {leg_weight: 1.0, body_weight: 0.1}
+    starts: {deployment_share: 0.0}
 ```
 
-Keep `bound_critic` fixed across all four arms to isolate the effects of
-practice and clearance. Remove `actor_cost` for practice only. Remove `curriculum` and `screen`
-for clearance only. Remove all three for the matched baseline.
-Separately set `method.archive.share` for the world model, or
-`method.starts.memory_share` for the actor. To measure raw starts,
-pass `--start-gap 0` to both scoring commands. The underlying simulator
-deployment stays fixed. Keep `blinkmimic` separate from `blinkmimic_v2`
-in results. Neither new preset has an established paper-level coverage score.
+```bash
+python "$ex/train.py" --config recipe.yaml --corpus "$bank" --seed 0 --output outputs/g1-no-stream
+```
+
+This removes only the deployment stream. Train beyond 3,000 updates to
+exercise that difference. For other ablations, change one row at a time.
+Paths below are relative to `workflow`. Omitting an override inherits its
+preset value.
+
+| Change | Override |
+| --- | --- |
+| Fit all dynamics weights with Adam | `method.muon.world_model: false`, as in `ablations/blinkmimic_actor_muon.yaml` |
+| Disable stance matching | `task_options.task.imagined_contact_weight: 0.0` |
+| Disable the imagined failure cost | `method.actor_cost.failure_weight: 0.0` |
+| Keep normal replay across the first exam transition | `task_options.curriculum.refill_on_exam: false` |
+| Sample measured actor starts without exam weighting | `method.starts.exam_share: 0.0` |
+| Remove periodic predictions while keeping physical exams | `method.screen.every: 0`, `method.screen.prefix_steps: 0`, `method.screen.near_threshold: 0.0` and `task_options.curriculum.exam_risk_ramp: false` |
+
+The final row uses an update-based share ramp. Choose the same ramp in
+the control to isolate screening. The deployment stream runs independently.
+Compare full-clip outcomes separately from the prefix predictions.
 
 ## Comparisons
 
 | Experiment | Population | What to record |
 | --- | --- | --- |
-| Regression | 40 LAFAN1 clips | Time and physical collections to the first measured 0.82 normalized return, and quality at 60,000 collections |
+| Regression | 40 LAFAN1 clips | Time and physical collections to the first measured 0.82 normalized return, plus quality at a shared budget and each preset endpoint |
 | Screening | 10,745 Mixed training clips | Physical failure recall at a fixed candidate budget, false alarms, localization error and screening cost |
 | Transfer | 536 unseen Mixed clips | Macro return, coverage, failures by source and worst-percentile return |
 | Coverage | 129,514 BONES-SEED clips including mirrors | Full-clip failures after 900 seconds and at equal measured transition counts |

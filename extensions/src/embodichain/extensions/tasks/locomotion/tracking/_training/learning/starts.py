@@ -7,13 +7,13 @@
 from __future__ import annotations
 
 import random
-from collections.abc import Callable
 from typing import Any
 
 import torch
 
 from ..._start_cache import StartCache
 from ...motion_model import MotionModelStart
+from .deployment import DeploymentStream
 
 __all__: list[str] = []
 
@@ -45,16 +45,12 @@ class _Bank(StartCache):
         ).any():
             raise ValueError("Invalid actor memory rank")
 
-    def insert(
-        self, sample: MotionModelStart, mask: torch.Tensor | None = None
-    ) -> None:
+    def insert(self, sample: MotionModelStart) -> None:
         m = self.motion
         frame = sample.frame
         clips = m.clip_ids(frame.clamp(0, m.num_frames - 1))
         remaining = m.ends[clips] - frame - 1
         valid = sample.valid & (frame >= 0) & (frame < m.num_frames) & (remaining > 0)
-        if mask is not None:
-            valid &= mask
         for value in (
             sample.state,
             sample.history,
@@ -95,11 +91,9 @@ class _Bank(StartCache):
         count: int,
         weights: torch.Tensor | None = None,
         source_ids: torch.Tensor | None = None,
-        *,
-        reserved: int = 0,
     ) -> None:
         """Empty banks leave the replay draw intact, including at startup."""
-        if count + reserved <= 0 or self.data is None:
+        if count <= 0 or self.data is None:
             return
         filled = self.frame >= 0
         mass = filled.float()
@@ -113,12 +107,8 @@ class _Bank(StartCache):
             sizes.scatter_add_(0, sources, mass)
             mass /= sizes[sources].clamp_min(1)
         cdf = mass.cumsum(0)
-        # Paired runs draw the full practice quota even if a directional
-        # intervention owns its tail, preserving the next bank draw.
-        u = torch.rand(count + reserved, device=self.frame.device, generator=self.rng)
-        ids = torch.searchsorted(cdf, u[:count] * cdf[-1], right=True).clamp_max(
-            len(cdf) - 1
-        )
+        u = torch.rand(count, device=self.frame.device, generator=self.rng)
+        ids = torch.searchsorted(cdf, u * cdf[-1], right=True).clamp_max(len(cdf) - 1)
         valid = filled[ids]
         dst = slice(offset, offset + count)
         state, action, context, history = self.data[ids].split(self.widths, -1)
@@ -168,32 +158,26 @@ class ActorStarts:
                 raise ValueError("Expected one source index per motion clip")
             self.source_ids = source_ids.to(env.device)
         self.banks = {}
-        for name, enabled in (
-            ("memory", cfg["memory_share"] or cfg["priority_share"]),
-            ("exam", cfg["exam_share"]),
-            ("practice", cfg["exam_share"]),
-            ("deployment", cfg["deployment_share"]),
-        ):
-            if enabled:
-                self.banks[name] = _Bank(cfg["capacity"], env, horizon, self.rng)
+        if cfg["memory_share"] or cfg["priority_share"]:
+            self.banks["memory"] = _Bank(cfg["capacity"], env, horizon, self.rng)
+        self.course = env.curriculum if cfg["exam_share"] else None
+        self.deployment = (
+            DeploymentStream(env, cfg, seed) if cfg["deployment_share"] else None
+        )
 
-    def begin_screen(self) -> Callable[[MotionModelStart], None] | None:
-        """Rebuild only the prediction reservoir for the current policy."""
-        bank = self.banks.get("deployment")
-        if bank is None:
+    def replay_weights(self, updates: int) -> torch.Tensor | None:
+        """Allocate the measured draw between the current exam and practice worlds."""
+        if self.course is None or updates < self.cfg["exam_start"]:
             return None
-        bank.frame.fill_(-1)
-        bank.rank.fill_(-1)
-        return bank.insert
-
-    @torch.no_grad()
-    def record(
-        self, sample: MotionModelStart, exam: torch.Tensor, updates: int
-    ) -> None:
-        """Record measured pre-action states only when the exam mixture is active."""
-        if updates >= self.cfg["exam_start"] and "exam" in self.banks:
-            self.banks["exam"].insert(sample, exam)
-            self.banks["practice"].insert(sample, ~exam)
+        mask = self.course.exam_mask
+        n = mask.sum()
+        p = self.cfg["exam_share"]
+        weights = torch.where(
+            mask, p / n.clamp_min(1), (1 - p) / (len(mask) - n).clamp_min(1)
+        )
+        return torch.where(
+            (n == 0) | (n == len(mask)), torch.ones_like(weights), weights
+        )
 
     def _counts(self, size: int, *shares: float) -> list[int]:
         # Systematic rounding avoids starving small batches without drawing
@@ -281,12 +265,10 @@ class ActorStarts:
             else 0
         )
         real = n - deployment
-        use_exam = cfg["exam_share"] and updates >= cfg["exam_start"]
-        memory, priority, exam, backward, lateral = self._counts(
+        memory, priority, backward, lateral = self._counts(
             real,
             cfg["memory_share"],
             cfg["priority_share"],
-            cfg["exam_share"] if use_exam else 0,
             cfg["backward_share"],
             cfg["lateral_share"],
         )
@@ -301,23 +283,14 @@ class ActorStarts:
             self._directions(
                 start, real - backward - lateral, backward, lateral, uniforms
             )
-        if deployment:
-            banks["deployment"].replace(start, real, deployment)
+        if self.deployment is not None and updates >= cfg["deployment_start"]:
+            self.deployment.replace(start, real, self.horizon)
         if memory + priority:
             banks["memory"].replace(start, 0, memory, source_ids=self.source_ids)
             if priority:
                 banks["memory"].replace(
                     start, memory, priority, 1e-3 + self.risk.square()
                 )
-        offset = memory + priority
-        if use_exam:
-            banks["exam"].replace(start, offset, exam)
-            banks["practice"].replace(
-                start,
-                offset + exam,
-                real - offset - exam - backward - lateral,
-                reserved=backward + lateral if self.direction_rng is not None else 0,
-            )
         return start
 
     def state_dict(self) -> dict:
@@ -330,6 +303,8 @@ class ActorStarts:
         )
         if self.direction_rng is not None:
             state["direction_rng"] = self.direction_rng.get_state()
+        if self.deployment is not None:
+            state["deployment"] = self.deployment.state_dict()
         return state
 
     def validate_state_dict(self, state: dict) -> None:
@@ -347,6 +322,10 @@ class ActorStarts:
             torch.Generator(device=self.rng.device).set_state(
                 state["direction_rng"].cpu()
             )
+        if ("deployment" in state) != (self.deployment is not None):
+            raise ValueError("Incompatible deployment stream")
+        if self.deployment is not None:
+            self.deployment.validate_state_dict(state["deployment"])
         random.Random(0).setstate(state["rounding"])
         for name, bank in self.banks.items():
             bank.validate_state_dict(state["banks"][name])
@@ -360,3 +339,5 @@ class ActorStarts:
         self.risk.copy_(state["risk"])
         for name, bank in self.banks.items():
             bank.load_state_dict(state["banks"][name])
+        if self.deployment is not None:
+            self.deployment.load_state_dict(state["deployment"])

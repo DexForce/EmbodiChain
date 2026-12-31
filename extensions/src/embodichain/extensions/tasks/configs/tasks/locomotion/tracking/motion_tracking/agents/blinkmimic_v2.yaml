@@ -1,4 +1,0 @@
-trainer:
-  gym_config: null
-workflow:
-  preset: blinkmimic_v2

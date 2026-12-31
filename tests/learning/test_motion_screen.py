@@ -104,19 +104,98 @@ def test_screen_preserves_first_peak_and_clip_boundaries(env, batch, segment, pr
     screen = MotionScreen(
         env, model, actor, ScreenCfg(batch=batch, segment=segment, pre_roll=pre_roll)
     )
-    starts = []
-    result = screen.run(starts.append)
+    result = screen.run()
     assert result.risk.tolist() == [0.75, 1.5, 0.25]
     assert result.peak_frame.tolist() == [1, 9, 13]
     assert result.practice_frame.tolist() == [1, 9, 13]
     assert result.body_error.tolist() == [0.1875, 0.375, 0.0625]
     assert not result.risk.requires_grad and not actor.weight.count_nonzero()
     assert actor.training and model.training and model.height.item() == 0
-    assert any(sample.valid.any() for sample in starts)
-    for sample in starts:
-        frames = sample.frame[sample.valid]
-        assert (env.motion.remaining(frames) > 0).all()
-        torch.testing.assert_close(sample.state[sample.valid, 18], frames.float())
+
+
+def test_pre_exam_limits_successors_and_stops_at_the_boundary(env):
+    # The corrupt third successor falls outside the prefix. The second clip
+    # reaches exactly 1 at frame 8, before the worse prediction at frame 9.
+    screen = MotionScreen(
+        env,
+        _LevelRobot(corrupt_frame=3),
+        lambda x: torch.zeros_like(x[:, :1]),
+        ScreenCfg(batch=2, segment=0, prefix_steps=2, near_threshold=0.3),
+    )
+    result = screen.run()
+    assert result.risk.tolist() == [0.75, 1.0, 0.25]
+    assert result.practice_frame.tolist() == [1, 8, 13]
+    selected = torch.tensor([False, True, False])
+    torch.testing.assert_close(
+        screen.run(selected), tuple(field[selected] for field in result)
+    )
+    assert screen.run(torch.zeros_like(selected)).risk.numel() == 0
+    with pytest.raises(ValueError, match="screening schedule"):
+        ScreenCfg(segment=100, prefix_steps=300)
+
+
+def test_pre_exam_runs_only_at_publication_and_reports_full_table(env):
+    from embodichain.data_pipeline.datasets.motion import MotionStartSampler
+    from embodichain.extensions.tasks.locomotion.tracking._components import MethodCfg
+    from embodichain.extensions.tasks.locomotion.tracking._curriculum import (
+        CurriculumCfg,
+        MotionCurriculum,
+    )
+    from embodichain.extensions.tasks.locomotion.tracking._training.practice import (
+        Practice,
+    )
+
+    env.curriculum = MotionCurriculum(
+        MotionStartSampler(env.motion),
+        CurriculumCfg(kind="exam", exam_start=2000),
+        4,
+        torch.Generator().manual_seed(97),
+        profile="test",
+        history_shape=(2, env.task.observation_dim),
+    )
+    method = MethodCfg(
+        screen=ScreenCfg(
+            actor="ema",
+            first=2000,
+            every=500,
+            segment=0,
+            prefix_steps=300,
+            near_threshold=0.3,
+            rotation=8,
+        ),
+        starts=StartCfg(exam_share=0.9),
+    )
+    practice = Practice(
+        dict(
+            method=method.to_dict(),
+            collections=6000,
+            updates_per_collect=1,
+            seed=0,
+            horizon=2,
+            paired_ablation=False,
+        ),
+        env,
+    )
+    model = _LevelRobot()
+
+    def after(step, pending=0):
+        return practice.after(
+            step,
+            skipped=False,
+            pending=pending,
+            select=lambda source: {"ema": lambda x: torch.zeros_like(x[:, :1])}[source],
+            model=model,
+        )
+
+    assert after(1999) is None and after(2000, pending=1) is None
+    full = after(2000)
+    assert full["screened_clips"] == 3 and full["predicted_failures"] == 1
+    assert after(2499) is None
+    # Only the first two clips are near the boundary. At most one of the
+    # following two rotations can include the remaining clip.
+    counts = [after(step)["screened_clips"] for step in (2500, 3000)]
+    assert min(counts) == 2
+    assert practice.starts.risk.tolist() == [0.75, 1.0, 0.25]
 
 
 def test_screen_bounds_initial_pose_and_history_but_keeps_raw_targets(env):
@@ -137,9 +216,7 @@ def test_screen_bounds_initial_pose_and_history_but_keeps_raw_targets(env):
         torch.testing.assert_close(control[:, 0], torch.tensor([-21.0, 2.0]))
         return state
 
-    starts = []
-    MotionScreen(env, model, actor, ScreenCfg(segment=1, pre_roll=0)).run(starts.append)
-    assert starts[0].frame[starts[0].valid].tolist() == [1]
+    MotionScreen(env, model, actor, ScreenCfg(segment=1, pre_roll=0)).run()
 
 
 @pytest.mark.parametrize("transient, peak", [(0.21875, 1), (0.375, 4)])
@@ -182,22 +259,20 @@ def test_practice_targets_first_crossing_even_if_a_later_window_is_worse(env, ba
     assert result.practice_frame[0] == 2
 
 
-def test_nonfinite_prediction_is_local_failure_never_an_actor_start(env):
+def test_nonfinite_prediction_is_local_failure(env):
     screen = MotionScreen(
         env, _LevelRobot(1), lambda x: torch.zeros_like(x[:, :1]), ScreenCfg(segment=0)
     )
-    starts = []
-    result = screen.run(starts.append)
+    result = screen.run()
     assert result.risk.tolist() == [2.0, 1.5, 0.25]
     assert result.peak_frame.tolist() == [1, 9, 13]
     assert torch.isfinite(result.body_error).all()
-    assert starts[0].frame[starts[0].valid].tolist() == [8]
 
 
 def test_training_screen_matches_diagnostics_and_preserves_setpoint_history(
     env, monkeypatch
 ):
-    """Skip unused FK without dropping failed windows, valid starts or action history."""
+    """Skip unused FK without dropping failed windows or action history."""
     cfg = ScreenCfg(batch=3, segment=2, pre_roll=1)
     actor = torch.nn.Linear(
         env.task.observation_dim * 2 + env.task.goal_dim, 1, bias=False
@@ -210,18 +285,24 @@ def test_training_screen_matches_diagnostics_and_preserves_setpoint_history(
     monkeypatch.setattr(
         env.task, "tracking_errors", lambda *_: pytest.fail("Unexpected FK")
     )
-    starts = []
-    result = MotionScreen(env, model, actor, cfg, measure_body=False).run(starts.append)
+    history = []
+
+    def training_actor(obs):
+        width = env.task.observation_dim
+        history.append(obs[:, width : 2 * width])
+        return actor(obs)
+
+    result = MotionScreen(env, model, training_actor, cfg, measure_body=False).run()
     assert result.body_error is None
     torch.testing.assert_close(result.risk, diagnostics.risk, rtol=0, atol=0)
     assert torch.equal(result.peak_frame, diagnostics.peak_frame)
     assert torch.equal(result.practice_frame, diagnostics.practice_frame)
     assert result.risk[0].item() == 2
-    assert any(s.valid.any() for s in starts)
-    for s in starts:
-        expected = s.frame[s.valid].float()
-        torch.testing.assert_close(s.previous_action[s.valid, 0], expected)
-        torch.testing.assert_close(s.history[s.valid, -1, -1], expected)
+    latest = torch.cat(history)
+    assert latest[:, -1].any()
+    # At initialization previous_action is zero. Every later prediction
+    # follows the command exactly, so the stored action equals joint position.
+    assert ((latest[:, -1] == 0) | (latest[:, -1] == latest[:, 0])).all()
 
 
 def _starts(env, frames):
@@ -284,8 +365,6 @@ def test_paired_direction_draws_preserve_other_sources_and_resume(env):
         cfg = StartCfg(
             memory_share=0.125,
             priority_share=0.125,
-            exam_share=0.125,
-            exam_start=0,
             backward_share=backward,
             lateral_share=lateral,
         )
@@ -297,10 +376,7 @@ def test_paired_direction_draws_preserve_other_sources_and_resume(env):
             collections=100,
             updates_per_collect=1,
         )
-        starts = Practice(workflow, env).starts
-        for pool in ("exam", "practice"):
-            starts.banks[pool].insert(_starts(env, [0, 7]))
-        return starts
+        return Practice(workflow, env).starts
 
     plain, baseline, mixed = sampler(0.0, lateral=0), sampler(0.0), sampler(0.25)
     for frames in ([4, 10, 12, 7], [0, 1, 7, 8]):
@@ -325,40 +401,22 @@ def test_paired_direction_draws_preserve_other_sources_and_resume(env):
         assert torch.equal(a, b)
 
 
-def test_start_sources_are_disjoint_and_never_reinsert_imagined_rows(env):
-    cfg = StartCfg(
-        memory_share=0.25,
-        priority_share=0.25,
-        exam_share=0.25,
-        exam_start=2,
-        deployment_share=0.2,
-        deployment_start=3,
-    ).to_dict()
-    starts = ActorStarts(env, cfg, seed=3, horizon=4)
-
-    # Empty banks leave the original measured replay draw intact.
-    def draw(step):
-        return starts.mix(_starts(env, [0] * 10), updates=step)
-
-    assert draw(3).frame.tolist() == [0] * 10
-    for name, frame in (("exam", 1), ("practice", 2), ("deployment", 3)):
-        sample = _starts(env, [frame, 6, -1, 14, 5, 4])
-        sample.history[-2, 0, 0] = torch.nan
-        sample.valid[-1] = False
-        starts.banks[name].insert(sample)
-        sample.frame.zero_()
-        sample.state.zero_()
-    assert draw(1).frame.tolist() == [0] * 10
-    half = draw(2).frame.tolist()
-    assert half[:5] == [0] * 5 and half.count(1) in (2, 3) and set(half[5:]) == {1, 2}
-    mixed = draw(3)
-    assert mixed.frame.tolist() == [0] * 4 + [1] * 2 + [2] * 2 + [3] * 2
-    for field in ("state", "context", "previous_action", "history"):
-        values = getattr(mixed, field).flatten(1)
-        torch.testing.assert_close(
-            values, mixed.frame[:, None].float().expand_as(values)
-        )
-    assert starts.state_dict()["banks"]["memory"]["frames"].tolist() == [0]
+def test_exam_weights_track_active_worlds_without_caching_old_origins(env):
+    env.curriculum = SimpleNamespace(exam_mask=torch.tensor([False, True, True]))
+    starts = ActorStarts(
+        env, StartCfg(exam_share=0.9, exam_start=2).to_dict(), seed=3, horizon=4
+    )
+    assert starts.replay_weights(1) is None
+    torch.testing.assert_close(
+        starts.replay_weights(2), torch.tensor([0.1, 0.45, 0.45])
+    )
+    env.curriculum.exam_mask[2] = False
+    torch.testing.assert_close(
+        starts.replay_weights(3), torch.tensor([0.05, 0.9, 0.05])
+    )
+    env.curriculum.exam_mask.fill_(True)
+    assert torch.equal(starts.replay_weights(4), torch.ones(3))
+    assert not starts.state_dict()["banks"]
 
 
 def test_actor_start_resume_restores_draws_and_rejects_wrong_frame_ownership(env):
@@ -383,60 +441,61 @@ def test_actor_start_resume_restores_draws_and_rejects_wrong_frame_ownership(env
         restored.load_state_dict(saved)
 
 
-def test_prediction_memory_samples_the_whole_clip_and_keeps_short_clips(env):
-    cfg = StartCfg(deployment_share=0.25).to_dict()
-    starts = ActorStarts(env, cfg, seed=123, horizon=4)
-    choices = set()
-    for _ in range(24):
-        store = starts.begin_screen()
-        store(_starts(env, [1, 12]))
-        store(_starts(env, [2]))
-        store(_starts(env, [4, 5]))
-        pool = starts.banks["deployment"]
-        choices.add(int(pool.frame[0]))
-        assert pool.frame[2] == 12
-    assert choices == {1, 2}
-
-
-def test_real_starts_prefer_full_rollouts_and_save_only_populated_slots(env):
-    cfg = StartCfg(exam_share=0.75, exam_start=2, deployment_share=0.25).to_dict()
-    starts = ActorStarts(env, cfg, seed=8, horizon=4)
-    exam = torch.tensor([True, False])
-    starts.record(_starts(env, [0, 7]), exam, updates=1)
-    assert all(
-        bank["rows"].numel() == 0 for bank in starts.state_dict()["banks"].values()
-    )
-    for step in range(6):
-        starts.record(_starts(env, [step, min(7 + step, 10)]), exam, updates=2)
-    saved = starts.state_dict()
-    assert {k: len(v["rows"]) for k, v in saved["banks"].items()} == {
-        "exam": 1,
-        "practice": 1,
-        "deployment": 0,
-    }
-    restored = ActorStarts(env, cfg, seed=42, horizon=4)
-    restored.load_state_dict(saved)
-    frames = restored.mix(_starts(env, [12] * 16), updates=2).frame
-    assert (env.motion.remaining(frames) >= 4).all()
-    assert frames[12:].tolist() == [7] * 4
-
-
-def test_singleton_rounding_keeps_all_active_sources_and_resumes_exactly(env):
+def test_nominal_stream_burns_once_resets_and_resumes_without_polluting_memory(env):
     cfg = StartCfg(
-        exam_share=0.5, exam_start=0, deployment_share=0.25, deployment_start=0
+        memory_share=0.25,
+        deployment_share=0.25,
+        deployment_start=3,
+        deployment_worlds=64,
+        deployment_burn=2,
+        deployment_steps=1,
     ).to_dict()
-    starts = ActorStarts(env, cfg, seed=3, horizon=2)
-    starts.record(_starts(env, [1, 7]), torch.tensor([True, False]), updates=0)
-    starts.begin_screen()(_starts(env, [12]))
-    restored = ActorStarts(env, cfg, seed=9, horizon=2)
-    restored.load_state_dict(starts.state_dict())
 
-    def draw(source):
-        return [source.mix(_starts(env, [0]), step).frame.item() for step in range(64)]
+    def build(seed):
+        starts = ActorStarts(env, cfg, seed=seed, horizon=2)
+        starts.deployment.bind(_LevelRobot(), lambda x: torch.zeros_like(x[:, :1]))
+        return starts
 
-    values = draw(starts)
-    assert set(values) == {1, 7, 12}
-    assert draw(restored) == values
+    starts = build(3)
+    starts.mix(_starts(env, [0] * 32), 2)
+    assert starts.deployment.current is None
+    first = starts.mix(_starts(env, [0] * 32), 3)
+    row = starts.deployment.current
+    # Only the first clip survives three steps. Others must have reset.
+    assert 3 in row.frame and not (set(row.frame.tolist()) & {8, 9, 10, 11, 13})
+    assert (first.frame[:24] == 0).all()
+    assert (env.motion.remaining(first.frame[24:]) >= 2).all()
+    assert starts.state_dict()["banks"]["memory"]["frames"].tolist() == [0]
+    saved = starts.state_dict()
+    restored = build(9)
+    restored.load_state_dict(saved)
+    for step in range(4, 9):
+        a, b = [s.mix(_starts(env, [0] * 32), step) for s in (starts, restored)]
+        for key, value in vars(a).items():
+            torch.testing.assert_close(value, getattr(b, key), rtol=0, atol=0)
+        if step == 4:
+            assert (starts.deployment.current.frame[row.frame == 3] == 4).all()
+    saved["deployment"]["rows"]["frame"][0] = -1
+    with pytest.raises(ValueError, match="deployment stream frames"):
+        restored.load_state_dict(saved)
+
+
+def test_deployment_short_tails_and_nonfinite_steps_keep_measured_starts(env):
+    cfg = StartCfg(
+        deployment_share=1.0,
+        deployment_start=0,
+        deployment_worlds=16,
+        deployment_burn=0,
+        deployment_steps=1,
+    ).to_dict()
+    starts = ActorStarts(env, cfg, seed=9, horizon=7)
+    starts.deployment.bind(
+        _LevelRobot(corrupt_frame=1), lambda x: torch.zeros_like(x[:, :1])
+    )
+    sample = starts.mix(_starts(env, [2] * 8), 0)
+    assert sample.frame.tolist() == [2] * 8
+    assert torch.isfinite(starts.deployment.current.state).all()
+    assert set(starts.deployment.current.frame.tolist()) <= {0, 7, 12}
 
 
 def test_memory_balances_populated_sources_instead_of_clip_counts(env):

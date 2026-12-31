@@ -455,6 +455,70 @@ def test_progress_cost_matches_overlapping_reference_displacements() -> None:
         torch.testing.assert_close(torch.autograd.grad(batched.sum(), actions)[0], grad)
 
 
+def test_imagined_contact_uses_each_clip_floor_and_each_foot_speed() -> None:
+    from types import SimpleNamespace
+    from embodichain.extensions.tasks.locomotion.tracking._contact import (
+        ImaginedContact,
+    )
+
+    env, _ = make_env()
+    qpos = np.zeros((8, 8), dtype=np.float32)
+    qpos[:, 2] = [0.020, 0.037, 0.041, 0.12, 0.1, 0.1, 0.1, 0.1]
+    qpos[:, 6] = 1
+    qvel = np.zeros((8, 7), dtype=np.float32)
+    qvel[5, 0] = 0.5  # Both feet move at the cutoff.
+    qvel[6, 5] = 0.5  # Only the offset tip moves.
+    qvel[7, 2] = 1.0  # Vertical speed is ignored.
+    motion = MotionLibrary(qpos, qvel, [4, 4], ["low", "high"], ["joint"], 50)
+    contact = ImaginedContact(motion, env.task, SimpleNamespace(feet=("base", "tip")))
+    # The low clip's interpolated fifth percentile is 0.02255 m, so 0.037
+    # qualifies. A single global floor would reject the entire high clip.
+    expected = [[1, 1], [1, 1], [0, 0], [0, 0], [1, 1], [0, 0], [1, 0], [1, 1]]
+    torch.testing.assert_close(contact.labels, torch.tensor(expected, dtype=torch.bool))
+
+
+def test_imagined_contact_rewards_stance_without_changing_physical_score() -> None:
+    from types import SimpleNamespace
+    from math import exp
+
+    with pytest.raises(ValueError, match="profile feet"):
+        make_env(task_options=dict(imagined_contact_weight=0.25))
+    env, _ = make_env(
+        profile=SimpleNamespace(feet=("base", "tip")),
+        task_options=dict(imagined_contact_weight=0.25, imagined_contact_height=1.0),
+    )
+    env.reset()
+    ref = env.motion.frame(torch.tensor([1, 7]))
+    state = {k: v.clone() for k, v in ref.items()}
+    state["v"][:, 0] = 0.3
+    state["pos"].requires_grad_()
+    state["v"].requires_grad_()
+    action = torch.zeros(2, 1)
+    physical, terms = env.task.reward(state, ref, action, action)
+    assert "contact" not in terms
+    assert env.task.max_step_reward == pytest.approx(0.1)
+    assert env.task.max_imagined_step_reward == pytest.approx(0.11)
+    # At the sigmoid midpoint, only stance gets the exp(-1) stillness bonus.
+    ref["contact"] = torch.tensor([[1.0, 1.0], [0.0, 0.0]])
+    _, reward, terms, *_ = env._score(
+        pack_robot_state(state),
+        ref,
+        action,
+        action,
+        env.task.links(ref),
+        torch.ones(2, 1),
+    )
+    still = exp(-1.0)
+    expected = 0.25 * torch.tensor([0.75 + still, 0.75])
+    torch.testing.assert_close(terms["contact"], expected)
+    torch.testing.assert_close(reward, physical + 0.02 * expected)
+    position, velocity = torch.autograd.grad(
+        (reward - physical).sum(), (state["pos"], state["v"])
+    )
+    torch.testing.assert_close(position[:, 2], torch.tensor([-0.25, 0.25]))
+    torch.testing.assert_close(velocity[:, 0], torch.tensor([-0.01 * still / 0.3, 0.0]))
+
+
 def test_model_rollout_preserves_early_action_gradient_and_clip_end_validity():
     torch.manual_seed(14)
     env, wm = make_env()
@@ -536,6 +600,8 @@ def test_batched_actor_preserves_rollout_and_policy_gradient(monkeypatch):
                     reference_heading_preview=paired or not hooks,
                     actor_body_errors=paired,
                     critic_tracking_errors=not hooks,
+                    imagined_contact_weight=0.25,
+                    imagined_contact_height=1.23,
                     setpoint_history=True,
                     velocity_feedforward=0.25,
                 )
@@ -1390,7 +1456,10 @@ def test_replay_motion_starts_preserves_order_history_and_draw_budget(
     requests = []
     supplied = []
 
-    def sample_starts(count, length, *, fields=None, generator=None):
+    def sample_starts(
+        count, length, *, fields=None, generator=None, environment_weights=None
+    ):
+        assert environment_weights is None
         requests.append((count, length))
         history = {
             name: value.clone()
@@ -1907,13 +1976,15 @@ def test_partial_reset_keeps_initial_com_and_resamples_other_context() -> None:
         num_envs=3,
         profile=SimpleNamespace(root="pelvis", torso="torso_link"),
         _root_com=torch.zeros(3, 3),
-        _torso_com_initialized=False,
+        _context_initialized=False,
         curriculum=None,
         robot=Mock(),
         sim=Mock(),
         device="cpu",
         get_generator=lambda name: generator,
-        motion_cfg=SimpleNamespace(randomize_com_once=True),
+        motion_cfg=SimpleNamespace(
+            randomize_com_once=True, randomize_friction_once=False
+        ),
         episode_context=SimpleNamespace(_ids=lambda x: x),
         _default_torso_com=torch.zeros(3, 1, 7),
         _com_offset=torch.zeros(3, 3),
@@ -1939,16 +2010,25 @@ def test_partial_reset_keeps_initial_com_and_resamples_other_context() -> None:
     ):
         assert torch.equal(old[[0, 2]], new[[0, 2]]) and not torch.equal(old[1], new[1])
     assert not env._root_com.any()
-    env._torso_com_initialized = False
-    env.curriculum = SimpleNamespace(nominal_rows=2)
-    randomize_motion_context(env, torch.arange(3))
+    env._context_initialized = False
+    env.motion_cfg.randomize_friction_once = True
+    env.curriculum = SimpleNamespace(exam_mask=torch.tensor([False, True, True]))
+    env._friction.zero_()
+    randomize_motion_context(env, torch.tensor([2]))
     initial = env._com_offset.clone()
-    assert not initial[:2].any() and initial[2].any()
+    friction = env._friction.clone()
+    assert initial.any(dim=1).all() and (friction >= 0.3).all()
     torch.testing.assert_close(
         env.robot.set_com_pose.call_args.args[0][:, 0, :3], initial
     )
+    biases = env.position_action.position_bias.clone()
+    env.sim.reset_mock()
     randomize_motion_context(env, torch.tensor([1]))
-    assert torch.equal(initial, env._com_offset)
+    assert torch.equal(initial, env._com_offset) and torch.equal(
+        friction, env._friction
+    )
+    assert not torch.equal(biases[1], env.position_action.position_bias[1])
+    env.sim.prepare.assert_not_called()
     env.motion_cfg.randomize_com_once = False
     env.profile.root = env.profile.torso
     randomize_motion_context(env, torch.tensor([0]))
