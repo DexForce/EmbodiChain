@@ -47,6 +47,99 @@ embodichain preview-robot --robot CobotMagicV70 --viser
 embodichain preview-robot --robot DH_AG95 --viser
 ```
 
+Both PGC-140-50 models open at 0 m and close at 0.025 m. Positive
+displacement moves each finger toward the other. Existing callers that
+previously reversed the two commands should remove that workaround.
+
+## Standalone hands for GraspValidator
+
+Pass the prepared hand object to retain its contact frame and physical
+settings. This matters for embedded hands. Loading a subtree by its catalog
+name reads the static joint description and skips model-specific pad settings.
+Select the side when building the hand. Leave `variant` unset on the validator
+when passing an object.
+
+```python
+from embodichain.extensions.robots import ChangingTekCTM2F110Cfg
+from embodichain.lab.sim.affordance.grasp.grasp_validation import GraspValidator
+
+hand = ChangingTekCTM2F110Cfg.standalone_gripper()
+validator = GraspValidator(object_cfg, hand, num_envs=len(poses), physics="newton")
+try:
+    results = validator.validate(poses)
+finally:
+    validator.close()
+```
+
+Here `object_cfg` is a dynamic `RigidObjectCfg` and `poses` contains one
+object-relative TCP transform per arena. Use `physics="default"` for PhysX.
+The default trial uses the hand's full grasp command. To target an unloaded
+contact distance, pass one width in metres per arena as `open_length`.
+
+| Hand | Configuration from `embodichain.extensions.robots` |
+| --- | --- |
+| G2 OmniPicker | `AgibotG2Cfg.standalone_gripper("left")` or `"right"` |
+| ZH CTM2F110 | `ChangingTekCTM2F110Cfg.standalone_gripper()` |
+| SO101 | `SO101FollowerCfg.standalone_gripper()` |
+| CobotMagic V100 | `CobotMagicV100GripperCfg.from_dict({})` |
+| Tianji Marvin | `TianjiMarvinGripperCfg.from_dict({"variant": "left"})` or `"right"` |
+| CobotMagic V70 | `CobotMagicV70Cfg.standalone_gripper()` |
+| AgileX AGX | `AgxGripperCfg.standalone_gripper()` |
+| DH AG95 | `DHAG95Cfg.standalone_gripper()` |
+| DH PGC | `DHPGC14050Cfg.standalone_gripper()` or `DHPGC14050MCfg.standalone_gripper(physics=physics)` |
+| WHEELTEC FA2F | `WheelTecFA2FCfg.standalone_gripper()` |
+
+The G2 TCP is 128 mm along the hand's Z axis. Gap calibration samples the
+flatter pad surfaces at 100 mm along Z and measures separation along Y.
+The ZH TCP is 173 mm along Z and closure is along X. The AG95 contact
+frame is at (40.5, 14.3, 173) mm in the hand base. A grasp too close to
+the base can hold the object between the inner knuckles while the pads stay
+clear of it. The validator requires contact on both pads.
+
+The G2 and ZH validation hands use higher drive gains to maintain contact under the
+smaller preload of width-based grasps. These settings apply only to the
+independent hand. AGX, AG95 and ZH use stiffer Newton mimic constraints
+on the independent hand to keep the followers aligned with the drive.
+
+Joint-space catalog entries keep their original mount frames. The standalone
+factories supply measured frames for physical validation without registering
+a grasp generator. Tianji's independent sliders use 0.064 kg of simulated joint
+inertia to match the finger scale in the Tianji embodiment.
+
+The long-finger PGC uses `DH_PGC_140_50_M_visacd_v1.zip` with six hulls per
+finger. The original model used the short fingers' inertial properties.
+Integrating the long finger meshes at the same estimated density of
+1,000 kg/m³ gives 17.85 g per finger and a center of mass 21.73 mm along
+its local Z axis. These values and the FA2F inertial properties below
+are simulation estimates.
+
+For the long fingers, pass the same `physics` value to the hand factory
+and the validator. It defaults to `"default"`. PhysX needs higher preload
+to resist slip. MuJoCo uses a lower closing force and higher pad friction
+to limit rotation during the hold.
+
+```python
+from embodichain.extensions.robots import DHPGC14050MCfg
+
+physics = "newton"
+hand = DHPGC14050MCfg.standalone_gripper(physics=physics)
+validator = GraspValidator(object_cfg, hand, num_envs=len(poses), physics=physics)
+try:
+    results = validator.validate(poses)
+finally:
+    validator.close()
+```
+
+The WheelTec FA2F preset uses the `WheelTecFA2F_visacd_v1.zip` archive.
+The original visual meshes are unchanged. The base has six collision hulls
+and each finger has four. The inertial estimates use 1,000 kg/m³ for
+the solid collision pieces, giving a 143 g base and two 42.5 g fingers.
+The standalone hand limits closing torque to 0.5 N·m.
+
+For Robotiq ARG2F-85, ARG2F-140, PGI and Pika, pass the catalog ID directly.
+Use a new output directory for independent Newton labels or benchmarks
+computed with earlier contact settings.
+
 ## Override pad contacts
 
 In the `RobotiqArg2F85`, `ZH_CTM2F110` and `AgibotG2` presets, a custom

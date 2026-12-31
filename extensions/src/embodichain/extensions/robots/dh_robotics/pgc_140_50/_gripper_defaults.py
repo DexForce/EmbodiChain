@@ -30,8 +30,9 @@ def get_gripper_defaults(variant: str | None = None) -> dict[str, object]:
         asset_path="DH_PGC_140_50/DH_PGC_140_50.urdf",
         root_link="base_link",
         joint_limits={"finger1_joint": [0.0, 0.025], "finger2_joint": [0.0, 0.025]},
-        open_positions={"finger1_joint": 0.025, "finger2_joint": 0.025},
-        close_positions={"finger1_joint": 0.0, "finger2_joint": 0.0},
+        # Both prismatic axes point inward. Each finger travels 25 mm to close.
+        open_positions={"finger1_joint": 0.0, "finger2_joint": 0.0},
+        close_positions={"finger1_joint": 0.025, "finger2_joint": 0.025},
         effort=140.0,
         velocity=1.0,
     )
@@ -46,8 +47,8 @@ def get_pgc_140_50_m_defaults(variant: str | None = None) -> dict[str, object]:
         asset_path="DH_PGC_140_50_M/DH_PGC_140_50_M.urdf",
         root_link="base_link",
         joint_limits={"FINGER1": [0.0, 0.025], "FINGER2": [0.0, 0.025]},
-        open_positions={"FINGER1": 0.025, "FINGER2": 0.025},
-        close_positions={"FINGER1": 0.0, "FINGER2": 0.0},
+        open_positions={"FINGER1": 0.0, "FINGER2": 0.0},
+        close_positions={"FINGER1": 0.025, "FINGER2": 0.025},
         effort=140.0,
         velocity=1.0,
     )

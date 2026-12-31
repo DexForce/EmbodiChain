@@ -240,6 +240,15 @@ calibration. Those descriptions leave both opening bounds and the contact frame
 unset and declare no grasp generators. A grasp-generator declaration still
 requires the complete contact geometry.
 
+For independent physical trials, selected presets expose `standalone_gripper()`
+with the measured pad frame and no assembly-specific initial joint order.
+The joint-space catalog stays uncalibrated. For embedded subtrees such as
+SO101, V100 and Tianji pass the prepared configuration to `GraspValidator`.
+Loading by name consumes the static hand description and skips model-owned
+contact overrides. Pass the validator’s `physics` value to the long-finger
+`DHPGC14050MCfg.standalone_gripper` to select its closing force.
+See the [standalone hand examples](../../../docs/source/guides/parallel_jaw_grippers.md#standalone-hands-for-graspvalidator).
+
 In `utility/gripper_geometry.py`, `GripperOpeningCalibration.from_gripper` loads
 the inverse gap table for a catalog hand or configuration. A miss prepares
 the hand in a separate process so DexSim leaves the caller's renderer unchanged.

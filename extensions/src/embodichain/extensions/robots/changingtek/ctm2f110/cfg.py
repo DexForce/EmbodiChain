@@ -23,20 +23,40 @@ import re
 
 from embodichain.utils import configclass
 
-from ..._native_urdf import _NativeJointSpaceGripperCfg
+from ..._gripper_pads import _ValidationJawCfg
 from ._gripper_defaults import get_gripper_defaults
 
 __all__ = ["ChangingTekCTM2F110Cfg"]
 
 
 @configclass
-class ChangingTekCTM2F110Cfg(_NativeJointSpaceGripperCfg):
+class ChangingTekCTM2F110Cfg(_ValidationJawCfg):
     """Configure the ChangingTek CTM2F110 using native joint-space commands."""
 
     @classmethod
     def get_gripper_defaults(cls, variant: str | None = None) -> dict[str, object]:
         """Return the authored joint-space defaults without asset access."""
         return get_gripper_defaults(variant)
+
+    @classmethod
+    def standalone_gripper(cls) -> ChangingTekCTM2F110Cfg:
+        """Build the CTM2F110 hand for physical grasp validation.
+
+        Returns:
+            The native hand with a TCP between the opposing pads, 173 mm
+            along the base Z axis. The fingers close along the base X axis.
+        """
+        # Width-targeted closure has much less remaining stroke than a full
+        # grasp. Maintain preload and cap full-stroke squeezing torque.
+        hand = cls._validation_hand(
+            ("left_pad", "right_pad"),
+            (0.0, 0.0, 0.173),
+            opening_range=(0.001, 0.096),
+            drive={"stiffness": 2.5, "damping": 0.16, "max_effort": 0.45},
+        )
+        hand.root_props.newton_mimic_solref = (0.005, 1.0)
+        hand.root_props.newton_mimic_solimp = (0.999, 0.9999, 0.001, 0.5, 2.0)
+        return hand
 
     def _build_defaults(self, init_dict: dict[str, object] | None = None) -> None:
         """Keep the pad contact response local to this hand and overridable."""

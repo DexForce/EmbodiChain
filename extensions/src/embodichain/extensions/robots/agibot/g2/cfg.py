@@ -22,6 +22,8 @@ from collections.abc import Mapping
 from typing import TYPE_CHECKING, Any
 
 import re
+import xml.etree.ElementTree as ET
+
 import torch
 
 from embodichain.data import get_data_path
@@ -31,6 +33,7 @@ from embodichain.lab.sim.cfg import (
     LinkPhysicsOverrideCfg,
     NewtonCollisionPropertiesCfg,
     NewtonRigidBodyMaterialCfg,
+    ParallelJawGripperCfg,
     RigidBodyPhysicsCfg,
     RobotCfg,
 )
@@ -84,6 +87,82 @@ class AgibotG2Cfg(RobotCfg):
         cfg._build_defaults(init_dict)
         cfg._prepare_effort_overrides(init_dict)
         return merge_robot_cfg(cfg, init_dict)
+
+    @classmethod
+    def standalone_gripper(cls, variant: str) -> ParallelJawGripperCfg:
+        """Build one OmniPicker for physical grasp validation.
+
+        Args:
+            variant: Mounted hand to extract, either ``"left"`` or ``"right"``.
+
+        Returns:
+            The native eight-joint hand with standalone leader gains and
+            the original pad contacts and follower settings.
+
+        Raises:
+            ValueError: The requested side is unknown.
+        """
+        from embodichain.data.urdf import materialize_urdf_subtree
+        from embodichain.lab.sim.utility.gripper_binding import _native_joint_drives
+
+        if variant not in ("left", "right"):
+            raise ValueError("OmniPicker variant must be 'left' or 'right'.")
+        robot = cls.from_dict({})
+        prefix = f"gripper_{variant[0]}_"
+        root = prefix + "base_link"
+        path = materialize_urdf_subtree(robot.fpath, root)
+        tree = ET.parse(path)
+        names = robot.control_parts[f"{variant}_eef"]
+        drives = _native_joint_drives(
+            robot.joint_drive_props,
+            [joint for group in robot.control_parts.values() for joint in group],
+            robot.control_parts,
+            {name: name for name in names},
+        )
+        # On the independent stage a width-based command leaves little
+        # travel for preload. Increase only the leader gain and preserve its
+        # damping ratio. The mounted drive and all followers stay unchanged.
+        drives["stiffness"][names[0]] = 12.0
+        drives["damping"][names[0]] = 0.45
+        # All seven followers mimic the first joint directly in the G2 URDF.
+        limit = tree.find(f"joint[@name='{names[0]}']/limit")
+        opened = {names[0]: float(limit.attrib["lower"])}
+        for name in names[1:]:
+            mimic = tree.find(f"joint[@name='{name}']/mimic")
+            opened[name] = opened[names[0]] * float(mimic.attrib["multiplier"])
+
+        return ParallelJawGripperCfg(
+            uid=f"G2{variant.title()}",
+            model_id=f"g2_{variant}",
+            variant=variant,
+            fpath=str(path),
+            root_link=root,
+            min_opening_width=0.013,
+            max_opening_width=0.087,
+            collision_links=tuple(
+                link.attrib["name"] for link in tree.findall("link[collision]")
+            ),
+            pad_links=(prefix + "inner_link4", prefix + "outer_link4"),
+            control_parts={"eef": names},
+            solver_cfg={},
+            joint_commands={"open": opened, "grasp": dict.fromkeys(names, 0.0)},
+            root_props=robot.root_props,
+            link_attrs=robot.link_attrs,
+            joint_drive_props=JointDrivePropertiesCfg.from_dict(drives),
+            default_root_from_tcp=[
+                [1.0, 0.0, 0.0, 0.0],
+                [0.0, 1.0, 0.0, 0.0],
+                [0.0, 0.0, 1.0, 0.128],
+                [0.0, 0.0, 0.0, 1.0],
+            ],
+            # Measure the gap along base Y on the flatter proximal pad surfaces.
+            root_from_contact_frame=[
+                [0.0, -1.0, 0.0, 0.0],
+                [1.0, 0.0, 0.0, 0.0],
+                [0.0, 0.0, 1.0, 0.100],
+                [0.0, 0.0, 0.0, 1.0],
+            ],
+        )
 
     def _prepare_effort_overrides(self, init_dict: dict[str, Any]) -> None:
         """Let explicit caller rules replace the selected model effort caps."""

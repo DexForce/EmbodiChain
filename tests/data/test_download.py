@@ -382,7 +382,10 @@ def test_standard_w1_v030_asset_is_discoverable_without_downloading(
 EEF_ARCHIVES = {
     "DH_PGC_140_50": ("DH_PGC_140_50.zip", "c2a642308a76e99b1b8b7cb3a11c5df3"),
     "DH_PGI_140_80": ("DH_PGI_140_80_v2.zip", "9a30c35ff580db39942a81c4e4a1c61b"),
-    "DH_PGC_140_50_M": ("DH_PGC_140_50_M.zip", "3a9ab5f32639e03afb38dc033b44bb62"),
+    "DH_PGC_140_50_M": (
+        "DH_PGC_140_50_M_visacd_v1.zip",
+        "89b6a7600ec86e01b673b8b1bcb0469d",
+    ),
     "DH_AG95": ("DH_AG95.zip", "34b6f3c2f649697ea7f12814b6a50529"),
     "ZH_CTM2F110": ("ZH_CTM2F110_inertia_v1.zip", "0593d6ec2d9f46bbb0795f8f8448a797"),
     "BrainCoHandRevo1": (
@@ -392,7 +395,7 @@ EEF_ARCHIVES = {
     "InspireHand": ("InspireHand.zip", "c60132a6f03866fb021cca5b6d72845e"),
     "Robotiq": ("Robotiq_V3.zip", "d1255635da8021c16bd66c7d4c22d380"),
     "Robotiq2F85": ("Robotiq2F85.zip", "53ecbf2c953f43f1134aa7223e592292"),
-    "WheelTecFA2F": ("WheelTecFA2F.zip", "feaf13f25b1c6ce58d011b1f2fa72f58"),
+    "WheelTecFA2F": ("WheelTecFA2F_visacd_v1.zip", "21ca1119d650b752829edac6becd5dc6"),
     "PikaGripper": ("PikaGripper.zip", "8a9d0779e7dbfa7bf5d4713175df014e"),
     "SharpaWave": ("SharpaWaveV1.zip", "6a03c433d16cfc307e0c8dda2b70006e"),
     "WujiHand": ("WujiHandV2.zip", "d00115e853cfe0e9c4b096c26740354b"),
@@ -474,6 +477,8 @@ def test_eef_download_descriptors_and_cache_prefix_are_preserved(
             "DH_PGI_140_80": "DH_PGI_140_80_v2",
             "Robotiq": "Robotiq_V3",
             "ZH_CTM2F110": "ZH_CTM2F110_inertia_v1",
+            "DH_PGC_140_50_M": "DH_PGC_140_50_M_visacd_v1",
+            "WheelTecFA2F": "WheelTecFA2F_visacd_v1",
         }.get(name, name)
         assert prefix == expected_prefix
         assert list(descriptor.urls) == expected_urls

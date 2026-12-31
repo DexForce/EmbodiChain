@@ -20,17 +20,34 @@ from __future__ import annotations
 
 from embodichain.utils import configclass
 
-from ..._native_urdf import _NativeJointSpaceGripperCfg
+from ..._gripper_pads import _ValidationJawCfg
 from ._gripper_defaults import get_gripper_defaults
 
 __all__ = ["WheelTecFA2FCfg"]
 
 
 @configclass
-class WheelTecFA2FCfg(_NativeJointSpaceGripperCfg):
+class WheelTecFA2FCfg(_ValidationJawCfg):
     """Configure the WHEELTEC FA2F using native joint-space commands."""
 
     @classmethod
     def get_gripper_defaults(cls, variant: str | None = None) -> dict[str, object]:
         """Return the authored joint-space defaults without asset access."""
         return get_gripper_defaults(variant)
+
+    @classmethod
+    def standalone_gripper(cls) -> WheelTecFA2FCfg:
+        """Build a validation hand with its TCP between the rotating fingers."""
+        # The long rotating fingers need limited closing torque once their
+        # planar faces contact the target, even with a full-stroke command.
+        return cls._validation_hand(
+            ("gripper_left_finger_1", "gripper_right_finger_1"),
+            (0.0, 0.0, 0.110),
+            opening_range=(0.023, 0.048),
+            drive={
+                "stiffness": 1.5,
+                "damping": 0.07,
+                "max_effort": 0.5,
+                "armature": 0.0003,
+            },
+        )

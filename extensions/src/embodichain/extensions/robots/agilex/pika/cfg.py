@@ -42,6 +42,7 @@ if TYPE_CHECKING:
 
 from embodichain.lab.sim.cfg.gripper import ParallelJawGripperCfg
 from embodichain.utils import configclass
+from ..._gripper_pads import _parallel_pad_contacts
 from ._gripper_defaults import get_gripper_defaults
 
 __all__ = ["PikaGripperCfg"]
@@ -55,3 +56,8 @@ class PikaGripperCfg(ParallelJawGripperCfg):
     def get_gripper_defaults(cls, variant: str | None = None) -> dict[str, object]:
         """Return model-owned data without resolving the source asset."""
         return get_gripper_defaults(variant)
+
+    def _build_defaults(self, init_dict: dict | None = None) -> None:
+        super()._build_defaults(init_dict)
+        if self.pad_links and "link_attrs" not in (init_dict or {}):
+            self.link_attrs = _parallel_pad_contacts(self.pad_links)

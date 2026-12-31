@@ -169,6 +169,40 @@ def test_g2_roundtrip_and_local_overrides_do_not_download(
 
 
 @pytest.mark.no_sim
+def test_standalone_omnipickers_keep_the_native_stroke_and_pad_frames(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    # Only the joint tree is needed. Keep the subtree extraction offline.
+    tree = ET.parse(_URDF)
+    for mesh in tree.iter("mesh"):
+        mesh.set("filename", str(_URDF.with_name("inner_link2_visacd.obj")))
+    path = tmp_path / "g2.urdf"
+    tree.write(path)
+    monkeypatch.setattr(g2, "get_data_path", lambda _: str(path))
+    for side, prefix in (("left", "gripper_l_"), ("right", "gripper_r_")):
+        hand = AgibotG2Cfg.standalone_gripper(side)
+        links = ET.parse(hand.fpath).findall("link")
+        assert all(link.get("name").startswith(prefix) for link in links)
+        assert set(hand.pad_links) <= set(hand.collision_links)
+        assert hand.default_root_from_tcp[2][3] == 0.128
+        assert hand.root_from_contact_frame[2][3] == 0.100
+        assert np.array_equal(
+            np.asarray(hand.root_from_contact_frame)[:3, 0], [0, 1, 0]
+        )
+        leader, *followers = hand.control_parts["eef"]
+        assert len(followers) == 7
+        assert hand.joint_drive_props.stiffness[leader] == 12.0
+        assert hand.joint_drive_props.damping[leader] == 0.45
+        opened = hand.joint_commands["open"]
+        assert opened[leader] == pytest.approx(-np.pi / 4)
+        for name in followers:
+            mimic = tree.find(f"joint[@name='{name}']/mimic")
+            assert opened[name] == pytest.approx(
+                opened[leader] * float(mimic.get("multiplier"))
+            )
+
+
+@pytest.mark.no_sim
 def test_g2_link_inertias_are_physically_admissible() -> None:
     """Source-invalid tensors must not trigger the importer's tiny fallback."""
     lock = json.loads(_URDF.with_name("source.lock.json").read_text())

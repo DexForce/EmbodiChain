@@ -98,6 +98,94 @@ def test_native_joint_space_grippers_do_not_declare_grasp_geometry(
             assert lo <= position <= hi
 
 
+@pytest.mark.slow
+@pytest.mark.parametrize(
+    "name",
+    [
+        "ZH_CTM2F110",
+        "CobotMagicV70",
+        "AgxGripper",
+        "DH_AG95",
+        "DH_PGC_140_50",
+        "DH_PGC_140_50_M",
+        "WheelTecFA2F",
+    ],
+)
+def test_joint_space_hand_can_be_staged_without_changing_its_native_commands(
+    name: str,
+) -> None:
+    from embodichain.robot_registry import resolve_robot_cfg
+
+    native = resolve_robot_cfg(name, {})
+    hand = type(native).standalone_gripper()
+    assert hand.joint_commands == native.joint_commands
+    assert native.init_qpos_joint_names == native.control_parts["eef"]
+    assert hand.init_qpos is None and hand.init_qpos_joint_names is None
+    assert len(hand.pad_links) == 2
+    assert set(hand.pad_links) <= set(hand.collision_links)
+    assert hand.root_from_contact_frame[2][3] > 0
+    assert type(hand).from_dict(hand.to_dict()).to_dict() == hand.to_dict()
+
+
+@pytest.mark.slow
+def test_pgc_long_finger_preload_is_local_to_the_validation_backend() -> None:
+    from embodichain.extensions.robots import DHPGC14050MCfg
+
+    default = DHPGC14050MCfg.standalone_gripper()
+    newton = DHPGC14050MCfg.standalone_gripper(physics="newton")
+    assert default.joint_commands == newton.joint_commands
+    assert default.root_from_contact_frame == newton.root_from_contact_frame
+    assert newton.joint_drive_props.stiffness < default.joint_drive_props.stiffness
+    assert (
+        default.link_attrs["jaw_contacts"].attrs.material_props.dynamic_friction is None
+    )
+    assert (
+        newton.link_attrs["jaw_contacts"].attrs.material_props.dynamic_friction == 1.25
+    )
+    assert DHPGC14050MCfg.from_dict(newton.to_dict()).to_dict() == newton.to_dict()
+
+
+@pytest.mark.parametrize("name", ["DH_PGC_140_50", "DH_PGC_140_50_M"])
+def test_pgc_inward_prismatic_axes_open_at_zero(name: str) -> None:
+    commands = resolve_gripper_defaults(name)["joint_commands"]
+    assert list(commands["open"].values()) == [0.0, 0.0]
+    assert list(commands["grasp"].values()) == [0.025, 0.025]
+
+
+@pytest.mark.parametrize(
+    "name,variant",
+    [
+        ("CobotMagicV100Gripper", None),
+        ("DHPGI14080", None),
+        ("PikaGripper", None),
+        ("TianjiMarvinGripper", "left"),
+        ("TianjiMarvinGripper", "right"),
+    ],
+)
+def test_standalone_pad_contacts_respect_explicit_physics(
+    name: str, variant: str | None, tmp_path: Path
+) -> None:
+    from embodichain.robot_registry import resolve_robot_cfg
+
+    path = tmp_path / "hand.urdf"
+    path.write_text('<robot name="hand"><link name="base"/></robot>')
+    source = {"fpath": str(path)}
+    hand = resolve_robot_cfg(name, source, variant=variant)
+    contacts = hand.link_attrs["jaw_contacts"]
+    assert tuple(contacts.link_names_expr) == tuple(hand.pad_links)
+    assert contacts.attrs.collision_props.condim == 4
+    assert contacts.attrs.material_props.torsional_friction == 0.01
+    if name == "TianjiMarvinGripper":
+        assert hand.joint_drive_props.armature == 0.064
+    custom = resolve_robot_cfg(
+        name,
+        {**source, "link_attrs": None, "joint_drive_props": {"armature": 0.02}},
+        variant=variant,
+    )
+    assert custom.link_attrs is None
+    assert custom.joint_drive_props.armature == 0.02
+
+
 def test_zh_full_close_drive_and_pad_overrides_are_model_local(tmp_path: Path) -> None:
     from embodichain.robot_registry import resolve_robot_cfg
 
