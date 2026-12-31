@@ -131,6 +131,18 @@ _DEPLOYMENTS = {
         "task_program_repeated_pick_place",
         "ur5_dh_pgi_140_80",
     ),
+    Path("tasks/manipulation/repeated_pick_place/task.ur10_dh_pgc_140_50_m.yaml"): (
+        "repeated_cube_pick_place",
+        "task_program_repeated_pick_place",
+        "ur10_dh_pgc_140_50_m",
+    ),
+    Path(
+        "tasks/manipulation/repeated_pick_place/task.ur10_dh_pgc_140_50_m.dexuni.yaml"
+    ): (
+        "repeated_cube_pick_place",
+        "task_program_repeated_pick_place",
+        "ur10_dh_pgc_140_50_m",
+    ),
     Path("tasks/manipulation/repeated_pick_place/task.franka.yaml"): (
         "repeated_cube_pick_place",
         "task_program_repeated_pick_place",
@@ -434,6 +446,7 @@ _RESOURCE_PATHS = frozenset(
         Path("components/embodiments/franka_panda.yaml"),
         Path("components/embodiments/tianji_marvin.yaml"),
         Path("components/embodiments/ur5_dh_pgi_140_80.yaml"),
+        Path("components/embodiments/ur10_dh_pgc_140_50_m.yaml"),
         Path("tasks/manipulation/hand_over/env.yaml"),
         Path("tasks/manipulation/hand_over/README.md"),
         Path("tasks/manipulation/hand_over/envs/tabletop.default.yaml"),

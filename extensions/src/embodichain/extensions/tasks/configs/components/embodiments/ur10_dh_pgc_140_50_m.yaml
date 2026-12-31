@@ -1,0 +1,79 @@
+embodiment_id: ur10_dh_pgc_140_50_m
+
+simulation:
+  class_type: URRobot
+  robot_type: ur10
+  uid: UR10
+  urdf_cfg:
+    fname: ur10_dh_pgc_140_50_m
+    component_prefix: {hand: pgc_}
+  root_props:
+    min_position_iters: 32
+    min_velocity_iters: 8
+    newton_mimic_solref: [0.005, 1.0]
+    newton_mimic_solimp: [0.95, 0.99, 0.001, 0.5, 2.0]
+  joint_drive_props:
+    armature:
+      Joint4: 0.03
+      pgc_FINGER[12]: 0.04
+    # Name both yaw axes at the UR defaults so the Newton deployment can
+    # tune them independently of the loaded shoulder and elbow.
+    stiffness:
+      Joint1: 10000.0
+      Joint6: 10000.0
+      pgc_FINGER1: 1800.0
+      pgc_FINGER2: 1800.0
+    damping:
+      Joint1: 1000.0
+      Joint6: 1000.0
+      pgc_FINGER1: 50.0
+      pgc_FINGER2: 50.0
+sensor:
+  - sensor_type: Camera
+    uid: cam_overhead
+    width: 320
+    height: 240
+    intrinsics: [250.0, 250.0, 160.0, 120.0]
+    extrinsics:
+      eye: [-0.50, -0.90, 0.88]
+      target: [-0.50, 0.10, 0.20]
+      up: [0.0, 0.0, 1.0]
+skill_profile:
+  contract_id: single_arm_parallel_gripper
+  profile_id: ur10_dh_pgc_140_50_m
+  evaluation_links:
+    first_grasp_finger: pgc_finger1
+    second_grasp_finger: pgc_finger2
+  resources:
+    - resource_id: primary_manipulator
+      endpoints:
+        - endpoint_id: motion
+          control_part: arm
+          capabilities:
+            - kinematics.batch_inverse
+            - motion.cartesian_pose
+            - kinematics.forward
+        - endpoint_id: grasp
+          control_part: eef
+          capabilities:
+            - interaction.grasp
+          command_preset: parallel_jaw_commands
+          gripper: eef
+  command_presets: []
+  runtime_services:
+    grasp_pose_generators:
+      eef:
+        kind: antipodal_parallel_jaw
+        sample_count: 1000
+        point_spacing: 0.012
+        filter_ground_collision: false
+grippers:
+  eef:
+    class_type: DH_PGC_140_50_M
+    variant: antipodal
+    mode: mounted
+    motion_part: arm
+    control_part: eef
+    component_type: hand
+    control_joint_names:
+      - FINGER1

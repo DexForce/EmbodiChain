@@ -66,15 +66,27 @@ Select a deployment in the task catalog to choose the physics backend.
 | Task | Robot and gripper | Default | Newton with DexUni MuJoCo |
 | --- | --- | --- | --- |
 | `workspace_pose_pick_place` | UR3e + DH PGI-140-80 | `ur3e` | `ur3e_dexuni` |
+| `repeated_pick_place` | UR10 + DH PGC-140-50-M | `ur10_dh_pgc_140_50_m` | `ur10_dh_pgc_140_50_m_dexuni` |
 | `repeated_pick_place` | Dual UR10 + Robotiq 2F-140 | `dual_ur10_robotiq_arg2f_140` | `dual_ur10_robotiq_arg2f_140_dexuni` |
 | `repeated_pick_place` | Dual UR10 + Robotiq 2F-140 (GenSim) | `dual_ur10_robotiq_arg2f_140_gensim` | `dual_ur10_robotiq_arg2f_140_gensim_dexuni` |
 
+The single UR10 mounts the long-finger PGC with the
+[`antipodal` variant](/guides/parallel_jaw_grippers.md).
+Both deployments use the original scenes, an 80 mm approach and a five-step
+hold after closing. On Newton, the planner favors shorter joint travel among
+reachable sampled grasps. Lower gains on Joint1 and Joint6 smooth the loaded
+turn. The controller drives `FINGER1` and the URDF mimic constraint moves
+`FINGER2`. The pads use rolling friction. Independent grasp validation uses
+MuJoCo multi-point contacts to keep the cube supported.
+The program plans three successive cube transfers. For physical validation,
+check the simulated cube pose after each lift and release because
+`trajectory_open_loop` projects the grasp and release effects.
+
 The UR3e deployments place the cube and goal within the shorter arm's reach
 and use an 80 mm vertical approach. The dual UR10 deployments use the left
-arm for three successive pick-and-place cycles.
-
-All six deployments use 25 Hz control. The three Newton deployments run four
-10 ms simulation steps per command with 32 MuJoCo substeps each.
+arm for three successive pick-and-place cycles. The UR3e and dual UR10
+deployments use 25 Hz control. On Newton they run four 10 ms simulation
+steps per command with 32 MuJoCo substeps each.
 
 Both existing dual UR10 Default deployments (standard and GenSim) now use
 two native substeps per 2.5 ms simulation step, up from one. This doubles

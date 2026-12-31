@@ -305,6 +305,32 @@ def test_ur_grasp_deployments_isolate_dexuni_contacts_and_preserve_control_rate(
     assert default.rigid_object[0].attrs.collision_props is None
 
 
+def test_ur10_pgc_isolates_newton_follower_and_pad_settings() -> None:
+    """The uncommanded MuJoCo follower must not drive the jaws open."""
+    root = Path("tasks/manipulation/repeated_pick_place")
+    deployments = _read_payload(root / "catalog.yaml")["deployments"]
+    for suffix, backend in (("", DefaultPhysicsCfg), ("_dexuni", NewtonPhysicsCfg)):
+        deployment = deployments["ur10_dh_pgc_140_50_m" + suffix]
+        _, cfg = _configure_packaged_environment(root / deployment["config"])
+        assert isinstance(cfg.sim_cfg.physics_cfg, backend)
+        assert cfg.robot.control_parts["eef"] == ["pgc_FINGER1"]
+        pads = (cfg.robot.link_attrs or {}).get("pads")
+        if backend is NewtonPhysicsCfg:
+            assert pads.attrs.collision_props.condim == 6
+            assert pads.attrs.material_props.rolling_friction > 0
+        else:
+            assert pads is None
+        drive = cfg.robot.joint_drive_props
+        for gains in (drive.stiffness, drive.damping):
+            assert gains["pgc_FINGER1"] > 0
+            if backend is NewtonPhysicsCfg:
+                assert gains["pgc_FINGER2"] == 0
+                assert 0 < gains["Joint1"] == gains["Joint6"] < gains["arm"]
+            else:
+                assert gains["pgc_FINGER2"] == gains["pgc_FINGER1"]
+                assert gains["Joint1"] == gains["Joint6"] == gains["arm"]
+
+
 def test_newton_contact_overlays_are_scoped_in_packaged_manipulation_configs() -> None:
     """Default files stay portable while Newton variants own native contacts."""
     default_payload, default_cfg = _configure_packaged_environment(

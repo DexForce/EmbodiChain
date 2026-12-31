@@ -1,0 +1,66 @@
+id: TaskProgramRepeatedPickPlace-UR10DHPGC14050M-DexUni-v1
+environment:
+  component: envs/newton.yaml
+task_program:
+  program: task_program/program.yaml
+  integration:
+    inline:
+      integration_id: repeated_pick_place_v1
+      program_id: repeated_cube_pick_place
+      requires:
+        embodiment_contract: single_arm_parallel_gripper
+      scene_binding:
+        registry_id: task_program_repeated_pick_place
+        rigid_objects:
+        - entity_id: cube
+          dynamics: dynamic
+          semantic_type: cube
+          affordances:
+          - entity_id: cube_grasp
+            kind: antipodal_grasp
+      profile:
+        skill_options:
+          pick:
+            pre_grasp_distance: 0.08
+            grasp_settle_steps: 5
+            prefer_least_joint_motion: true
+      runtime_services:
+        grasp_pose_generator_overrides:
+          eef:
+            # Use the scene's multi-point MuJoCo contacts for the cube on
+            # its support during independent grasp trials as well.
+            validation_physics_config:
+              num_substeps: 32
+              solver_cfg:
+                solver_type: dexuni
+                mujoco_options:
+                  enable_multiccd: true
+                  cone: elliptic
+                  impratio: 10.0
+  execution_policy: trajectory_open_loop
+embodiment:
+  component: ur10_dh_pgc_140_50_m
+  overrides:
+    init_qpos: [0.0, -1.57, 1.57, -1.57, -1.57, 0.0, 0.0, 0.0]
+    # Only FINGER1 receives commands. Let the mimic constraint move FINGER2
+    # without a competing position drive pulling it back to zero.
+    joint_drive_props:
+      # Soften base and wrist turns during the loaded transfer.
+      stiffness: {Joint1: 450.0, Joint6: 450.0, pgc_FINGER2: 0.0}
+      damping: {Joint1: 65.0, Joint6: 65.0, pgc_FINGER2: 0.0}
+    link_attrs:
+      pads:
+        link_names_expr: ["pgc_finger[12]"]
+        attrs:
+          collision_props:
+            backend: newton
+            condim: 6
+            priority: 1
+          material_props:
+            backend: newton
+            static_friction: 1.25
+            dynamic_friction: 1.25
+            solref: [0.005, 1.0]
+            solimp: [0.95, 0.99, 0.001, 0.5, 2.0]
+            torsional_friction: 0.02
+            rolling_friction: 0.005

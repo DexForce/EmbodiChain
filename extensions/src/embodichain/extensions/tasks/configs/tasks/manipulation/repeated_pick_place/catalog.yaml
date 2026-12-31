@@ -15,6 +15,10 @@ deployments:
     config: task.ur5.yaml
   ur5_objective:
     config: task.ur5.objective.yaml
+  ur10_dh_pgc_140_50_m:
+    config: task.ur10_dh_pgc_140_50_m.yaml
+  ur10_dh_pgc_140_50_m_dexuni:
+    config: task.ur10_dh_pgc_140_50_m.dexuni.yaml
   tianji_marvin:
     config: task.tianji_marvin.yaml
   dual_ur5_dh_pgi_140_80:

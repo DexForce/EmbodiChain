@@ -14,6 +14,7 @@ previewed independently with `embodichain preview-robot --robot DHPGI14080`.
 |---|---|
 | `FrankaPandaHand` | Pinned FR3/Panda Hand subtree |
 | `DHPGI14080` | DH PGI-140-80 |
+| `DH_PGC_140_50_M` with `variant: antipodal` | DH PGC-140-50-M with long fingers |
 | `CobotMagicV100Gripper` | V100 hand subtree, distinct from V70 |
 | `PikaGripper` | Standalone Pika hand including its root adapter |
 | `TianjiMarvinGripper` | Explicit `left` or `right` variant |
@@ -24,6 +25,13 @@ previewed independently with `embodichain preview-robot --robot DHPGI14080`.
 simulation drive defaults are presets, not manufacturer actuator calibration.
 Embedded hands are materialized as content-addressed source subtrees only when
 used independently; original assets are retained and derivatives record hashes.
+
+The `ur10_dh_pgc_140_50_m` embodiment selects `variant: antipodal` for
+`repeated_pick_place`. This variant places the TCP and contact frame 170 mm
+along the hand's positive Z axis and declares a 5–53 mm opening range for
+`antipodal_parallel_jaw`. The mounted `eef` commands `FINGER1` through
+`control_joint_names: [FINGER1]`. The URDF makes `FINGER2` follow it.
+Omitting the variant preserves the joint-space preset below.
 
 ## Joint-space presets
 
@@ -38,7 +46,7 @@ separate calibration.
 | `AgxGripper` | AgileX AGX Gripper | 1 + 2 |
 | `DH_AG95` | DH-Robotics AG-95 | 1 + 5 |
 | `DH_PGC_140_50` | DH-Robotics PGC-140-50 | 1 + 1 |
-| `DH_PGC_140_50_M` | DH-Robotics PGC-140-50-M | 1 + 1 |
+| `DH_PGC_140_50_M` without a variant | DH-Robotics PGC-140-50-M | 1 + 1 |
 | `WheelTecFA2F` | WHEELTEC FA2F | 1 + 1 |
 | `ZH_CTM2F110` | ChangingTek CTM2F110 | 2 + 4 |
 

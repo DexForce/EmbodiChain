@@ -18,7 +18,7 @@
 
 from __future__ import annotations
 
-from typing import Literal
+from typing import Any, Literal
 
 from embodichain.utils import configclass
 
@@ -55,8 +55,15 @@ class DHPGC14050MCfg(_ValidationJawCfg):
 
     @classmethod
     def get_gripper_defaults(cls, variant: str | None = None) -> dict[str, object]:
-        """Return the authored joint-space defaults without asset access."""
+        """Return joint commands and optional antipodal contact geometry."""
         return get_pgc_140_50_m_defaults(variant)
+
+    def _build_defaults(self, init_dict: dict[str, Any] | None = None) -> None:
+        super()._build_defaults(init_dict)
+        if self.variant == "antipodal":
+            # Both fingers open at zero. The validation stage adds three axes
+            # and initializes the complete joint order itself.
+            self.init_qpos_joint_names = None
 
     @classmethod
     def standalone_gripper(

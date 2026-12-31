@@ -25,10 +25,23 @@ Requesting an unavailable backend fails before simulator construction. A task
 with one `environment.component` uses `--physics` only to confirm that file's
 backend.
 
+The UR10 with the long-finger DH PGC-140-50-M uses the default
+`trajectory_open_loop` policy to plan each pick and place at runtime with
+inverse kinematics. The policy projects grasp and release effects. Check
+the cube's simulated pose after each lift and release to confirm the transfer.
+Both deployments reuse the original program and scenes. The DexUni deployment
+also enables MuJoCo multi-point contacts during grasp validation so that the
+cube rests on a face when generating candidates. For the loaded turn it
+reduces the gains on Joint1 and Joint6, leaves the second finger passive
+under the mimic constraint and adds rolling friction at the pads. Both
+deployments use the full hemisphere of grasp candidates.
+
 | Deployment | Robot component | Physics | Configuration |
 |---|---|---|---|
 | franka | franka_panda | default or newton | `task.franka.yaml` |
 | ur5 | ur5_dh_pgi_140_80 | default or newton | `task.ur5.yaml` |
+| ur10_dh_pgc_140_50_m | ur10_dh_pgc_140_50_m | default | `task.ur10_dh_pgc_140_50_m.yaml` |
+| ur10_dh_pgc_140_50_m_dexuni | ur10_dh_pgc_140_50_m | newton (DexUni) | `task.ur10_dh_pgc_140_50_m.dexuni.yaml` |
 | tianji_marvin | tianji_marvin | default | `task.tianji_marvin.yaml` |
 | dexforce_w1_030_pika | dexforce_w1_030_pika | default | `task.dexforce_w1_030_pika.yaml` |
 | dexforce_w1_030_pika_dexuni | dexforce_w1_030_pika_dexuni | newton (DexUni) | `task.dexforce_w1_030_pika.dexuni.yaml` |

@@ -663,6 +663,13 @@ ROBOT_CONFIGS["RobotiqArg2F85"].update(
 )
 
 
+_PGC_140_50_M_CONTROL = {
+    "dof": 1,
+    "control_parts": {"eef": 2},
+    "mimic_joints": {"FINGER2": "FINGER1"},
+    "control_part_mimics": {"eef": ["FINGER2"]},
+}
+
 # Native presets for the existing robot and end-effector assets.
 ROBOT_CONFIGS.update(
     {
@@ -931,12 +938,14 @@ ROBOT_CONFIGS.update(
             "vendor": "dh_robotics",
             "morphology": "parallel_gripper",
             "arm_count": 0,
-            "dof": 1,
-            "control_parts": {"eef": 2},
+            **_PGC_140_50_M_CONTROL,
             "supports_dual_arm": False,
             "description_path": "embodichain.extensions.robots.dh_robotics.pgc_140_50._gripper_defaults:get_pgc_140_50_m_defaults",
-            "mimic_joints": {"FINGER2": "FINGER1"},
-            "control_part_mimics": {"eef": ["FINGER2"]},
+            "default_variant": "default",
+            "variants": {
+                name: {**_PGC_140_50_M_CONTROL, "defaults": {"variant": name}}
+                for name in ("default", "antipodal")
+            },
         },
         "WheelTecFA2F": {
             "class_path": "embodichain.extensions.robots.wheeltec.fa2f.cfg:WheelTecFA2FCfg",

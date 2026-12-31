@@ -37,6 +37,7 @@ from embodichain.robot_registry import (
     [
         ("FrankaPandaHand", None, 0.08, 0.04, 0.0),
         ("DHPGI14080", None, 0.1, 0.0, 0.024),
+        ("DH_PGC_140_50_M", "antipodal", 0.053, 0.0, 0.025),
         ("CobotMagicV100Gripper", None, 0.1, 0.05, 0.0),
         ("PikaGripper", None, 0.094, 0.05, 0.0),
         ("SO101Follower", None, 0.032, 0.65, 0.0),
@@ -130,11 +131,19 @@ def test_joint_space_hand_can_be_staged_without_changing_its_native_commands(
 @pytest.mark.slow
 def test_pgc_long_finger_preload_is_local_to_the_validation_backend() -> None:
     from embodichain.extensions.robots import DHPGC14050MCfg
+    from embodichain.robot_registry import resolve_robot_cfg
 
     default = DHPGC14050MCfg.standalone_gripper()
     newton = DHPGC14050MCfg.standalone_gripper(physics="newton")
-    assert default.joint_commands == newton.joint_commands
-    assert default.root_from_contact_frame == newton.root_from_contact_frame
+    antipodal = resolve_robot_cfg("DH_PGC_140_50_M", variant="antipodal")
+    assert antipodal.init_qpos_joint_names is None
+    assert tuple(antipodal.pad_links) == tuple(default.pad_links)
+    assert antipodal.joint_commands == default.joint_commands == newton.joint_commands
+    assert (
+        antipodal.root_from_contact_frame
+        == default.root_from_contact_frame
+        == newton.root_from_contact_frame
+    )
     assert newton.joint_drive_props.stiffness < default.joint_drive_props.stiffness
     assert (
         default.link_attrs["jaw_contacts"].attrs.material_props.dynamic_friction is None
