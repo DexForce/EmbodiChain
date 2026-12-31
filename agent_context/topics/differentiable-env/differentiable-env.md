@@ -68,7 +68,9 @@ benchmark suite and its benchmark-owned `dynamics` tasks
 (`diff_cartpole.py`, `diff_peg_insert.py`, `diff_inhand_cube.py`,
 `diff_bimanual_flip.py`, `diff_openarm_drawer.py`, registered via
 `embodichain.init` so `embodichain train-rl` works without cluttering
-`portfolio.yaml`). CUDA DexUni's `pure_mujoco` adjoint uses
+`portfolio.yaml`). For full learning curves use `--curve-every-updates N` with
+the default fixed budget. Only `--early-stop` or a `val_threshold_stop` suite
+stops on validation success. Keep held-out seeds separate. CUDA DexUni's `pure_mujoco` adjoint uses
 native MuJoCo contacts with dense or CSR sparse Jacobians, Newton and
 implicitfast. Both friction cones support condim 1/3/4/6. Named gravity
 axes are scalars. Preserve per-world validity flags and mask invalid

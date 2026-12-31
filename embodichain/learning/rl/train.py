@@ -21,7 +21,7 @@ import json
 import os
 import random
 import time
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from contextlib import ExitStack
 from copy import deepcopy
 from pathlib import Path
@@ -261,6 +261,7 @@ def _train_learning_env(
     resume: str | Path | None = None,
     run: str | Path | None = None,
     resume_scheduler: str = "restore",
+    stop_on_checkpoint: Callable[[Path, int], bool] | None = None,
 ) -> dict[str, object]:
     """Train a lightweight registered environment through the unified CLI."""
     if profile:
@@ -400,7 +401,13 @@ def _train_learning_env(
                     trainer_cfg.get("save_frequency_updates", 0)
                 ),
             )
-        _configure_checkpoints(trainer, cfg_data, config_path, run_base)
+        _configure_checkpoints(
+            trainer,
+            cfg_data,
+            config_path,
+            run_base,
+            stop_on_checkpoint=stop_on_checkpoint,
+        )
         _resume_training(trainer, resume, run, resume_scheduler)
         if trainer_class is DifferentiableTrainer:
             _train_differentiable(trainer, trainer_cfg, iterations)
@@ -443,6 +450,7 @@ def train_from_config(
     eval_cap: int | None = None,
     wm_checkpoint: str | Path | None = None,
     gym_config: str | Path | None = None,
+    stop_on_checkpoint: Callable[[Path, int], bool] | None = None,
 ) -> dict[str, object] | None:
     """Run training from a config file path.
 
@@ -462,6 +470,9 @@ def train_from_config(
         eval_cap: Diagnostic evaluation limit in frames.
         wm_checkpoint: Initial world model for a compatible workflow.
         gym_config: Deployment for a workflow template with an unbound Gym config.
+        stop_on_checkpoint: Single-device callback receiving each committed checkpoint
+            path and transition count, including the final save. Return true to end
+            training at that update. Registered workflows are unsupported.
 
     Returns:
         The trainer summary for lightweight or differentiable simulator
@@ -483,6 +494,15 @@ def train_from_config(
 
     trainer_cfg = cfg_data["trainer"]
     workflow = resolve_workflow(cfg_data)
+    if stop_on_checkpoint is not None and (
+        workflow is not None
+        or (
+            distributed
+            if distributed is not None
+            else trainer_cfg.get("distributed", False)
+        )
+    ):
+        raise ValueError("stop_on_checkpoint requires single-device trainer execution.")
     if gym_config is not None:
         if trainer_cfg.get("gym_config", False) is not None:
             raise ValueError(
@@ -526,6 +546,7 @@ def train_from_config(
             config_path=config_path,
             distributed=distributed,
             profile=profile,
+            stop_on_checkpoint=stop_on_checkpoint,
             resume=resume,
             run=run,
             resume_scheduler=resume_scheduler,
@@ -864,6 +885,7 @@ def train_from_config(
                 run_base,
                 gym_config=gym_config_path,
                 gym_data=gym_config_data,
+                stop_on_checkpoint=stop_on_checkpoint,
             )
             _resume_training(trainer, resume, run, resume_scheduler)
             if differentiable:
@@ -946,6 +968,7 @@ def _configure_checkpoints(
     *,
     gym_config: str | Path | None = None,
     gym_data: dict | None = None,
+    stop_on_checkpoint: Callable[[Path, int], bool] | None = None,
 ) -> None:
     trainer._checkpoint_context = deepcopy(_checkpoint_context(cfg_data, gym_data))
     trainer._checkpoint_config = deepcopy(cfg_data)
@@ -959,6 +982,7 @@ def _configure_checkpoints(
                 run_base,
                 gym_config=gym_config,
                 gym_data=gym_data,
+                stop_on_checkpoint=stop_on_checkpoint,
             )
     except Exception as exc:
         error = exc
@@ -972,6 +996,7 @@ def _configure_checkpoint_files(
     *,
     gym_config: str | Path | None,
     gym_data: dict | None,
+    stop_on_checkpoint: Callable[[Path, int], bool] | None = None,
 ) -> None:
     """Prepare rank-zero snapshot files before the shared error barrier."""
     trainer._checkpoint_run = Path(run_base)
@@ -1042,6 +1067,12 @@ def _configure_checkpoint_files(
             latest_checkpoint=summary["latest_checkpoint_path"],
             best_checkpoint=summary["best_checkpoint_path"],
         )
+
+        if stop_on_checkpoint is not None:
+            trainer._checkpoint_stop_requested = stop_on_checkpoint(
+                Path(summary["latest_checkpoint_path"]).resolve(),
+                int(summary["global_step"]),
+            )
 
     trainer._checkpoint_callback = update_manifest
 
