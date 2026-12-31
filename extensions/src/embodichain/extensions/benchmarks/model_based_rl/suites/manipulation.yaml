@@ -2,7 +2,22 @@ suite_id: manipulation
 tier: standard
 track: dynamics
 description: Matched rigid manipulation runs using the task-specific held-out streams.
-tasks: [gear, nut, pin, automate, cube]
+tasks:
+  - gear
+  - forge_gear
+  - ur10e_140
+  - ur10e_85
+  - rizon4s
+  - pin
+  - forge_pin
+  - nut
+  - forge_nut
+  - automate
+  - disassemble
+  - nist
+  - cube
+  - openarm
+  - sheet
 methods: [apg, shac, ppo]
 seeds: [11]
 eval_episodes: 256

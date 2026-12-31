@@ -708,6 +708,9 @@ def run_benchmark_suite(
 
     if manipulation:
         metadata["eval_seed"] = {tid: registry[tid].eval_seed for tid in task_ids}
+        metadata["task_notes"] = {
+            tid: registry[tid].notes for tid in task_ids if registry[tid].notes
+        }
         metadata["val_seed"] = None
         if checkpoint is not None:
             metadata["checkpoint_selection"] = "external"

@@ -53,13 +53,28 @@ embodichain benchmark model-based-rl run --suite manipulation --tasks gear --met
 embodichain benchmark model-based-rl run --suite manipulation --tasks pin --methods apg --eval-only --checkpoint path/to/final.pt --output outputs/pin_replay
 ```
 
-The suite fixes training seed 11 and scores 256 held-out episodes per task.
-The task declarations in [manipulation.yaml](suites/tasks/manipulation.yaml)
-specify the evaluation seeds. Primary and strict scores use the same task
-criterion. Gear, nut and AutoMate use the original terminal assembly check.
-Pin uses the reference timeout check at control step 149. Cube counts any
-hit during the valid part of an episode. Reference geometry metrics, when
-available, appear separately under `specialist_metrics`.
+Training uses seed 11. Each method runs the same 256 held-out episodes per
+task using the streams in [manipulation.yaml](suites/tasks/manipulation.yaml).
+Primary and strict scores use the same acceptance test. NIST reports two
+populations as described below.
+
+| Task IDs | Acceptance test |
+| --- | --- |
+| `gear`, `ur10e_140`, `ur10e_85`, `rizon4s`, `nut`, `automate`, `disassemble` | Original sustained assembly or disassembly check recorded at the final step |
+| `forge_gear` | Safe assembly and continuous hold through step 250 followed by the full release test through step 350 |
+| `forge_pin` | Terminal insertion with no overload during the episode |
+| `pin`, `forge_nut` | Reference geometry at control step 149 or 449, respectively |
+| `nist` | Terminal assembly check on the nine shared part presets for primary success and on all 12 presets for strict success |
+| `cube` | Any hit during the valid part of an episode |
+| `openarm`, `sheet` | Opposing grasp, lift and target conditions throughout the final 25 or 15 steps, respectively |
+
+For `nist`, primary success pools 193 episodes across round and rectangular
+inserts of 4, 8, 12 and 16 mm and the M16 nut. Strict success covers all 256
+episodes, including the smaller nuts. Both rates are weighted by episode count.
+The numerators and denominators appear in `results.json` under
+`specialist_metrics`. The external Isaac Lab reference IDs provide context
+for the task definitions. The PPO runs here train on the same DexSim task as
+the analytic methods.
 
 Replay requires exactly one task, one method and an explicit checkpoint.
 The usual `results.json`, `summary.csv` and `report.md` include replay scores.

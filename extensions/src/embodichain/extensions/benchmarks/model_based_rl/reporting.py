@@ -405,6 +405,8 @@ def format_markdown_report(
         ):
             if key in meta and meta[key] is not None:
                 lines.append(f"- **{key}**: `{meta[key]}`")
+        for task_id, note in (meta.get("task_notes") or {}).items():
+            lines.append(f"- `{task_id}` {note}")
         lines.append("")
 
     # Group aggregates in canonical 5-family order (+ any custom family).

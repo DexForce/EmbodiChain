@@ -18,6 +18,7 @@
 
 from __future__ import annotations
 
+import csv
 import json
 import math
 from pathlib import Path
@@ -756,13 +757,30 @@ def test_manipulation_protocol_and_checkpoint_scope(tmp_path: Path) -> None:
     assert suite.methods == ("apg", "shac", "ppo")
     assert {task: tasks[task].eval_seed for task in suite.tasks} == {
         "gear": 810036,
-        "nut": 2100122,
+        "forge_gear": 1400127,
+        "ur10e_140": 810036,
+        "ur10e_85": 810036,
+        "rizon4s": 810036,
         "pin": 2600122,
+        "forge_pin": 810036,
+        "nut": 2100122,
+        "forge_nut": 2600122,
         "automate": 2100122,
+        "disassemble": 2100122,
+        "nist": 810036,
         "cube": 1500128,
+        "openarm": 810036,
+        "sheet": 810036,
     }
     assert tasks["pin"].primary_criterion.metric_key == "isaac_timeout"
+    assert tasks["forge_nut"].primary_criterion.metric_key == "isaac_timeout"
     assert tasks["cube"].primary_criterion.kind == "first_hit"
+    assert tasks["forge_gear"].primary_criterion.metric_key == "safe350"
+    assert tasks["forge_pin"].primary_criterion.metric_key == "safe_hits"
+    assert tasks["openarm"].primary_criterion.hold_steps == 25
+    assert tasks["sheet"].primary_criterion.hold_steps == 15
+    assert tasks["nist"].primary_criterion.metric_key == "strict_shared"
+    assert tasks["nist"].strict_criterion.metric_key == "strict"
     checkpoint = tmp_path / "existing.pt"
     checkpoint.write_bytes(b"archived")
     args = ["run", "--suite", "manipulation", "--output", str(tmp_path / "out")]
@@ -791,6 +809,15 @@ def test_manipulation_cli_preserves_case_provenance_and_scores(
 
     def run_case(**kwargs: object) -> dict:
         requests.append(kwargs)
+        if kwargs["task"] == "nist":
+            return {
+                "primary_success_rate": 175 / 193,
+                "strict_success_rate": 238 / 256,
+                "specialist_metrics": {
+                    "shared_episodes": 193,
+                    "held_out_episodes": 256,
+                },
+            }
         return {
             "primary_success_rate": 0.75,
             "strict_success_rate": 0.75,
@@ -807,8 +834,12 @@ def test_manipulation_cli_preserves_case_provenance_and_scores(
         SimpleNamespace(run_case=run_case),
     )
     monkeypatch.setattr(runner, "_run_subprocess", dispatch)
-    for task, method, stream in (("gear", "ppo", 810036), ("pin", "apg", 2600122)):
-        out = tmp_path / method
+    for task, method, stream in (
+        ("gear", "ppo", 810036),
+        ("pin", "apg", 2600122),
+        ("nist", "apg", 810036),
+    ):
+        out = tmp_path / task
         evaluate = method == "apg"
         flags = ["--eval-only", "--checkpoint", str(checkpoint)] if evaluate else []
         assert (
@@ -842,8 +873,18 @@ def test_manipulation_cli_preserves_case_provenance_and_scores(
         assert record["provenance"]["eval_seed"] == stream
         assert record["checkpoint_path"] == (str(checkpoint) if evaluate else None)
         assert record["total_steps"] == (0 if evaluate else 512)
-        assert record["primary_success_rate"] == record["strict_success_rate"] == 0.75
-        assert record["specialist_metrics"]["ever"] == 0.875
+        if task == "nist":
+            with (out / "summary.csv").open(encoding="utf-8", newline="") as f:
+                (row,) = csv.DictReader(f)
+            assert float(row["nominal_success_mean"]) == pytest.approx(175 / 193)
+            assert float(row["strict_success_mean"]) == pytest.approx(238 / 256)
+            assert record["specialist_metrics"]["shared_episodes"] == 193
+            assert "193" in (out / "report.md").read_text(encoding="utf-8")
+        else:
+            assert (
+                record["primary_success_rate"] == record["strict_success_rate"] == 0.75
+            )
+            assert record["specialist_metrics"]["ever"] == 0.875
         assert record["fidelity"]["status"] == "not_run"
         assert (out / "summary.csv").is_file()
         assert (out / "report.md").is_file()

@@ -20,6 +20,7 @@ from __future__ import annotations
 import json
 from pathlib import Path
 import subprocess
+import sys
 import time
 from typing import Any
 
@@ -57,6 +58,21 @@ def _train(task: str, method: str, out: Path) -> tuple[Path, dict[str, Any]]:
         or not (root / "final.pt").is_file()
     ):
         raise RuntimeError("Missing full-budget model or validation history")
+    if task == "forge_gear":
+        release = out / "release"
+        subprocess.run(
+            [
+                sys.executable,
+                "-m",
+                f"{__package__}.evaluate_gear_release",
+                str(root / "final.pt"),
+                "--out",
+                str(release),
+                "--refine-release",
+            ],
+            check=True,
+        )
+        meta["release"] = json.loads((release / "seat.json").read_text())
     return root, meta
 
 
@@ -66,9 +82,39 @@ def _metrics(task: str, path: Path, result: dict[str, Any]) -> dict[str, Any]:
         if task == "cube":
             mask = (x["valid"].astype(bool) & x["hit"].astype(bool)).any(0)
             key = "hits"
-        elif task == "pin":
-            mask = x["isaac_valid"][148].astype(bool)
+        elif task in ("pin", "forge_nut"):
+            index = 148 if task == "pin" else 448
+            mask = x["isaac_valid"][index].astype(bool)
             key = "isaac_timeout"
+        elif task == "forge_gear":
+            # The standard rollout has 150 controls. Check the separate 250-step
+            # hold and full 100-step physical release before assigning credit.
+            release = (
+                path / "release"
+                if (path / "release").is_dir()
+                else path.parent / "release"
+            )
+            test = json.loads((release / "seat.json").read_text())
+            with np.load(release / "seat.npz") as seat:
+                if not np.array_equal(seat["initial"], x["initial"]):
+                    raise ValueError(
+                        "Release and standard rollouts must start from the same state"
+                    )
+                mask = seat["passed"].astype(bool) & seat["held"].astype(bool)
+            key = "safe350"
+        elif task == "forge_pin":
+            loads = x["load_limit_n"]
+            mask = x["trace"][-1, :, 3].astype(bool) & (
+                loads[..., 0] <= loads[..., 1]
+            ).all(0)
+            key = "safe_hits"
+        elif task in ("openarm", "sheet"):
+            steps = 25 if task == "openarm" else 15
+            mask = (
+                x["grasp"][-steps:, :, 2].astype(bool)
+                & x["trace"][-steps:, :, 1:3].all(2)
+            ).all(0)
+            key = "opposed_hits"
         else:
             mask = x["trace"][-1, :, 3].astype(bool)
             key = "strict"
@@ -85,8 +131,28 @@ def _metrics(task: str, path: Path, result: dict[str, Any]) -> dict[str, Any]:
             )
         if "trace" in x:
             extra["terminal_task_success"] = float(x["trace"][-1, :, 3].mean())
+        primary = mask
+        if task == "nist":
+            shared = [
+                f"{shape}{d}"
+                for shape in ("round", "rectangular")
+                for d in (4, 8, 12, 16)
+            ] + ["nut16"]
+            common = np.isin(x["part"], shared)
+            if int(common.sum()) != 193 or set(x["part"][common]) != set(shared):
+                raise ValueError("NIST comparison requires the nine shared presets")
+            primary = mask[common]
+            extra.update(
+                shared_successes=int(primary.sum()), shared_episodes=primary.size
+            )
+        if task == "forge_gear":
+            extra.update(
+                safe150=test["safe150"],
+                safe250=test["safe250"],
+                p95_350_n=test["p95_350_n"],
+            )
         return dict(
-            primary_success_rate=float(mask.mean()),
+            primary_success_rate=float(primary.mean()),
             strict_success_rate=float(mask.mean()),
             specialist_metrics=extra,
         )
@@ -141,12 +207,14 @@ def run_case(
         avg_return=result["test"]["eval_return"],
         checkpoint_path=str(checkpoint),
         wall_time_s=elapsed,
+        val_seed=1500100 if task == "cube" else 610034,
         total_steps=0 if eval_only else _STEPS,
     )
     if not eval_only:
         metrics.update(
             num_envs=result["worlds"],
             horizon_h=result.get("update_horizon", result.get("horizon")),
+            peak_vram_mb=result["validations"][-1]["peak_mib"],
             training_sps=_STEPS / result["validations"][-1]["train_seconds"],
         )
     return metrics

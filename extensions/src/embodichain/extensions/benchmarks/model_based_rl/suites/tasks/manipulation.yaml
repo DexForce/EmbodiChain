@@ -61,3 +61,153 @@ tasks:
     strict_criterion: *cube_lift
     specialist_metrics: [held_out_successes, held_out_episodes]
     isaac_reference_id: IsaacContrib-Lift-Cube-Franka
+  forge_gear:
+    executor: manipulation
+    env_id: ManipulationForgeGear-v1
+    family: assembly
+    track: dynamics
+    ownership: benchmark
+    algorithms: [apg, shac, ppo]
+    eval_seed: 1400127
+    primary_criterion: &gear_release
+      name: safe_gear_release
+      kind: final_step
+      metric_key: safe350
+      description: Require safe assembly, uninterrupted hold and the full release test through step 350.
+    strict_criterion: *gear_release
+    specialist_metrics: [held_out_successes, held_out_episodes, terminal_task_success, safe150, safe250, p95_350_n]
+    isaac_reference_id: IsaacContrib-Forge-GearMesh-Direct
+  ur10e_140:
+    executor: manipulation
+    env_id: ManipulationGearUR10e2F140-v1
+    family: assembly
+    track: dynamics
+    ownership: benchmark
+    algorithms: [apg, shac, ppo]
+    eval_seed: 810036
+    primary_criterion: *gear_assembly
+    strict_criterion: *gear_assembly
+    specialist_metrics: [held_out_successes, held_out_episodes, terminal_task_success]
+    isaac_reference_id: IsaacContrib-Deploy-GearAssembly-UR10e-2F140
+  ur10e_85:
+    executor: manipulation
+    env_id: ManipulationGearUR10e2F85-v1
+    family: assembly
+    track: dynamics
+    ownership: benchmark
+    algorithms: [apg, shac, ppo]
+    eval_seed: 810036
+    primary_criterion: *gear_assembly
+    strict_criterion: *gear_assembly
+    specialist_metrics: [held_out_successes, held_out_episodes, terminal_task_success]
+    isaac_reference_id: IsaacContrib-Deploy-GearAssembly-UR10e-2F85
+  rizon4s:
+    executor: manipulation
+    env_id: ManipulationGearRizon4s-v1
+    family: assembly
+    track: dynamics
+    ownership: benchmark
+    algorithms: [apg, shac, ppo]
+    eval_seed: 810036
+    primary_criterion: *gear_assembly
+    strict_criterion: *gear_assembly
+    specialist_metrics: [held_out_successes, held_out_episodes, terminal_task_success]
+    isaac_reference_id: IsaacContrib-Deploy-GearAssembly-Rizon4s-Grav
+  forge_pin:
+    executor: manipulation
+    env_id: ManipulationForgePin-v1
+    family: assembly
+    track: dynamics
+    ownership: benchmark
+    algorithms: [apg, shac, ppo]
+    eval_seed: 810036
+    primary_criterion: &safe_pin
+      name: safe_pin_insertion
+      kind: final_step
+      metric_key: safe_hits
+      description: Require terminal insertion and no fixture load above the episode limit.
+    strict_criterion: *safe_pin
+    specialist_metrics: [held_out_successes, held_out_episodes, terminal_task_success]
+    isaac_reference_id: IsaacContrib-Forge-PegInsert-Direct
+  forge_nut:
+    executor: manipulation
+    env_id: ManipulationForgeNut-v1
+    family: assembly
+    track: dynamics
+    ownership: benchmark
+    algorithms: [apg, shac, ppo]
+    eval_seed: 2600122
+    primary_criterion: &nut_timeout
+      name: nut_threading_timeout
+      kind: final_step
+      metric_key: isaac_timeout
+      description: Score the reference geometry at control step 449.
+    strict_criterion: *nut_timeout
+    specialist_metrics: [held_out_successes, held_out_episodes, reference_ever, reference_final, terminal_task_success]
+    isaac_reference_id: IsaacContrib-Forge-NutThread-Direct
+  disassemble:
+    executor: manipulation
+    env_id: ManipulationAutoMateDisassembly-v1
+    family: assembly
+    track: dynamics
+    ownership: benchmark
+    algorithms: [apg, shac, ppo]
+    eval_seed: 2100122
+    primary_criterion: &disassembly {name: disassembly, kind: final_step, metric_key: strict}
+    strict_criterion: *disassembly
+    specialist_metrics: [held_out_successes, held_out_episodes, terminal_task_success, reference_ever, reference_final]
+    isaac_reference_id: IsaacContrib-AutoMate-Disassembly-Direct
+  nist:
+    executor: manipulation
+    env_id: ManipulationNIST-v1
+    family: assembly
+    track: dynamics
+    ownership: benchmark
+    algorithms: [apg, shac, ppo]
+    eval_seed: 810036
+    primary_criterion:
+      name: nist_shared
+      kind: final_step
+      metric_key: strict_shared
+      description: Score the 193 episodes representing the nine shared part presets.
+    strict_criterion:
+      name: nist_all
+      kind: final_step
+      metric_key: strict
+      description: Score the same terminal check across all 256 mixed-part episodes.
+    specialist_metrics: [held_out_successes, held_out_episodes, shared_successes, shared_episodes, terminal_task_success]
+    isaac_reference_id: IsaacContrib-Factory-Franka
+    notes: Primary success covers 193 episodes from the nine shared presets. Strict success covers all 256 episodes.
+  openarm:
+    executor: manipulation
+    env_id: ManipulationOpenArmLift-v1
+    family: free_object_manipulation
+    track: dynamics
+    ownership: benchmark
+    algorithms: [apg, shac, ppo]
+    eval_seed: 810036
+    primary_criterion: &openarm_hold
+      name: openarm_opposed_lift
+      kind: sustained_hold
+      metric_key: opposed_hits
+      hold_steps: 25
+    strict_criterion: *openarm_hold
+    specialist_metrics: [held_out_successes, held_out_episodes, terminal_task_success]
+    isaac_reference_id: IsaacContrib-Lift-Cube-OpenArm
+  sheet:
+    executor: manipulation
+    env_id: ManipulationSheetLift-v1
+    family: free_object_manipulation
+    track: dynamics
+    ownership: benchmark
+    algorithms: [apg, shac, ppo]
+    eval_seed: 810036
+    primary_criterion: &sheet_hold
+      name: sheet_opposed_lift
+      kind: sustained_hold
+      metric_key: opposed_hits
+      hold_steps: 15
+    strict_criterion: *sheet_hold
+    specialist_metrics: [held_out_successes, held_out_episodes, terminal_task_success]
+    isaac_reference_id: IsaacContrib-Lift-Cube-Franka
+    notes: Uses a custom plate in the Franka Lift scene.

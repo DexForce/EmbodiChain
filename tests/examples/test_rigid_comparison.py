@@ -114,7 +114,7 @@ def test_manipulation_ppo_uses_same_plant_and_budget(tmp_path: Path) -> None:
     """PPO changes the optimizer while retaining the paired task and settings."""
     from examples.learning.diff_mujoco_rl.benchmark_manipulation import _command
 
-    for task in ("gear", "nut", "pin", "automate", "cube"):
+    for task in study._TASKS:
         cmd = _command(task, "ppo", tmp_path)
         assert cmd[cmd.index("--method") + 1] == "ppo"
         assert cmd[cmd.index("--steps") + 1] == "4718592"
@@ -130,6 +130,10 @@ def test_manipulation_ppo_uses_same_plant_and_budget(tmp_path: Path) -> None:
             "eval_envs",
             "study_control",
             "variant",
+            "seat_study",
+            "controller",
+            "gear_release",
+            "gear_feedback",
         ):
             assert getattr(a, key) == getattr(b, key)
 
@@ -158,3 +162,54 @@ def test_manipulation_scoring_respects_first_episode_and_timeout(
     assert result["specialist_metrics"]["reference_final"] == 10 / 256
     with pytest.raises(ValueError, match="primary result"):
         _metrics("pin", tmp_path, {"test": {"isaac_timeout": 10}})
+
+
+def test_manipulation_requires_load_safety_and_real_release(tmp_path: Path) -> None:
+    """A geometric hit cannot compensate for overload or failure to hold or release."""
+    import numpy as np
+    from examples.learning.diff_mujoco_rl.benchmark_manipulation import _metrics
+
+    loads = np.ones((2, 256, 2))
+    loads[0, 5, 0] = 1.01
+    trace = np.ones((2, 256, 4))
+    trace[-1, 2, 3] = 0
+    initial = np.zeros((256, 1))
+    np.savez(tmp_path / "test.npz", initial=initial, trace=trace, load_limit_n=loads)
+    pin = _metrics("forge_pin", tmp_path, {"test": {"safe_hits": 254}})
+    assert pin["primary_success_rate"] == 254 / 256
+
+    release = tmp_path / "release"
+    release.mkdir()
+    (release / "seat.json").write_text(
+        '{"safe150": 256, "safe250": 255, "safe350": 254, "p95_350_n": 2.0}'
+    )
+    scenes = np.arange(256)
+    np.savez(
+        release / "seat.npz", initial=initial, held=scenes != 3, passed=scenes != 7
+    )
+    gear = _metrics("forge_gear", tmp_path, {"test": {}})
+    assert gear["primary_success_rate"] == 254 / 256
+    np.savez(release / "seat.npz", initial=initial + 1)
+    with pytest.raises(ValueError, match="same state"):
+        _metrics("forge_gear", tmp_path, {"test": {}})
+
+
+def test_manipulation_nist_separates_shared_and_full_scores(tmp_path: Path) -> None:
+    """All three unmatched nut sizes count only in the full score."""
+    import numpy as np
+    from examples.learning.diff_mujoco_rl.benchmark_manipulation import _metrics
+
+    parts = np.resize(
+        [
+            f"{shape}{d}"
+            for shape in ("round", "rectangular", "nut")
+            for d in (4, 8, 12, 16)
+        ],
+        256,
+    )
+    trace = np.zeros((1, 256, 4))
+    trace[0, :, 3] = np.isin(parts, ["nut4", "nut8", "nut12"])
+    np.savez(tmp_path / "test.npz", trace=trace, part=parts)
+    result = _metrics("nist", tmp_path, {"test": {"strict": 63}})
+    assert result["primary_success_rate"] == 0
+    assert result["strict_success_rate"] == 63 / 256
