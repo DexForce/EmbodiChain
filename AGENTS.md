@@ -180,6 +180,7 @@ Keep branches and PRs focused on one logical change and use the PR template.
 | `/project-dev-context` | Navigate, read, refresh or add project context |
 | `/add-task-env` | Select environment-only, handwritten expert, Task Program or RL task route |
 | `/add-task-program` | Author, integrate, deploy, validate or repair a program |
+| `/debug-task-program` | In a staged Codex job only; otherwise use the [operator CLI](embodichain/gen_sim/task_program_agent/README.md#usage) |
 | `/add-embodiment-component` | Reuse a robot, sensors and optional skill profile |
 | `/add-semantic-call` | Expose an Atomic Skill as a Semantic Call |
 | `/add-atomic-skill` | Add typed action planning/execution |
