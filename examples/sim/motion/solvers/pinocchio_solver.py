@@ -27,7 +27,7 @@ from embodichain.data import get_data_path
 from embodichain.lab.sim.cfg import RobotCfg
 from embodichain.lab.sim.objects import Robot
 from embodichain.lab.sim import SimulationManager, SimulationManagerCfg
-from embodichain.lab.sim.cfg import MarkerCfg
+from embodichain.lab.sim.cfg import MarkerCfg, NewtonPhysicsCfg
 from embodichain.lab.visualization import (
     VisualizationCfg,
     add_viser_args_to_parser,
@@ -43,11 +43,16 @@ def main(visualization: VisualizationCfg | None = None) -> None:
     # Initialize simulation
     device = "cpu"
     config = SimulationManagerCfg(
+        physics_cfg=NewtonPhysicsCfg(),
         headless=False,
         device=device,
         visualization=visualization or VisualizationCfg(),
     )
-    sim = SimulationManager(config)
+    with SimulationManager(config) as sim:
+        _simulate(sim)
+
+
+def _simulate(sim: SimulationManager) -> None:
 
     # Load robot URDF file
     urdf = get_data_path("DexforceW1V021/DexforceW1_v02_1.urdf")

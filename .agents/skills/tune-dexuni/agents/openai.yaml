@@ -1,0 +1,4 @@
+interface:
+  display_name: "DexUni Physics Tuning"
+  short_description: "Check collision models before tuning DexUni physics"
+  default_prompt: "Use $tune-dexuni to check the supplied task's collision models and tune its rigid DexUni physics."

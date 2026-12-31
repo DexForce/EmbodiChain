@@ -87,13 +87,12 @@ def test_workspace_display_publishes_without_physics(
             yield
             raise KeyboardInterrupt
 
-        def destroy(self):
-            events.append("destroy")
-            self.update.assert_not_called()
+        def __enter__(self):
+            return self
 
-        @staticmethod
-        def flush_cleanup_queue():
-            events.append("flush")
+        def __exit__(self, *exc):
+            events.append("close")
+            self.update.assert_not_called()
 
     monkeypatch.setattr(sim_manager, "SimulationManager", FakeSimulation)
     monkeypatch.setattr(
@@ -126,6 +125,6 @@ def test_workspace_display_publishes_without_physics(
         output=None,
     )
     analyze_workspace.main(args)
-    assert events == ["publish", "destroy", "flush"]
+    assert events == ["publish", "close"]
     assert cache_preview.call_count == int(preview)
     assert analyze.call_count == int(not preview)

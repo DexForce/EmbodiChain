@@ -167,6 +167,7 @@ class EnvSpec:
         )
 
 
+#: Environment specifications indexed by registered environment ID.
 REGISTERED_ENVS: Dict[str, EnvSpec] = {}
 
 
@@ -314,7 +315,7 @@ def register_env(
     Notes:
         - `max_episode_steps` is processed differently from other keyword arguments in gym.
           `gym.make` wraps the env with `gym.wrappers.TimeLimit` to limit the maximum number of steps.
-        - `gym.EnvSpec` uses kwargs instead of **kwargs!
+        - `gym.EnvSpec` uses ``kwargs`` instead of ``**kwargs``.
     """
     try:
         json.dumps(kwargs)

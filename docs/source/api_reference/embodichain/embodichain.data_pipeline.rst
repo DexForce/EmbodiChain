@@ -27,16 +27,10 @@ storage for LeRobot datasets on Python 3.10--3.12).
 Datasets
 --------
 
-.. automodule:: embodichain.data_pipeline.datasets
-   :members:
-   :exclude-members: MotionLibrary, MotionStartSampler, MotionStartSamplerCfg, TensorShardStore, TensorCache, TensorCacheCfg, TensorCacheEntry
-   :undoc-members:
-   :show-inheritance:
+.. toctree::
+   :maxdepth: 1
 
-   .. autosummary::
-
-      online_data
-      sampler
+   embodichain.data_pipeline.datasets
 
 Depth Video
 -----------
@@ -65,16 +59,10 @@ Explicit policy-request recording also supports managed position-only experts:
 labels come from their converted ActionManager requests, while execution keeps
 the exact FK targets.
 
-.. automodule:: embodichain.data_pipeline.engine
-   :members:
-   :no-index:
-   :exclude-members: SharedLanguageRegistry
-   :undoc-members:
-   :show-inheritance:
+.. toctree::
+   :maxdepth: 1
 
-   .. autosummary::
-
-      data
+   embodichain.data_pipeline.engine
 
 Owner-side flow control
 -----------------------
@@ -90,8 +78,8 @@ matching engine settings, callback clocks and an integration example.
 
 .. autosummary::
 
-   embodichain.data_pipeline.runtime.ODSFlowControllerCfg
-   embodichain.data_pipeline.runtime.ODSFlowController
+   ODSFlowControllerCfg
+   ODSFlowController
 
 .. autoclass:: embodichain.data_pipeline.runtime.ODSFlowControllerCfg
    :members:

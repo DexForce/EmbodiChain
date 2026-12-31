@@ -42,6 +42,7 @@ class Phase:
     label: str
 
 
+#: Available UI phases indexed by workflow phase key.
 PHASES = {key: Phase(*value) for key, value in PHASE_DEFINITIONS.items()}
 
 

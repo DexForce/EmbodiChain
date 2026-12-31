@@ -315,3 +315,15 @@ Seed Selection
 .. autoclass:: QposSeedSelSampler
     :members:
     :show-inheritance:
+
+Offline whole-body retargeting
+------------------------------
+
+The data pipeline loads BVH or joint-space recordings and creates a solver
+on demand. Reuse one solver per worker for a fixed source and target rig.
+
+.. automodule:: embodichain.lab.sim.motion.solvers.retargeting
+   :members:
+
+.. automodule:: embodichain.lab.sim.motion.solvers.retargeting.solver
+   :members:

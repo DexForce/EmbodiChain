@@ -14,460 +14,622 @@
 # limitations under the License.
 # ----------------------------------------------------------------------------
 
-"""Simulator-independent contracts shared by Atomic Skill benchmark owners."""
+"""Core simulator-independent contracts for Motion Generation Benchmark."""
 
 from __future__ import annotations
 
-import math
 from collections.abc import Mapping
-from dataclasses import dataclass, field
-from types import MappingProxyType
-from typing import TYPE_CHECKING, Literal, Protocol
+from dataclasses import MISSING, asdict, dataclass, field, replace
+import math
+import os
+from typing import Any, Literal
 
 import torch
 
-if TYPE_CHECKING:
-    from .models import BenchmarkCase, CaseOutcome
+from embodichain.utils.configclass import (
+    _validate as _configclass_validate,
+    configclass,
+)
+
+GoalModality = Literal["joint", "position", "orientation", "pose"]
+ExecutionMode = Literal["offline", "online"]
+AlgorithmRole = Literal["candidate", "baseline", "diagnostic"]
+PrimitiveKind = Literal["box", "sphere", "cylinder"]
+
+VALID_MODALITIES: tuple[GoalModality, ...] = (
+    "joint",
+    "position",
+    "orientation",
+    "pose",
+)
 
 __all__ = [
-    "CapabilityDecision",
-    "EvaluationDomain",
-    "ExecutionObservation",
-    "PhysicalEvaluation",
-    "PhysicalStageEvaluator",
-    "ReplayObservationTrace",
-    "ReplayObservationWindow",
-    "StageOutcome",
-    "validate_physical_evaluations",
+    "AlgorithmRole",
+    "AttachedSphere",
+    "BenchmarkReport",
+    "CaseOutcome",
+    "ExecutionMode",
+    "GoalModality",
+    "MeshObstacle",
+    "MethodSummary",
+    "MotionCase",
+    "MotionLimitSpec",
+    "OfflinePlanOutput",
+    "OnlineRolloutTrace",
+    "OnlineStepCommand",
+    "OnlineTarget",
+    "PrimitiveKind",
+    "PrimitiveObstacle",
+    "SceneSpec",
+    "ToleranceSpec",
+    "VALID_MODALITIES",
+    "json_safe_value",
 ]
 
 
-_REPLAY_CHANNELS = frozenset(
-    {
-        "tcp_pose",
-        "object_pose",
-        "scene_object_pose",
-        "articulation_joint",
-        "gripper_qpos",
-        "gripper_contact",
-    }
-)
+def json_safe_value(value: Any) -> Any:
+    """Recursively normalize arbitrary parameter payloads (including ``Path``) into JSON-safe types."""
+    if value is None or isinstance(value, (bool, int, str)):
+        return value
+    if isinstance(value, float):
+        return value if math.isfinite(value) else None
+    if isinstance(value, os.PathLike):
+        return str(os.fspath(value))
+    if isinstance(value, Mapping):
+        return {str(k): json_safe_value(v) for k, v in value.items()}
+    if isinstance(value, (list, tuple)):
+        return [json_safe_value(v) for v in value]
+    if isinstance(value, (set, frozenset)):
+        return [json_safe_value(v) for v in sorted(value, key=str)]
+    if isinstance(value, torch.Tensor):
+        return json_safe_value(value.detach().cpu().tolist())
+    item_fn = getattr(value, "item", None)
+    if callable(item_fn):
+        try:
+            return json_safe_value(item_fn())
+        except Exception:
+            pass
+    return str(value)
+
+
+def _check_finite_tuple(
+    values: tuple[float, ...] | list[float],
+    name: str,
+    *,
+    positive: bool = False,
+    length: int | None = None,
+) -> tuple[float, ...]:
+    out = tuple(float(v) for v in values)
+    if length is not None and len(out) != length:
+        raise ValueError(f"{name} requires {length} components (got {len(out)})")
+    if not out or any(not math.isfinite(v) for v in out):
+        raise ValueError(f"{name} must contain finite numbers")
+    if positive and any(v <= 0.0 for v in out):
+        raise ValueError(f"{name} must contain strictly positive numbers")
+    return out
+
+
+def _check_unit_quat(
+    values: tuple[float, ...] | list[float], name: str
+) -> tuple[float, float, float, float]:
+    q = _check_finite_tuple(values, name, length=4)
+    norm = math.hypot(*q)
+    if not math.isclose(norm, 1.0, abs_tol=1e-4):
+        raise ValueError(f"{name} must be a unit xyzw quaternion (norm={norm:.6f})")
+    return (q[0] / norm, q[1] / norm, q[2] / norm, q[3] / norm)
 
 
 @dataclass(frozen=True)
-class ReplayObservationWindow:
-    """One compiled-coordinate window requested by a physical evaluator.
+class MotionLimitSpec:
+    """Per-joint velocity, acceleration, and optional jerk budget."""
 
-    ``start`` and ``stop`` are half-open waypoint indices. A terminal-settle
-    request uses ``start == stop`` at the trajectory boundary together with
-    ``include_settle=True``. Providers resolve semantic segment names while
-    they still have the compiled trajectory; evaluators receive only the
-    measured trace identified by ``observation_id``.
-    """
-
-    observation_id: str
-    start: int
-    stop: int
-    channels: frozenset[str]
-    include_settle: bool = False
-    scene_object_ids: tuple[str, ...] = ()
+    velocity_rad_s: tuple[float, ...]
+    acceleration_rad_s2: tuple[float, ...]
+    jerk_rad_s3: tuple[float, ...] | None = None
+    scale_tag: str = "nominal"
 
     def __post_init__(self) -> None:
-        if not isinstance(self.observation_id, str) or not self.observation_id.strip():
-            raise ValueError("observation_id must be a non-empty string.")
-        if type(self.start) is not int or type(self.stop) is not int:
-            raise TypeError("Replay observation bounds must be integers.")
-        if self.start < 0 or self.stop < self.start:
-            raise ValueError(
-                "Replay observation bounds must be ordered and non-negative."
-            )
-        channels = frozenset(self.channels)
-        if not channels or not channels <= _REPLAY_CHANNELS:
-            raise ValueError(
-                "Replay observation channels must be a non-empty subset of "
-                f"{sorted(_REPLAY_CHANNELS)}."
-            )
-        if self.start == self.stop and not self.include_settle:
-            raise ValueError("An empty waypoint window must include terminal settle.")
-        scene_object_ids = tuple(self.scene_object_ids)
-        if any(
-            not isinstance(object_id, str) or not object_id.strip()
-            for object_id in scene_object_ids
-        ):
-            raise ValueError("scene_object_ids must contain non-empty strings.")
-        if len(scene_object_ids) != len(set(scene_object_ids)):
-            raise ValueError("scene_object_ids must be unique.")
-        if ("scene_object_pose" in channels) != bool(scene_object_ids):
-            raise ValueError(
-                "scene_object_pose windows must declare scene_object_ids, and "
-                "scene_object_ids require the scene_object_pose channel."
-            )
-        object.__setattr__(self, "channels", channels)
-        object.__setattr__(self, "scene_object_ids", scene_object_ids)
-
-
-@dataclass(frozen=True)
-class ReplayObservationTrace:
-    """Raw synchronized simulator samples for one requested replay window.
-
-    Every tensor starts with ``(sample, environment)``. Optional channels are
-    absent evidence; gripper tensors additionally retain their joint axis.
-    """
-
-    tcp_pose: torch.Tensor | None = None
-    object_pose: torch.Tensor | None = None
-    articulation_joint: torch.Tensor | None = None
-    gripper_qpos: Mapping[str, torch.Tensor] = field(default_factory=dict)
-    scene_object_poses: Mapping[str, torch.Tensor] = field(default_factory=dict)
-    gripper_contact_distances: Mapping[str, torch.Tensor] = field(default_factory=dict)
-    """Minimum signed separation per finger, shaped (S, B, fingers).
-
-    Positive infinity means a valid query found no target contact. NaN means
-    evidence is unavailable, including query overflow or unresolved actors.
-    """
-    gripper_contact_targets: Mapping[str, str] = field(default_factory=dict)
-    """Target object ID for each gripper's filtered contact samples."""
-
-    def __post_init__(self) -> None:
-        tensors = [
-            value
-            for value in (self.tcp_pose, self.object_pose, self.articulation_joint)
-            if value is not None
-        ]
-        grippers = dict(self.gripper_qpos)
-        scene_objects = dict(self.scene_object_poses)
-        contacts = dict(self.gripper_contact_distances)
-        contact_targets = dict(self.gripper_contact_targets)
-        tensors.extend(grippers.values())
-        tensors.extend(scene_objects.values())
-        tensors.extend(contacts.values())
-        if not tensors:
-            raise ValueError(
-                "A replay observation trace requires at least one channel."
-            )
-        if any(not isinstance(value, torch.Tensor) for value in tensors):
-            raise TypeError("Replay observation channels must be torch tensors.")
-        shape = tensors[0].shape[:2]
-        if len(shape) != 2 or shape[0] < 1 or shape[1] < 1:
-            raise ValueError(
-                "Replay observation channels must start with non-empty sample and "
-                "environment dimensions."
-            )
-        if any(value.dim() < 2 or value.shape[:2] != shape for value in tensors):
-            raise ValueError(
-                "Replay observation channels must share sample and environment axes."
-            )
-        if self.tcp_pose is not None and self.tcp_pose.shape[2:] != (4, 4):
-            raise ValueError("tcp_pose trace must have shape (S, B, 4, 4).")
-        if self.object_pose is not None and self.object_pose.shape[2:] != (4, 4):
-            raise ValueError("object_pose trace must have shape (S, B, 4, 4).")
-        if self.articulation_joint is not None and self.articulation_joint.dim() != 2:
-            raise ValueError("articulation_joint trace must have shape (S, B).")
-        if any(not part for part in grippers):
-            raise ValueError("Gripper trace keys must be non-empty strings.")
-        if any(not object_id for object_id in scene_objects):
-            raise ValueError("Scene-object trace keys must be non-empty strings.")
-        if any(value.shape[2:] != (4, 4) for value in scene_objects.values()):
-            raise ValueError("scene_object_poses traces must have shape (S, B, 4, 4).")
-        if set(contacts) != set(contact_targets) or any(
-            not isinstance(part, str)
-            or not part
-            or not isinstance(target, str)
-            or not target
-            for part, target in contact_targets.items()
-        ):
-            raise ValueError("Gripper contact samples require matching target IDs.")
-        if any(
-            value.dim() != 3 or value.shape[2] < 2 or not value.is_floating_point()
-            for value in contacts.values()
-        ):
-            raise ValueError("Gripper contacts require (S, B, fingers>=2) distances.")
-        object.__setattr__(
-            self, "tcp_pose", None if self.tcp_pose is None else self.tcp_pose.clone()
+        vel = _check_finite_tuple(self.velocity_rad_s, "velocity_rad_s", positive=True)
+        acc = _check_finite_tuple(
+            self.acceleration_rad_s2,
+            "acceleration_rad_s2",
+            positive=True,
+            length=len(vel),
         )
-        object.__setattr__(
-            self,
-            "object_pose",
-            None if self.object_pose is None else self.object_pose.clone(),
-        )
-        object.__setattr__(
-            self,
-            "articulation_joint",
-            (
+        object.__setattr__(self, "velocity_rad_s", vel)
+        object.__setattr__(self, "acceleration_rad_s2", acc)
+        if self.jerk_rad_s3 is not None:
+            jerk = _check_finite_tuple(
+                self.jerk_rad_s3, "jerk_rad_s3", positive=True, length=len(vel)
+            )
+            object.__setattr__(self, "jerk_rad_s3", jerk)
+        if not self.scale_tag or not isinstance(self.scale_tag, str):
+            raise ValueError("scale_tag must be a non-empty string")
+
+    @property
+    def dof(self) -> int:
+        return len(self.velocity_rad_s)
+
+    def scaled(
+        self,
+        factor: float,
+        *,
+        tag: str,
+        joint_index: int | None = None,
+    ) -> MotionLimitSpec:
+        """Scale all joints (or a single bottleneck joint) by ``factor``."""
+        if not math.isfinite(factor) or factor <= 0.0:
+            raise ValueError("Limit scale factor must be positive and finite")
+        if joint_index is None:
+            vel = tuple(v * factor for v in self.velocity_rad_s)
+            acc = tuple(a * factor for a in self.acceleration_rad_s2)
+        else:
+            if not 0 <= joint_index < self.dof:
+                raise ValueError(
+                    f"joint_index {joint_index} out of range [0, {self.dof})"
+                )
+            vel = tuple(
+                v * factor if i == joint_index else v
+                for i, v in enumerate(self.velocity_rad_s)
+            )
+            acc = tuple(
+                a * factor if i == joint_index else a
+                for i, a in enumerate(self.acceleration_rad_s2)
+            )
+        return MotionLimitSpec(
+            velocity_rad_s=vel,
+            acceleration_rad_s2=acc,
+            jerk_rad_s3=(
                 None
-                if self.articulation_joint is None
-                else self.articulation_joint.clone()
+                if self.jerk_rad_s3 is None
+                else tuple(j * factor for j in self.jerk_rad_s3)
             ),
+            scale_tag=tag,
         )
-        object.__setattr__(
-            self,
-            "gripper_qpos",
-            MappingProxyType({part: value.clone() for part, value in grippers.items()}),
-        )
-        object.__setattr__(
-            self,
-            "scene_object_poses",
-            MappingProxyType(
-                {object_id: value.clone() for object_id, value in scene_objects.items()}
-            ),
-        )
-        object.__setattr__(
-            self,
-            "gripper_contact_distances",
-            MappingProxyType({part: value.clone() for part, value in contacts.items()}),
-        )
-        object.__setattr__(
-            self, "gripper_contact_targets", MappingProxyType(contact_targets)
-        )
+
+
+@configclass
+class ToleranceSpec:
+    """Goal arrival (docking vs pass-through), rest, and clearance thresholds."""
+
+    joint_rad: float = 0.01
+    position_m: float = 0.005
+    orientation_rad: float = 0.05
+    stop_velocity_rad_s: float = 0.025
+    pass_through_joint_rad: float = 0.02
+    pass_through_position_m: float = 0.010
+    pass_through_orientation_rad: float = 0.10
+    min_self_clearance_m: float = 0.0
+    min_env_clearance_m: float = 0.0
+    limit_rel_tol: float = 5e-3
+
+    def _check_invariants(self) -> None:
+        for name in (
+            "joint_rad",
+            "position_m",
+            "orientation_rad",
+            "stop_velocity_rad_s",
+            "pass_through_joint_rad",
+            "pass_through_position_m",
+            "pass_through_orientation_rad",
+        ):
+            val = getattr(self, name)
+            if (
+                not isinstance(val, (int, float))
+                or not math.isfinite(val)
+                or val <= 0.0
+            ):
+                raise ValueError(f"{name} must be positive and finite")
+        for name in ("min_self_clearance_m", "min_env_clearance_m", "limit_rel_tol"):
+            val = getattr(self, name)
+            if not isinstance(val, (int, float)) or not math.isfinite(val):
+                raise ValueError(f"{name} must be finite")
+
+    def __post_init__(self) -> None:
+        if any(
+            getattr(self, name) is MISSING
+            for name in (
+                "joint_rad",
+                "position_m",
+                "orientation_rad",
+                "stop_velocity_rad_s",
+                "pass_through_joint_rad",
+                "pass_through_position_m",
+                "pass_through_orientation_rad",
+                "min_self_clearance_m",
+                "min_env_clearance_m",
+                "limit_rel_tol",
+            )
+        ):
+            return
+        self._check_invariants()
+
+    def validate(self) -> None:
+        _configclass_validate(self)
+        self._check_invariants()
 
 
 @dataclass(frozen=True)
-class EvaluationDomain:
-    """Versioned evaluation population; classification does not generate cases."""
+class PrimitiveObstacle:
+    """Analytic scene obstacle in the robot policy reference frame.
+
+    Dimensions:
+      - ``box``: ``(size_x_m, size_y_m, size_z_m)`` full side lengths.
+      - ``sphere``: ``(radius_m,)``.
+      - ``cylinder``: ``(radius_m, height_m)`` aligned with local Z.
+    """
 
     id: str
-    version: str
-    kind: Literal["nominal", "robustness", "held_out"]
-    required_capabilities: frozenset[str] = frozenset()
+    kind: PrimitiveKind
+    position_m: tuple[float, float, float]
+    dimensions_m: tuple[float, ...]
+    quaternion_xyzw: tuple[float, float, float, float] = (0.0, 0.0, 0.0, 1.0)
 
     def __post_init__(self) -> None:
-        for name in ("id", "version"):
-            value = getattr(self, name)
-            if not isinstance(value, str) or not value.strip():
-                raise ValueError(f"domain.{name} must be a non-empty string.")
-        if self.kind not in {"nominal", "robustness", "held_out"}:
-            raise ValueError("domain.kind must be nominal, robustness, or held_out.")
-        for capability in self.required_capabilities:
-            if not isinstance(capability, str) or not capability.strip():
-                raise ValueError(
-                    "domain.required_capabilities must contain non-empty strings."
-                )
+        if not self.id:
+            raise ValueError("Obstacle id must be non-empty")
+        pos = _check_finite_tuple(self.position_m, "position_m", length=3)
+        quat = _check_unit_quat(self.quaternion_xyzw, "quaternion_xyzw")
+        expected = {"box": 3, "sphere": 1, "cylinder": 2}.get(self.kind)
+        if expected is None:
+            raise ValueError(f"Unsupported primitive kind {self.kind!r}")
+        dims = _check_finite_tuple(
+            self.dimensions_m, "dimensions_m", positive=True, length=expected
+        )
+        object.__setattr__(self, "position_m", (pos[0], pos[1], pos[2]))
+        object.__setattr__(self, "quaternion_xyzw", quat)
+        object.__setattr__(self, "dimensions_m", dims)
 
 
 @dataclass(frozen=True)
-class CapabilityDecision:
-    """Independent capability preflight result for one benchmark population."""
+class MeshObstacle:
+    """Triangle-mesh obstacle in the robot policy reference frame."""
 
-    status: Literal["supported", "unsupported", "invalid"]
-    reason: str | None = None
+    id: str
+    mesh_path: str
+    position_m: tuple[float, float, float]
+    quaternion_xyzw: tuple[float, float, float, float] = (0.0, 0.0, 0.0, 1.0)
+    scale: tuple[float, float, float] = (1.0, 1.0, 1.0)
 
     def __post_init__(self) -> None:
-        if self.status not in {"supported", "unsupported", "invalid"}:
-            raise ValueError(f"Unknown capability status: {self.status!r}.")
-        if self.status == "supported" and self.reason is not None:
-            raise ValueError("A supported capability decision cannot have a reason.")
-        if self.status != "supported" and not self.reason:
-            raise ValueError(
-                "Unsupported or invalid capability decisions require a reason."
-            )
+        if not self.id or not self.mesh_path:
+            raise ValueError("MeshObstacle requires non-empty id and mesh_path")
+        pos = _check_finite_tuple(self.position_m, "position_m", length=3)
+        quat = _check_unit_quat(self.quaternion_xyzw, "quaternion_xyzw")
+        sc = _check_finite_tuple(self.scale, "scale", positive=True, length=3)
+        object.__setattr__(self, "position_m", (pos[0], pos[1], pos[2]))
+        object.__setattr__(self, "quaternion_xyzw", quat)
+        object.__setattr__(self, "scale", (sc[0], sc[1], sc[2]))
 
 
 @dataclass(frozen=True)
-class StageOutcome:
-    """One physical stage; unreached and inapplicable stages are not failures.
+class AttachedSphere:
+    """Payload sphere rigidly attached to a serial-chain frame (or ``-1`` for TCP)."""
 
-    Measurements retain numeric values and units in their keys. Evidence must
-    come from execution observations, never projected planning effects.
-    """
-
-    stage_id: str
-    status: Literal["passed", "failed", "not_reached", "not_applicable", "unavailable"]
-    failure_code: str | None = None
-    measurements: dict[str, float | bool] = field(default_factory=dict)
-    evidence_source: str | None = None
-    observation_window: str | None = None
+    frame_index: int
+    center_local_m: tuple[float, float, float]
+    radius_m: float
 
     def __post_init__(self) -> None:
-        if not isinstance(self.stage_id, str) or not self.stage_id.strip():
-            raise ValueError("stage_id must be a non-empty string.")
-        if self.status not in {
-            "passed",
-            "failed",
-            "not_reached",
-            "not_applicable",
-            "unavailable",
-        }:
-            raise ValueError(f"Unknown stage status: {self.status!r}.")
-        if self.status in {"failed", "unavailable"}:
-            if not isinstance(self.failure_code, str) or not self.failure_code.strip():
-                raise ValueError(
-                    "A failed or unavailable stage requires a failure_code."
-                )
-        elif self.failure_code is not None:
-            raise ValueError(
-                "Only a failed or unavailable stage may carry a failure_code."
-            )
-        for name, value in self.measurements.items():
-            if not isinstance(name, str) or not name.strip():
-                raise ValueError("Measurement names must be non-empty strings.")
-            if not isinstance(value, (int, float, bool)) or not math.isfinite(value):
-                raise ValueError("Stage measurements must be finite numeric values.")
-        for value in (self.evidence_source, self.observation_window):
-            if value is not None and (not isinstance(value, str) or not value.strip()):
-                raise ValueError("Evidence provenance must be a non-empty string.")
+        if self.frame_index < -1:
+            raise ValueError("frame_index must be -1 (TCP) or >= 0")
+        c = _check_finite_tuple(self.center_local_m, "center_local_m", length=3)
+        if not math.isfinite(self.radius_m) or self.radius_m <= 0.0:
+            raise ValueError("AttachedSphere radius_m must be positive and finite")
+        object.__setattr__(self, "center_local_m", (c[0], c[1], c[2]))
+
+
+@configclass
+class SceneSpec:
+    """Unified extrinsic obstacle & payload description (table + objects together)."""
+
+    scene_id: str = MISSING  # type: ignore[assignment]
+    primitives: tuple[PrimitiveObstacle, ...] = ()
+    meshes: tuple[MeshObstacle, ...] = ()
+    attached_spheres: tuple[AttachedSphere, ...] = ()
+    esdf_path: str | None = None
+
+    def _check_invariants(self) -> None:
+        if not self.scene_id or not isinstance(self.scene_id, str):
+            raise ValueError("scene_id must be non-empty")
+        self.primitives = tuple(self.primitives)
+        self.meshes = tuple(self.meshes)
+        self.attached_spheres = tuple(self.attached_spheres)
+        ids = [p.id for p in self.primitives] + [m.id for m in self.meshes]
+        if len(ids) != len(set(ids)):
+            raise ValueError("Scene obstacle IDs must be unique")
+
+    def __post_init__(self) -> None:
+        if self.scene_id is MISSING:
+            return
+        self._check_invariants()
+
+    def validate(self) -> None:
+        _configclass_validate(self)
+        self._check_invariants()
+
+    @property
+    def has_obstacles(self) -> bool:
+        return bool(self.primitives or self.meshes or self.esdf_path)
 
 
 @dataclass(frozen=True)
-class PhysicalEvaluation:
-    """Ordered stage results for one environment, independent of plan success."""
+class MotionCase:
+    """One frozen, batched motion-generation problem independent of any simulator."""
 
-    env_index: int
-    stages: tuple[StageOutcome, ...]
-    protocol_version: str | None = None
+    case_id: str
+    robot_id: str
+    track: str
+    stratum: str
+    seed: int
+    batch_size: int
+    num_goals: int
+    start_qpos: torch.Tensor  # (B, D)
+    start_qvel: torch.Tensor  # (B, D)
+    goal_modalities: tuple[GoalModality, ...]  # len K
+    goal_qpos: torch.Tensor  # (B, K, D)
+    goal_position: torch.Tensor  # (B, K, 3)
+    goal_quaternion: torch.Tensor  # (B, K, 4) xyzw
+    goal_stop_required: tuple[bool, ...]  # len K
+    reachable: torch.Tensor  # (B,) bool
+    limits: MotionLimitSpec
+    tolerances: ToleranceSpec = field(default_factory=ToleranceSpec)
+    hold_duration_s: float = 0.0
+    switch_step: int | None = None
+    scene: SceneSpec | None = None
 
     def __post_init__(self) -> None:
-        if type(self.env_index) is not int or self.env_index < 0:
-            raise ValueError("env_index must be a non-negative integer.")
-        if not self.stages:
-            raise ValueError("Physical evaluation requires at least one stage.")
-        if self.protocol_version is not None and (
-            not isinstance(self.protocol_version, str)
-            or not self.protocol_version.strip()
+        b, k, d = self.batch_size, self.num_goals, self.limits.dof
+        if b < 1 or k < 1:
+            raise ValueError("batch_size and num_goals must be >= 1")
+        if self.start_qpos.shape != (b, d) or self.start_qvel.shape != (b, d):
+            raise ValueError(f"start_qpos/start_qvel must have shape ({b}, {d})")
+        if len(self.goal_modalities) != k or any(
+            m not in VALID_MODALITIES for m in self.goal_modalities
         ):
-            raise ValueError("protocol_version must be a non-empty string.")
-        names = [stage.stage_id for stage in self.stages]
-        if len(names) != len(set(names)):
-            raise ValueError("Physical stage ids must be unique.")
-        stopped = False
-        for stage in self.stages:
-            if stopped and stage.status in {"passed", "failed", "unavailable"}:
-                raise ValueError(
-                    "A reached stage cannot follow a failed or unreached stage."
-                )
-            stopped = stopped or stage.status in {
-                "failed",
-                "not_reached",
-                "unavailable",
-            }
+            raise ValueError(f"goal_modalities must be {k} valid GoalModality entries")
+        if self.goal_qpos.shape != (b, k, d):
+            raise ValueError(f"goal_qpos must have shape ({b}, {k}, {d})")
+        if self.goal_position.shape != (b, k, 3):
+            raise ValueError(f"goal_position must have shape ({b}, {k}, 3)")
+        if self.goal_quaternion.shape != (b, k, 4):
+            raise ValueError(f"goal_quaternion must have shape ({b}, {k}, 4)")
+        if len(self.goal_stop_required) != k:
+            raise ValueError(f"goal_stop_required must have length {k}")
+        if self.reachable.shape != (b,) or self.reachable.dtype != torch.bool:
+            raise ValueError(f"reachable must be a boolean tensor of shape ({b},)")
+        if self.hold_duration_s < 0.0 or not math.isfinite(self.hold_duration_s):
+            raise ValueError("hold_duration_s must be finite and >= 0")
+        if self.switch_step is not None and (self.switch_step < 1 or k < 2):
+            raise ValueError("switch_step requires >= 1 and num_goals >= 2")
 
     @property
-    def task_success(self) -> bool:
-        """Return whether at least one applicable stage exists and all passed."""
-        applicable = [
-            stage for stage in self.stages if stage.status != "not_applicable"
-        ]
-        return bool(applicable) and all(
-            stage.status == "passed" for stage in applicable
-        )
+    def dof(self) -> int:
+        return self.limits.dof
 
-    @property
-    def failure_stage(self) -> str | None:
-        """Return the first failed or unreached stage, if any."""
-        return next(
-            (
-                stage.stage_id
-                for stage in self.stages
-                if stage.status in {"failed", "not_reached", "unavailable"}
-            ),
-            None,
-        )
-
-    @property
-    def failure_code(self) -> str | None:
-        """Return the measured failure or an explicit incomplete-evaluation code."""
-        if self.task_success:
-            return None
-        return next(
-            (
-                stage.failure_code
-                for stage in self.stages
-                if stage.status in {"failed", "unavailable"}
-            ),
-            "physical_stages_incomplete",
+    def to(
+        self,
+        device: torch.device | str,
+        dtype: torch.dtype = torch.float32,
+    ) -> MotionCase:
+        dev = torch.device(device)
+        return replace(
+            self,
+            start_qpos=self.start_qpos.to(device=dev, dtype=dtype),
+            start_qvel=self.start_qvel.to(device=dev, dtype=dtype),
+            goal_qpos=self.goal_qpos.to(device=dev, dtype=dtype),
+            goal_position=self.goal_position.to(device=dev, dtype=dtype),
+            goal_quaternion=self.goal_quaternion.to(device=dev, dtype=dtype),
+            reachable=self.reachable.to(device=dev),
         )
 
 
 @dataclass(frozen=True)
-class ExecutionObservation:
-    """Measured execution summary shared with physical evaluators.
+class OfflinePlanOutput:
+    """Timed joint trajectory batch returned by an ``OfflinePlanner``."""
 
-    Optional values and missing replay channels are unavailable evidence, not
-    successful effects. Provider-declared traces carry raw segment samples;
-    no compiled trajectory or projected task context is carried here.
-    """
-
-    execution_success: torch.Tensor
-    final_tcp_pose: torch.Tensor
-    joint_tracking_rmse_rad: torch.Tensor
-    execution_time_ms: float
-    task_completion_time_s: float
-    object_lift_delta_m: torch.Tensor | None = None
-    final_arm_qpos: torch.Tensor | None = None
-    final_object_pose: torch.Tensor | None = None
-    articulation_joint_initial: torch.Tensor | None = None
-    articulation_joint_final: torch.Tensor | None = None
-    articulation_joint_peak_signed_delta: torch.Tensor | None = None
-    articulation_joint_effect_end: torch.Tensor | None = None
-    object_rotation_peak_signed_rad: torch.Tensor | None = None
-    scene_object_final_poses: Mapping[str, torch.Tensor] = field(default_factory=dict)
-    final_gripper_qpos: Mapping[str, torch.Tensor] = field(default_factory=dict)
-    gripper_open_qpos: Mapping[str, torch.Tensor] = field(default_factory=dict)
-    gripper_grasp_qpos: Mapping[str, torch.Tensor] = field(default_factory=dict)
-    replay_traces: Mapping[str, ReplayObservationTrace] = field(default_factory=dict)
-    replay_diagnostics: Mapping[str, object] = field(default_factory=dict)
-    """Optional bounded JSON-native measurements persisted with the trial."""
-    gripper_contact_thresholds_m: Mapping[str, float] = field(default_factory=dict)
-    grasp_contact_metadata: Mapping[str, object] = field(default_factory=dict)
-    """Contact bindings, thresholds and unavailable-evidence reasons for replay."""
-    joint_tracking_metadata: Mapping[str, object] = field(default_factory=dict)
-    """Motion control parts and selected joints used for tracking RMSE."""
+    positions: torch.Tensor  # (B, T, D)
+    time_deltas: torch.Tensor  # (B, T), column 0 == 0
+    valid_steps: torch.Tensor  # (B,) int64 in [1, T]
+    reported_success: torch.Tensor  # (B,) bool
+    velocities: torch.Tensor | None = None  # (B, T, D)
+    accelerations: torch.Tensor | None = None  # (B, T, D)
+    plan_wall_time_ms: float = 0.0
+    timing_is_solved: bool = True
+    reported_unreachable: torch.Tensor | None = None  # (B,) bool
 
 
-class PhysicalStageEvaluator(Protocol):
-    """Evaluate measured scenes without access to a compiled/projected plan."""
+@dataclass(frozen=True)
+class OnlineTarget:
+    """Current active goal (and optional 1-step lookahead) presented to an ``OnlineController``."""
 
-    def evaluate(
-        self,
-        case: BenchmarkCase,
-        observation: ExecutionObservation,
-        motion_outcomes: tuple[CaseOutcome, ...],
-    ) -> tuple[PhysicalEvaluation, ...]:
-        """Return physical results for every environment in the case.
+    modality_position_required: torch.Tensor  # (B,) bool
+    modality_orientation_required: torch.Tensor  # (B,) bool
+    modality_joint_required: torch.Tensor  # (B,) bool
+    stop_required: torch.Tensor  # (B,) bool
+    valid: torch.Tensor  # (B,) bool
+    target_qpos: torch.Tensor  # (B, D)
+    target_position: torch.Tensor  # (B, 3)
+    target_quaternion: torch.Tensor  # (B, 4) xyzw
+    next_valid: torch.Tensor | None = None  # (B,) bool
+    next_modality_position_required: torch.Tensor | None = None  # (B,) bool
+    next_modality_orientation_required: torch.Tensor | None = None  # (B,) bool
+    next_modality_joint_required: torch.Tensor | None = None  # (B,) bool
+    next_stop_required: torch.Tensor | None = None  # (B,) bool
+    next_target_qpos: torch.Tensor | None = None  # (B, D)
+    next_target_position: torch.Tensor | None = None  # (B, 3)
+    next_target_quaternion: torch.Tensor | None = None  # (B, 4) xyzw
 
-        Args:
-            case: Frozen planner-independent task inputs.
-            observation: Measured replay evidence.
-            motion_outcomes: Motion validation outcomes in environment order.
 
-        Returns:
-            One result per environment with a common ordered stage schema.
-        """
-        ...
+@dataclass(frozen=True)
+class OnlineStepCommand:
+    """Single control-period command returned by an ``OnlineController.step()``."""
+
+    position: torch.Tensor  # (B, D) or (B, S, D)
+    velocity: torch.Tensor  # (B, D) or (B, S, D)
+    acceleration: torch.Tensor | None = None
+    kinodynamically_feasible: torch.Tensor | None = None  # (B,) bool
+    unreachable: torch.Tensor | None = None  # (B,) bool
 
 
-def validate_physical_evaluations(
-    results: tuple[PhysicalEvaluation, ...],
-    *,
-    batch_size: int,
-) -> tuple[PhysicalEvaluation, ...]:
-    """Validate batch coverage and stage order, then order results by environment.
+@dataclass(frozen=True)
+class OnlineRolloutTrace:
+    """Closed-loop trajectory recorded by running an ``OnlineController``."""
 
-    Args:
-        results: Evaluator outputs in any environment order.
-        batch_size: Number of environments that must be represented exactly once.
+    positions: torch.Tensor  # (B, T, D) including t=0
+    velocities: torch.Tensor  # (B, T, D) including t=0
+    time_deltas: torch.Tensor  # (B, T)
+    valid_steps: torch.Tensor  # (B,) int64
+    reported_success: torch.Tensor  # (B,) bool
+    reported_unreachable: torch.Tensor  # (B,) bool
+    first_completion_step: torch.Tensor  # (B,) int64, -1 if never completed
+    step_latencies_ms: tuple[float, ...]
+    switch_sample_index: int | None = None
 
-    Returns:
-        Results ordered by environment index.
 
-    Raises:
-        ValueError: Rows are missing/duplicated or stage schemas differ.
-    """
-    if batch_size < 1 or len(results) != batch_size:
-        raise ValueError(
-            "Physical evaluator must return every environment exactly once."
-        )
-    ordered = tuple(sorted(results, key=lambda result: result.env_index))
-    if [result.env_index for result in ordered] != list(range(batch_size)):
-        raise ValueError(
-            "Physical evaluator returned invalid or duplicate environment indices."
-        )
-    schema = tuple(stage.stage_id for stage in ordered[0].stages)
-    if any(
-        tuple(stage.stage_id for stage in result.stages) != schema for result in ordered
-    ):
-        raise ValueError("Physical stage order must match across environment rows.")
-    if len({result.protocol_version for result in ordered}) != 1:
-        raise ValueError(
-            "Physical protocol version must match across environment rows."
-        )
-    return ordered
+@dataclass(frozen=True)
+class CaseOutcome:
+    """Flat, JSON-serializable evaluation record for one environment row."""
+
+    case_id: str
+    row_index: int
+    robot_id: str
+    track: str
+    stratum: str
+    mode: ExecutionMode
+    method_id: str
+    num_goals: int
+    limit_scale: str
+    reachable_target: bool
+    success: bool
+    failure_reason: str | None
+    reported_success: bool
+    goals_reached: bool
+    completed_goal_ratio: float
+    terminal_held: bool
+    final_pos_err_mm: float | None
+    final_rot_err_deg: float | None
+    final_joint_err_rad: float | None
+    max_waypoint_pos_err_mm: float | None
+    max_waypoint_rot_err_deg: float | None
+    final_speed_rad_s: float
+    hold_checked: bool
+    hold_stable: bool | None
+    hold_max_speed_rad_s: float | None
+    hold_max_pos_drift_mm: float | None
+    tcp_excursion_mm: float
+    joint_bounds_satisfied: bool
+    velocity_satisfied: bool | None
+    acceleration_satisfied: bool | None
+    limits_satisfied: bool | None
+    max_vel_ratio: float | None
+    max_acc_ratio: float | None
+    jerk_rms_rad_s3: float | None
+    self_collision_free: bool
+    min_self_clearance_mm: float
+    env_collision_free: bool
+    min_env_clearance_mm: float | None
+    trajectory_duration_s: float | None
+    path_length_rad: float
+    num_steps: int
+    plan_latency_ms: float | None = None
+    step_p50_ms: float | None = None
+    step_p99_ms: float | None = None
+    timing_is_solved: bool = True
+    reported_unreachable: bool = False
+    env_collision_checked: bool = False
+    # Peak absolute target errors, distinct from drift relative to the hold start.
+    hold_duration_covered: bool = False
+    hold_max_pos_err_mm: float | None = None
+    hold_max_rot_err_deg: float | None = None
+    hold_max_joint_err_rad: float | None = None
+
+    def to_dict(self) -> dict[str, Any]:
+        raw = asdict(self)
+        for k, v in list(raw.items()):
+            if isinstance(v, float) and not math.isfinite(v):
+                raw[k] = None
+        return raw
+
+
+@dataclass(frozen=True)
+class MethodSummary:
+    """Aggregated summary metrics for one ``(suite, method_id, mode)`` slice."""
+
+    suite_name: str
+    robot_id: str
+    method_id: str
+    mode: ExecutionMode
+    role: AlgorithmRole
+    available: bool
+    unavailable_reason: str | None
+    num_rows: int
+    success_rate: float
+    reachable_goal_rate: float
+    limits_satisfied_rate: float | None
+    self_collision_free_rate: float
+    env_collision_free_rate: float | None
+    hold_stable_rate: float | None
+    unreachable_rejection_rate: float | None
+    mean_final_pos_err_mm: float | None
+    mean_final_rot_err_deg: float | None
+    mean_duration_s: float | None
+    mean_path_length_rad: float | None
+    min_self_clearance_mm: float | None
+    min_env_clearance_mm: float | None
+    mean_plan_latency_ms: float | None
+    mean_step_p50_ms: float | None
+    mean_step_p99_ms: float | None
+    by_track: dict[str, dict[str, Any]] = field(default_factory=dict)
+    by_limit_scale: dict[str, dict[str, Any]] = field(default_factory=dict)
+    evaluated_cases_sha256: str | None = None
+    corpus_sha256: str | None = None
+    execution_protocol_sha256: str | None = None
+    execution_protocol: dict[str, Any] | None = None
+    params: dict[str, Any] = field(default_factory=dict)
+    env_checked_rows: int = 0
+    median_final_pos_err_mm: float | None = None
+    p95_final_pos_err_mm: float | None = None
+    median_final_rot_err_deg: float | None = None
+    p95_final_rot_err_deg: float | None = None
+    tier_10mm_rate: float | None = None
+    tier_5mm_rate: float | None = None
+    tier_2mm_rate: float | None = None
+
+    def __post_init__(self) -> None:
+        object.__setattr__(self, "params", json_safe_value(dict(self.params)))
+        if self.execution_protocol is not None:
+            object.__setattr__(
+                self,
+                "execution_protocol",
+                json_safe_value(dict(self.execution_protocol)),
+            )
+
+    def to_dict(self) -> dict[str, Any]:
+        raw = asdict(self)
+        raw["params"] = json_safe_value(raw.get("params", {}))
+        if raw.get("execution_protocol") is not None:
+            raw["execution_protocol"] = json_safe_value(raw["execution_protocol"])
+        return raw
+
+
+@dataclass(frozen=True)
+class BenchmarkReport:
+    """Complete execution result for one or more suites."""
+
+    schema_version: int
+    suite_names: tuple[str, ...]
+    device: str
+    corpus_digests: dict[str, str]
+    summaries: tuple[MethodSummary, ...]
+    outcomes: tuple[CaseOutcome, ...]
+
+    def to_summary_dict(self) -> dict[str, Any]:
+        return {
+            "schema_version": self.schema_version,
+            "suite_names": list(self.suite_names),
+            "device": self.device,
+            "corpus_digests": dict(self.corpus_digests),
+            "summaries": [s.to_dict() for s in self.summaries],
+            "total_outcomes": len(self.outcomes),
+        }

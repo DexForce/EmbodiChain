@@ -559,7 +559,6 @@ def main(argv: Sequence[str] | None = None) -> int:
 
     from embodichain.lab.gym.utils.gym_utils import config_to_cfg
     from embodichain.lab.gym.utils.registration import REGISTERED_ENVS
-    from embodichain.lab.sim import SimulationManager
     from embodichain.utils.utility import load_config
 
     output.mkdir(parents=True, exist_ok=True)
@@ -572,10 +571,23 @@ def main(argv: Sequence[str] | None = None) -> int:
     )
     data = load_config(deployment)
     if args.mode not in ("baseline", *_SETTLE_MODES):
+        from embodichain.utils.config_paths import resolve_component_path
+
         task_program = data["task_program"]
-        policy = load_config(
-            (deployment.parent / task_program["execution_policy"]).resolve()
+        raw_policy = task_program["execution_policy"]
+        policy_ref = (
+            raw_policy["component"] if isinstance(raw_policy, dict) else raw_policy
         )
+        policy = load_config(
+            resolve_component_path(
+                policy_ref,
+                category="execution_policies",
+                base_dir=deployment.parent,
+            ).resolve()
+        )
+        if isinstance(raw_policy, dict):
+            for section, overrides in raw_policy.get("overrides", {}).items():
+                policy[section].update(overrides)
         if args.mode in _TARGET_MODES:
             policy["recovery"].update(
                 max_replans=1,
@@ -600,8 +612,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     if not args.no_video:
         cfg.sim_cfg.render_cfg.denoising.offscreen = "dlss"
 
-    env = REGISTERED_ENVS[data["id"]].make(cfg=cfg)
-    try:
+    with REGISTERED_ENVS[data["id"]].make(cfg=cfg) as env:
         recording = (
             nullcontext(None)
             if args.no_video
@@ -624,7 +635,4 @@ def main(argv: Sequence[str] | None = None) -> int:
         )
         _write_json(output / "report.json", report)
         print(json.dumps(report, indent=2), flush=True)
-    finally:
-        env.close(exit_process=False)
-        SimulationManager.flush_cleanup_queue()
     return 0

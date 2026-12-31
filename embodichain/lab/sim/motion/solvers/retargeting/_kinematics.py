@@ -1,0 +1,221 @@
+# Copyright (c) 2026 The EmbodiChain Project Developers
+# Copyright (c) 2021-2026 DexForce Technology Co., Ltd.
+# SPDX-License-Identifier: Apache-2.0
+
+"""Calibrated robot FK, collision pads and contact Jacobians."""
+
+from __future__ import annotations
+import xml.etree.ElementTree as ET
+from scipy.spatial.transform import Rotation
+import torch
+from embodichain.compute.kinematics.tree import LinkKinematics, TreeKinematics
+from embodichain.compute.motion import (
+    ANKLES,
+    FRAMES,
+    HIPS,
+    Feet,
+    RetargetRig,
+)
+from embodichain.utils.math import matrix_from_quat
+
+__all__: list[str] = []
+
+
+class Skeleton:
+    """Static geometry and calibrated frame indices for a batch of clips."""
+
+    def __init__(self, rig: RetargetRig, device: torch.device) -> None:
+        rig.check()
+        self.rig = rig
+        self.xml = rig.asset.read_text()
+        self.tree = TreeKinematics(self.xml, rig.joints, device=device)
+        if self.tree.link_names[0] != rig.root:
+            raise ValueError("Profile root differs from the URDF")
+        self.links = tuple(rig.frames[name] for name in FRAMES)
+        self.indices = self.tree.link_indices(self.links)
+        self.root = self.links.index(rig.root)
+        zero = torch.zeros((1, 7 + len(rig.joints)), device=device)
+        zero[:, 6] = 1
+        p, r = self.forward(zero)
+        self.p, self.r = p[0], r[0]
+        self.soles = []
+        doc = ET.fromstring(self.xml)
+        for index in ANKLES:
+            foot = doc.find(f"link[@name='{self.links[index]}']")
+            pads = []
+            for shape in foot.findall("collision"):
+                origin = shape.find("origin")
+                attrs = origin.attrib if origin is not None else {}
+                pos = list(map(float, attrs.get("xyz", "0 0 0").split()))
+                axis = Rotation.from_euler(
+                    "xyz", list(map(float, attrs.get("rpy", "0 0 0").split()))
+                ).as_matrix()[:, 2]
+                primitive = shape.find("geometry")[0]
+                if primitive.tag not in ("sphere", "cylinder"):
+                    raise ValueError(
+                        "Ankle collision must use sphere or cylinder sole pads"
+                    )
+                pads.append(
+                    [
+                        *pos,
+                        *axis,
+                        float(primitive.get("radius")),
+                        float(primitive.get("length", "0")) * 0.5,
+                    ]
+                )
+            if not pads:
+                raise ValueError("Missing sole collision geometry")
+            self.soles.append((index, zero.new_tensor(pads)))
+        self.rest = zero.new_tensor(rig.rest)
+        self.seeds = {
+            key: (
+                rig.joints.index(name.removeprefix("-")),
+                -1 if name.startswith("-") else 1,
+            )
+            for key, name in rig.seeds.items()
+        }
+
+        self.legs = self._leg_chains(doc, device)
+
+    def _leg_chains(
+        self, doc: ET.Element, device: torch.device
+    ) -> list[tuple[torch.Tensor, torch.Tensor, torch.Tensor, torch.Tensor]]:
+        # Only coordinates below the ankles' common ancestor may change.
+        # In particular, a chest-rooted model must not move the waist.
+        joints = {j.find("child").attrib["link"]: j for j in doc.findall("joint")}
+        chains = []
+        for ankle, _ in self.soles:
+            link = self.links[ankle]
+            chain = []
+            while link in joints:
+                chain.append(link)
+                link = joints[link].find("parent").attrib["link"]
+            chains.append(chain)
+        shared = set.intersection(*map(set, chains))
+        legs = []
+        for chain in chains:
+            links = [
+                n for n in chain if n not in shared and joints[n].get("type") != "fixed"
+            ]
+            columns, axes, slides = [], [], []
+            for name in links:
+                joint = joints[name]
+                columns.append(self.rig.joints.index(joint.attrib["name"]))
+                axis = joint.find("axis")
+                xyz = "1 0 0" if axis is None else axis.attrib["xyz"]
+                axes.append([float(v) for v in xyz.split()])
+                slides.append(joint.get("type") == "prismatic")
+            legs.append(
+                (
+                    self.tree.link_indices(links),
+                    torch.tensor(columns, device=device, dtype=torch.long),
+                    torch.nn.functional.normalize(
+                        self.rest.new_tensor(axes).reshape(-1, 3), dim=1
+                    ),
+                    torch.tensor(slides, device=device, dtype=torch.bool)[:, None],
+                )
+            )
+
+        return legs
+
+    def _evaluate(self, x: torch.Tensor) -> LinkKinematics:
+        v = torch.zeros_like(x[:, :3])
+        return self.tree.evaluate(
+            x[:, :3],
+            matrix_from_quat(x[:, 3:7]),
+            x[:, 7:],
+            v,
+            v,
+            torch.zeros_like(x[:, 7:]),
+        )
+
+    def forward(self, x: torch.Tensor) -> tuple[torch.Tensor, torch.Tensor]:
+        """World poses in semantic frame order."""
+        fk = self._evaluate(x)
+        return fk.position.index_select(1, self.indices), fk.rotation.index_select(
+            1, self.indices
+        )
+
+    def forward_batches(
+        self, poses: torch.Tensor, batch: int
+    ) -> tuple[torch.Tensor, torch.Tensor]:
+        """Bound the FK workspace while retaining clip order for temporal filters."""
+        positions, rotations = zip(*(self.forward(x) for x in poses.split(batch)))
+        return torch.cat(positions), torch.cat(rotations)
+
+    def correct_feet(
+        self, poses: torch.Tensor, point: torch.Tensor, offset: torch.Tensor
+    ) -> torch.Tensor:
+        """Damped differential IK at the moving contact patches, with fixed root."""
+        fk = self._evaluate(poses)
+        q = poses[:, 7:].clone()
+        for i, (links, columns, axes, slide) in enumerate(self.legs):
+            if not columns.numel():
+                continue
+            axis = (fk.rotation.index_select(1, links) @ axes[..., None]).squeeze(-1)
+            lever = point[:, i, None] - fk.position.index_select(1, links)
+            linear = torch.where(slide, axis, torch.linalg.cross(axis, lever))
+            angular = torch.where(slide, 0.0, axis)
+            # Resist foot rotation and ill-conditioned extension at a straight knee.
+            system = linear @ linear.mT + 0.14**2 * (angular @ angular.mT)
+            system.diagonal(dim1=-2, dim2=-1).add_(0.045**2)
+            rhs = linear @ offset[:, i, :, None]
+            step = torch.linalg.solve_ex(system, rhs).result.squeeze(-1)
+            q[:, columns] += step.clamp(-0.08, 0.08)
+        return q
+
+    @staticmethod
+    def _pad_minimum(pads: torch.Tensor, axis: torch.Tensor) -> torch.Tensor:
+        """Minimum projection of local sphere and cylinder pads onto a unit axis."""
+        tilt = (axis @ pads[:, 3:6].T).abs()
+        radius, half = pads[:, 6], pads[:, 7]
+        extent = half * tilt + radius * torch.where(
+            half > 0, (1 - tilt.square()).clamp_min(0).sqrt(), 1.0
+        )
+        return (axis @ pads[:, :3].T - extent).amin(1)
+
+    def feet(self, p: torch.Tensor, r: torch.Tensor) -> Feet:
+        """Resolve toe and heel support from the calibrated sphere/cylinder pads."""
+        local, heights = [], []
+        for i, pads in self.soles:
+            down = -r[:, i, None, 2, :]
+            axis = pads[:, 3:6]
+            half = pads[:, 7:8]
+            axial = (down * axis).sum(-1, keepdim=True)
+            radial = torch.where(half > 0, down - axial * axis, down)
+            points = (
+                pads[:, :3]
+                + half * axial.sign() * axis
+                + pads[:, 6:7] * torch.nn.functional.normalize(radial, dim=-1, eps=1e-6)
+            )
+            z = p[:, i, 2:3] - (down * points).sum(-1)
+            low = z.amin(1)
+            # Share nearly coplanar heel and forefoot pads in a flat stance.
+            mask = (z < low[:, None] + 0.001).unsqueeze(-1)
+            local.append((points * mask).sum(1) / mask.sum(1))
+            heights.append(low)
+        return Feet(
+            p[:, ANKLES], r[:, ANKLES], torch.stack(local, 1), torch.stack(heights, 1)
+        )
+
+    def clearance(self, p: torch.Tensor, r: torch.Tensor) -> torch.Tensor:
+        """Lowest point of either foot, including cylinder tilt."""
+        return torch.stack(
+            [p[:, i, 2] + self._pad_minimum(pads, r[:, i, 2]) for i, pads in self.soles]
+        ).amin(0)
+
+    def abduction(self, p: torch.Tensor, r: torch.Tensor) -> torch.Tensor:
+        """Estimate a bounded hip opening from signed ankle and inner pad gaps."""
+        # Follow the pelvis, even on its side. The neutral hips define left.
+        left = self.p[HIPS[0]] - self.p[HIPS[1]]
+        lateral = r[:, 0] @ (self.r[0].mT @ torch.nn.functional.normalize(left, dim=0))
+        ankle = (p[:, ANKLES[0]] - p[:, ANKLES[1]]) * lateral
+        gap = ankle.sum(-1)
+        inner = gap
+        reach = 0
+        for sign, hip, (i, pads) in zip((1, -1), HIPS, self.soles):
+            axis = (r[:, i].mT @ (sign * lateral).unsqueeze(-1)).squeeze(-1)
+            inner = inner + self._pad_minimum(pads, axis)
+            reach = reach + (p[:, hip] - p[:, i]).norm(dim=1)
+        deficit = self.rig.foot_gap - torch.minimum(inner, gap)
+        return (deficit / reach.clamp_min(1e-6)).clamp(0, self.rig.max_abduction)

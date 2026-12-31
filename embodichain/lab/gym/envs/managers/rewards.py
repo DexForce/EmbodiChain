@@ -68,8 +68,8 @@ def distance_between_objects(
         - Linear mode: ranges from -inf to 0 (0 when objects touch)
         - Exponential mode: ranges from 0 to 1 (1 when objects touch)
 
-    Example:
-        ```json
+    .. code-block:: json
+
         {
             "func": "distance_between_objects",
             "weight": 0.5,
@@ -80,7 +80,6 @@ def distance_between_objects(
                 "sigma": 0.2
             }
         }
-        ```
     """
     # get source entity position
     source_obj = env.sim.get_rigid_object(source_entity_cfg.uid)
@@ -129,8 +128,8 @@ def joint_velocity_penalty(
         Penalty tensor of shape (num_envs,). Always negative or zero.
         Magnitude increases with joint velocity (larger velocity = more negative).
 
-    Example:
-        ```json
+    .. code-block:: json
+
         {
             "func": "joint_velocity_penalty",
             "weight": 0.001,
@@ -139,7 +138,6 @@ def joint_velocity_penalty(
                 "part_name": "arm"
             }
         }
-        ```
     """
     robot = env.sim.get_robot(robot_uid)
 
@@ -175,14 +173,13 @@ def action_smoothness_penalty(
         Penalty tensor of shape (num_envs,). Zero on first step (no previous action),
         negative on subsequent steps (larger change = more negative).
 
-    Example:
-        ```json
+    .. code-block:: json
+
         {
             "func": "action_smoothness_penalty",
             "weight": 0.01,
             "params": {}
         }
-        ```
     """
     if isinstance(action, torch.Tensor):
         current_action = action
@@ -236,8 +233,8 @@ def joint_limit_penalty(
         Penalty tensor of shape (num_envs,). Always negative or zero.
         Sum of penalties across all monitored joints.
 
-    Example:
-        ```json
+    .. code-block:: json
+
         {
             "func": "joint_limit_penalty",
             "weight": 0.01,
@@ -247,7 +244,6 @@ def joint_limit_penalty(
                 "margin": 0.1
             }
         }
-        ```
     """
     robot = env.sim.get_robot(robot_uid)
 
@@ -300,8 +296,8 @@ def orientation_alignment(
         - 0.0: 90° rotation difference
         - -1.0: 180° rotation difference (opposite orientation)
 
-    Example:
-        ```json
+    .. code-block:: json
+
         {
             "func": "orientation_alignment",
             "weight": 0.5,
@@ -310,7 +306,6 @@ def orientation_alignment(
                 "target_entity_cfg": {"uid": "goal_object"}
             }
         }
-        ```
     """
     # get source entity rotation matrix
     source_obj = env.sim.get_rigid_object(source_entity_cfg.uid)
@@ -352,14 +347,13 @@ def success_reward(
         The environment's get_info() must populate info['success'] with a boolean
         tensor indicating success status for each environment.
 
-    Example:
-        ```json
+    .. code-block:: json
+
         {
             "func": "success_reward",
             "weight": 10.0,
             "params": {}
         }
-        ```
     """
     # Check if success info is available in info dict
     if "success" in info:
@@ -411,8 +405,8 @@ def reaching_behind_object(
         - 1.0: End-effector at ideal pushing position
         - 0.0: End-effector far from ideal position
 
-    Example:
-        ```json
+    .. code-block:: json
+
         {
             "func": "reaching_behind_object",
             "weight": 0.1,
@@ -425,7 +419,6 @@ def reaching_behind_object(
                 "part_name": "arm"
             }
         }
-        ```
     """
     # get end effector position from robot FK
     robot = env.robot
@@ -500,8 +493,8 @@ def distance_to_target(
         - Linear mode: -distance (negative, approaches 0 when close)
         - Exponential mode: exp(-d²/2σ²) (0 to 1, approaches 1 when close)
 
-    Example:
-        ```json
+    .. code-block:: json
+
         {
             "func": "distance_to_target",
             "weight": 0.5,
@@ -512,7 +505,6 @@ def distance_to_target(
                 "use_xy_only": true
             }
         }
-        ```
     """
     # get source entity position
     source_obj = env.sim.get_rigid_object(source_entity_cfg.uid)
@@ -586,8 +578,8 @@ def incremental_distance_to_target(
         This function maintains state using env._reward_states[f"prev_dist_{uid}_{key}"].
         State is automatically reset when the environment resets.
 
-    Example:
-        ```json
+    .. code-block:: json
+
         {
             "func": "incremental_distance_to_target",
             "weight": 1.0,
@@ -600,7 +592,6 @@ def incremental_distance_to_target(
                 "use_xy_only": true
             }
         }
-        ```
     """
     # get source entity position
     source_obj = env.sim.get_rigid_object(source_entity_cfg.uid)

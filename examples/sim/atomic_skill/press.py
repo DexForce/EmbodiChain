@@ -22,6 +22,7 @@ import argparse
 
 import torch
 
+from embodichain.lab.sim import SimulationManager
 from embodichain.data import get_data_path
 from embodichain.lab.sim.atomic_skills import (
     AtomicSkillEngine,
@@ -49,14 +50,13 @@ from examples.sim.atomic_skill.support import (
     create_toppra_motion_generator,
     create_tutorial_argument_parser,
     create_tutorial_rigid_body_physics,
-    create_tutorial_simulation,
+    sample_simulation,
     get_hand_open_close_qpos,
     log_affordance_branch_diagnostics,
     parse_affordance_sampling_arguments,
     prepare_tutorial_scene,
     replay_trajectory,
     _compile_demo,
-    run_tutorial,
 )
 
 MICROWAVE_ASSET = "Microwave/microwave.urdf"
@@ -195,7 +195,11 @@ def run(args: argparse.Namespace) -> None:
     Args:
         args: Resolved standalone or configured host arguments.
     """
-    sim = create_tutorial_simulation(args)
+    with sample_simulation(args) as sim:
+        _simulate(sim, args)
+
+
+def _simulate(sim: SimulationManager, args: argparse.Namespace) -> None:
     robot = add_ur5_gripper_robot(
         sim, init_qpos=[0.0, -1.57, 1.57, -3.14, -1.57, 0.0, 0.0, 0.0]
     )
@@ -306,7 +310,7 @@ def main() -> None:
 
 
 if __name__ == "__main__":
-    run_tutorial(main)
+    main()
 
 
 __all__: list[str] = []

@@ -126,9 +126,8 @@ def test_usdc_fk_matches_simulation_at_named_joint_states(
                 torch.testing.assert_close(fk[:, index], observed, atol=1e-5, rtol=1e-5)
             torch.testing.assert_close(obj.get_qpos(), before)
     finally:
-        sim.destroy(exit_process=False)
         del obj
-        SimulationManager.flush_cleanup_queue()
+        sim.close()
 
 
 class BaseUsdTest:
@@ -294,10 +293,8 @@ class BaseUsdTest:
 
     def teardown_method(self):
         """Clean up resources after each test method."""
-        self.sim.destroy()
-        import embodichain.lab.sim as om
+        self.sim.close()
 
-        om.SimulationManager.flush_cleanup_queue()
         self.__dict__.clear()
         import gc
 
@@ -421,9 +418,8 @@ def test_singleton_authored_pose_survives_binding_and_reset(
             asset.reset()
             torch.testing.assert_close(asset.get_local_pose(to_matrix=True), expected)
     finally:
-        sim.destroy(exit_process=False)
         asset = None
-        SimulationManager.flush_cleanup_queue()
+        sim.close()
 
 
 @pytest.mark.parametrize("legacy", [False, True])
@@ -471,9 +467,8 @@ def test_scene_import_returned_cfg_keeps_scene_placement_on_replacement(
             asset.reset()
             torch.testing.assert_close(asset.get_local_pose(to_matrix=True), expected)
     finally:
-        sim.destroy(exit_process=False)
         imported = asset = None
-        SimulationManager.flush_cleanup_queue()
+        sim.close()
 
 
 if __name__ == "__main__":

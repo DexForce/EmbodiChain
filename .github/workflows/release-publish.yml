@@ -3,6 +3,12 @@ name: Publish Release
 on:
   release:
     types: [published]
+  workflow_dispatch:
+    inputs:
+      release_tag:
+        description: Published release to resume on PyPI (e.g. v0.4.0)
+        required: true
+        type: string
 
 permissions:
   actions: read
@@ -10,7 +16,11 @@ permissions:
 
 jobs:
   publish:
-    if: startsWith(github.event.release.tag_name, 'v')
+    if: >-
+      (github.event_name == 'release' && startsWith(github.event.release.tag_name, 'v')) ||
+      (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main')
+    env:
+      RELEASE_TAG: ${{ github.event.release.tag_name || inputs.release_tag }}
     runs-on: ubuntu-latest
     environment:
       name: pypi
@@ -21,28 +31,26 @@ jobs:
       id-token: write  # PyPI Trusted Publishing
 
     steps:
-      - uses: actions/checkout@v4
-        with:
-          ref: ${{ github.event.release.tag_name }}
-          fetch-depth: 1
-
-      - name: Resolve release commit
-        id: release
-        shell: bash
-        run: echo "sha=$(git rev-parse HEAD)" >> "${GITHUB_OUTPUT}"
-
       - name: Find successful tag build
         id: tag-build
         uses: actions/github-script@v7
-        env:
-          RELEASE_TAG: ${{ github.event.release.tag_name }}
-          RELEASE_SHA: ${{ steps.release.outputs.sha }}
         with:
           script: |
             const owner = context.repo.owner;
             const repo = context.repo.repo;
             const tag = process.env.RELEASE_TAG;
-            const sha = process.env.RELEASE_SHA;
+            if (context.eventName === 'workflow_dispatch') {
+              if (!/^v[0-9]+\.[0-9]+\.[0-9]+$/.test(tag)) {
+                throw new Error('Expected a published version tag such as v0.4.0');
+              }
+              const { data: release } = await github.rest.repos.getReleaseByTag({ owner, repo, tag });
+              if (release.draft || !release.published_at || release.tag_name !== tag) {
+                throw new Error(`Release ${tag} is not published`);
+              }
+            }
+            const { data: { sha } } = await github.rest.repos.getCommit({
+              owner, repo, ref: `refs/tags/${tag}`,
+            });
             const deadline = Date.now() + 30 * 60 * 1000;
 
             while (Date.now() < deadline) {
@@ -100,28 +108,57 @@ jobs:
           run-id: ${{ steps.tag-build.outputs.run-id }}
           github-token: ${{ secrets.GITHUB_TOKEN }}
 
-      - name: Verify paired release files
-        shell: bash
-        env:
-          RELEASE_TAG: ${{ github.event.release.tag_name }}
+      - name: Stage verified SDK files for PyPI
+        id: stage
+        shell: python
         run: |
-          set -euo pipefail
-          version="${RELEASE_TAG#v}"
-          shopt -s nullglob dotglob
-          artifacts=(dist/*)
-          if [[ "${#artifacts[@]}" != 4 ]]; then
-            echo "Expected exactly two wheels and two source archives for $RELEASE_TAG"
-            exit 1
-          fi
-          for package in embodichain embodichain_extensions; do
-            for suffix in -py3-none-any.whl .tar.gz; do
-              file="dist/${package}-${version}${suffix}"
-              if [[ ! -f "$file" || ! -s "$file" ]]; then
-                echo "Missing or empty release artifact $file"
-                exit 1
-              fi
-            done
-          done
+          import hashlib
+          import json
+          import os
+          import shutil
+          from pathlib import Path
+          from urllib.error import HTTPError
+          from urllib.request import urlopen
 
-      - name: Publish SDK and official extensions to PyPI
+          version = os.environ["RELEASE_TAG"].removeprefix("v")
+          suffixes = ("-py3-none-any.whl", ".tar.gz")
+          sdk = {f"embodichain-{version}{suffix}" for suffix in suffixes}
+          dist = Path("dist")
+          names = {p.name for p in dist.iterdir()}
+          # The v0.4.0 artifact also contained two local extension builds.
+          if version == "0.4.0":
+              legacy = {f"embodichain_extensions-{version}{suffix}" for suffix in suffixes}
+              if names == sdk | legacy:
+                  names = names - legacy
+          if names != sdk:
+              raise SystemExit(f"Expected the SDK wheel and source archive for {version}")
+
+          published = {}
+          if os.environ["GITHUB_EVENT_NAME"] == "workflow_dispatch":
+              try:
+                  with urlopen(f"https://pypi.org/pypi/embodichain/{version}/json", timeout=30) as response:
+                      published = {f["filename"]: f["digests"]["sha256"] for f in json.load(response)["urls"]}
+              except HTTPError as exc:
+                  if exc.code != 404:
+                      raise
+
+          dest = Path("publish/sdk")
+          dest.mkdir(parents=True)
+          for name in sorted(sdk):
+              path = dist / name
+              if not path.is_file() or not path.stat().st_size:
+                  raise SystemExit(f"Missing or empty SDK distribution: {name}")
+              if name not in published:
+                  shutil.copyfile(path, dest / name)
+              elif hashlib.sha256(path.read_bytes()).hexdigest() != published[name]:
+                  raise SystemExit(f"Published file differs from tag build: {name}")
+              else:
+                  print(f"Already published with matching SHA-256: {name}")
+          with open(os.environ["GITHUB_OUTPUT"], "a") as output:
+              print(f"pending={str(any(dest.iterdir())).lower()}", file=output)
+
+      - name: Publish SDK to PyPI
+        if: steps.stage.outputs.pending == 'true'
         uses: pypa/gh-action-pypi-publish@release/v1
+        with:
+          packages-dir: publish/sdk/

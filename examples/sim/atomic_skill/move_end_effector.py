@@ -28,6 +28,7 @@ if str(_REPO_ROOT) not in sys.path:
 
 import torch
 
+from embodichain.lab.sim import SimulationManager
 from embodichain.lab.sim.atomic_skills import (
     AtomicSkillEngine,
     EndEffectorPoseGoal,
@@ -44,7 +45,6 @@ from examples.sim.atomic_skill.support import (
     draw_axis_marker,
     prepare_tutorial_scene,
     replay_trajectory,
-    run_tutorial,
 )
 from examples.sim.atomic_skill.support import (
     initialize_benchmark_simulation,
@@ -66,7 +66,11 @@ def parse_arguments() -> argparse.Namespace:
 def main() -> None:
     """Move the robot end effector through two pose waypoints."""
     args = parse_arguments()
-    sim = create_tutorial_simulation(args)
+    with create_tutorial_simulation(args) as sim:
+        _simulate(sim, args)
+
+
+def _simulate(sim: SimulationManager, args: argparse.Namespace) -> None:
     robot = add_tutorial_robot(sim, args.robot)
     sim.prepare()
     motion_gen = create_curobo_motion_generator(
@@ -130,7 +134,7 @@ def main() -> None:
 
 
 if __name__ == "__main__":
-    run_tutorial(main)
+    main()
 
 
 def initialize_simulation(args) -> "SimulationManager":

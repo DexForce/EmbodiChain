@@ -647,85 +647,83 @@ def main(args: argparse.Namespace | None = None) -> None:
         args.steps = int(math.ceil(len(trajectory) / trajectory_fps / args.dt))
 
     use_cuda_graph = not args.disable_cuda_graph
-    sim = initialize_simulation(args, use_cuda_graph=use_cuda_graph)
     try:
-        # Replace EmbodiChain's default grid plane with the reference wood floor.
-        sim.set_ground_plane_visibility(False)
-        create_ground(sim, ground_texture_path)
-        create_table(sim)
-        robot = create_w1(
-            sim,
-            urdf_path,
-            trajectory[0],
-            particle_collision_enabled=not args.disable_w1_collision,
-        )
-        shirt = create_shirt(
-            sim,
-            vertices,
-            triangles,
-            visual_mesh_path=visual_mesh_path,
-            texture_path=texture_path,
-        )
-        register_runtime_controls(
-            sim,
-            trajectory,
-            trajectory_fps,
-            args.trajectory_time_scale,
-            static_w1=args.static_w1,
-            scripted_particle_friction=args.particle_friction == "scripted",
-        )
-        sim.prepare()
-
-        if trajectory.shape[1] != robot.dof:
-            raise ValueError(
-                f"W1 trajectory has {trajectory.shape[1]} columns, but the "
-                f"articulation has {robot.dof} DOFs."
+        with initialize_simulation(args, use_cuda_graph=use_cuda_graph) as sim:
+            # Replace EmbodiChain's default grid plane with the reference wood floor.
+            sim.set_ground_plane_visibility(False)
+            create_ground(sim, ground_texture_path)
+            create_table(sim)
+            robot = create_w1(
+                sim,
+                urdf_path,
+                trajectory[0],
+                particle_collision_enabled=not args.disable_w1_collision,
             )
-        if (not args.headless or getattr(args, "web", False)) and sim.open_viewer():
-            sim.set_emission_light([1.0, 1.0, 1.0], 90.0)
-            configure_window_camera(sim)
+            shirt = create_shirt(
+                sim,
+                vertices,
+                triangles,
+                visual_mesh_path=visual_mesh_path,
+                texture_path=texture_path,
+            )
+            register_runtime_controls(
+                sim,
+                trajectory,
+                trajectory_fps,
+                args.trajectory_time_scale,
+                static_w1=args.static_w1,
+                scripted_particle_friction=args.particle_friction == "scripted",
+            )
+            sim.prepare()
 
-        particle_count = shirt.data.n_nodes
-        logger.log_info(
-            "Running W1 T-shirt fold | "
-            f"driver={'static' if args.static_w1 else 'kinematic-trajectory'} | "
-            f"cuda_graph={use_cuda_graph} | "
-            f"frames={len(trajectory)} | trajectory_fps={trajectory_fps:.3f} | "
-            f"dof={robot.dof} | cloth_particles={particle_count} | "
-            f"material={args.cloth_material} | solver_preset={args.solver_preset} | "
-            f"particle_friction={args.particle_friction}"
-        )
-
-        fps_window_start: float | None = None
-        fps_window_steps = 0
-        for frame in range(args.steps):
-            frame_start = time.perf_counter()
-            sim.update(step=1)
-            if args.real_time:
-                elapsed = time.perf_counter() - frame_start
-                time.sleep(max(0.0, args.dt - elapsed))
-
-            frame_end = time.perf_counter()
-            if fps_window_start is None:
-                # Exclude one-time Warp compilation and CUDA Graph capture.
-                fps_window_start = frame_end
-            else:
-                fps_window_steps += 1
-            if (frame + 1) % FPS_LOG_INTERVAL == 0 or frame == args.steps - 1:
-                elapsed = frame_end - fps_window_start
-                fps = (
-                    fps_window_steps / elapsed
-                    if elapsed > 0.0 and fps_window_steps > 0
-                    else 0.0
+            if trajectory.shape[1] != robot.dof:
+                raise ValueError(
+                    f"W1 trajectory has {trajectory.shape[1]} columns, but the "
+                    f"articulation has {robot.dof} DOFs."
                 )
-                logger.log_info(f"Frame {frame + 1}/{args.steps}, FPS={fps:.1f}")
-                fps_window_start = frame_end
-                fps_window_steps = 0
-        logger.log_info("W1 T-shirt folding simulation complete.")
+            if (not args.headless or getattr(args, "web", False)) and sim.open_viewer():
+                sim.set_emission_light([1.0, 1.0, 1.0], 90.0)
+                configure_window_camera(sim)
+
+            particle_count = shirt.data.n_nodes
+            logger.log_info(
+                "Running W1 T-shirt fold | "
+                f"driver={'static' if args.static_w1 else 'kinematic-trajectory'} | "
+                f"cuda_graph={use_cuda_graph} | "
+                f"frames={len(trajectory)} | trajectory_fps={trajectory_fps:.3f} | "
+                f"dof={robot.dof} | cloth_particles={particle_count} | "
+                f"material={args.cloth_material} | solver_preset={args.solver_preset} | "
+                f"particle_friction={args.particle_friction}"
+            )
+
+            fps_window_start: float | None = None
+            fps_window_steps = 0
+            for frame in range(args.steps):
+                frame_start = time.perf_counter()
+                sim.update(step=1)
+                if args.real_time:
+                    elapsed = time.perf_counter() - frame_start
+                    time.sleep(max(0.0, args.dt - elapsed))
+
+                frame_end = time.perf_counter()
+                if fps_window_start is None:
+                    # Exclude one-time Warp compilation and CUDA Graph capture.
+                    fps_window_start = frame_end
+                else:
+                    fps_window_steps += 1
+                if (frame + 1) % FPS_LOG_INTERVAL == 0 or frame == args.steps - 1:
+                    elapsed = frame_end - fps_window_start
+                    fps = (
+                        fps_window_steps / elapsed
+                        if elapsed > 0.0 and fps_window_steps > 0
+                        else 0.0
+                    )
+                    logger.log_info(f"Frame {frame + 1}/{args.steps}, FPS={fps:.1f}")
+                    fps_window_start = frame_end
+                    fps_window_steps = 0
+            logger.log_info("W1 T-shirt folding simulation complete.")
     except KeyboardInterrupt:
         logger.log_info("\nExit")
-    finally:
-        sim.destroy()
 
 
 if __name__ == "__main__":

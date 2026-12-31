@@ -399,7 +399,6 @@ def export_replays(root: Path, job: Path) -> dict:
         load_expansion_episode,
     )
     from embodichain.lab.expansion.visual import inspect_observation_variants
-    from embodichain.lab.sim import SimulationManager
 
     cfg = load_expansion_job(job)
     directory = Path(cfg.output_dir)
@@ -436,7 +435,7 @@ def export_replays(root: Path, job: Path) -> dict:
     owned = environment(Path(cfg.deployment))
     env = getattr(owned, "unwrapped", owned)
     outputs = []
-    try:
+    with owned:
         meshes, links = _asset_model(env)
         asset = case["source"] + "-" + case["backend"]
         model_path = root / "replay" / (asset + ".model.js")
@@ -579,6 +578,3 @@ def export_replays(root: Path, job: Path) -> dict:
             "native_fk_agreement": True,
             "physics_steps": 0,
         }
-    finally:
-        env.close()
-        SimulationManager.flush_cleanup_queue()

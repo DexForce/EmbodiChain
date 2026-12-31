@@ -29,7 +29,11 @@ import numpy as np
 
 from embodichain.extensions.models.policy.partymimic import PartyMimicPolicy
 
-from ._reference import CONTROL_DT, make_reference, mirror_sparse_poses
+from embodichain.extensions.playground.scenarios.partymimic._reference import (
+    CONTROL_DT,
+    make_reference,
+    mirror_sparse_poses,
+)
 
 __all__ = ["export_step_up_clip", "main"]
 
@@ -50,9 +54,12 @@ def export_step_up_clip(
         robot_xml: RP1 MJCF used to calibrate the standing kinematics.
     """
     policy = PartyMimicPolicy.from_onnx(actor)
-    reference = make_reference(
-        "step-up", robot_xml, policy, video_step=True, rp_hands=True
-    )
+    try:
+        reference = make_reference(
+            "step-up", robot_xml, policy, video_step=True, rp_hands=True
+        )
+    finally:
+        policy.close()
     poses = reference.poses.copy()
     phase = np.clip((np.arange(len(poses)) * CONTROL_DT - 0.72) / 0.90, 0, 1)
     # The qualified DexUni two-wrist carry requires extra swing clearance.

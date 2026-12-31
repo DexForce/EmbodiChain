@@ -77,9 +77,8 @@ def test_native_marker_removal_preserves_retained_material():
         # the World is destroyed.
         _exercise_repeated_marker_lifecycle(sim)
     finally:
-        sim.destroy(exit_process=False)
+        sim.close()
         del sim
-        SimulationManager.flush_cleanup_queue()
 
 
 def _exercise_repeated_marker_lifecycle(sim):
@@ -181,9 +180,8 @@ def test_marker_group_native_rendering_and_sensor_isolation(window: bool) -> Non
             assert sim.open_window()
         _exercise_marker_rendering(sim)
     finally:
-        sim.destroy(exit_process=False)
+        sim.close()
         del sim
-        SimulationManager.flush_cleanup_queue()
 
 
 def _exercise_marker_rendering(sim):
@@ -326,9 +324,8 @@ def test_environment_batched_native_attachment_follows_bound_articulation(tmp_pa
         group.clear(env_ids=[1])
         assert group.counts == (1, 0)
     finally:
-        sim.destroy(exit_process=False)
+        sim.close()
         del sim
-        SimulationManager.flush_cleanup_queue()
 
 
 def test_native_environment_batches_selected_mutations_without_preparation():
@@ -374,9 +371,8 @@ def test_native_environment_batches_selected_mutations_without_preparation():
         group.remove()
         assert arena.get_actor_num() == count
     finally:
-        sim.destroy(exit_process=False)
+        sim.close()
         del sim
-        SimulationManager.flush_cleanup_queue()
 
 
 @pytest.mark.parametrize("stereo", [False, True])
@@ -431,9 +427,8 @@ def test_robot_markers_textures_opacity_and_material_switch(
             assert sim.open_window()
         _exercise_textured_ghost(sim, path, stereo)
     finally:
-        sim.destroy(exit_process=False)
+        sim.close()
         del sim
-        SimulationManager.flush_cleanup_queue()
 
 
 def _exercise_textured_ghost(sim, path, stereo):

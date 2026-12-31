@@ -1,0 +1,34 @@
+program_id: repeated_cube_pick_place
+instruction: Move the cube to target B, then to target A.
+targets:
+  drop_pose:
+    values:
+    - position: [-0.42, -0.08, 0.05]
+    - position: [-0.42, -0.18, 0.05]
+  rest_pose:
+    values:
+    - position: [-0.42, -0.08, 0.025]
+    - position: [-0.42, -0.18, 0.025]
+program:
+  repeat:
+    count: 2
+    body:
+    - segment: pick_cube
+      instruction: Grasp and lift the cube.
+      steps:
+        pick:
+          object: cube
+    - segment: place_cube
+      instruction: Place the cube at the next target, release it, and wait for it to settle.
+      steps:
+        place:
+          object: cube
+          at: drop_pose
+      post:
+      - wait_stable:
+          entity: cube
+      validators:
+      - object_near_target:
+          object: cube
+          target: rest_pose
+          position_tolerance: 0.03

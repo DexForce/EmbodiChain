@@ -1862,8 +1862,7 @@ def main(
         file=sys.stdout,
     )
 
-    # Log the trajectory save location before cli() tears down the sim and, by
-    # default, os._exit()s the process.
+    # Read the run ID while the environment still owns the recorder.
     if getattr(args, "record_trajectory", False):
         save_dir = args.trajectory_save_dir
         if save_dir is None:
@@ -2052,17 +2051,20 @@ def _create_parser() -> argparse.ArgumentParser:
         type=float,
         help="Override spacing for one procedurally spawned DexUni fluid.",
     )
+    parser.add_argument(
+        "--auto-prepare-grasp-cache",
+        action="store_true",
+        help=(
+            "Before running a Task Program deployment, automatically prepare any "
+            "missing sampled grasp label caches (equivalent to running "
+            "`embodichain affordance precompute-grasp-cache`)."
+        ),
+    )
     return parser
 
 
-def _abort_and_close_env(env: Any, *, exit_process: bool | None = None) -> None:
-    """Abort pending data, then close the environment exactly once.
-
-    Args:
-        env: Gym environment or wrapper.
-        exit_process: Optional process-exit policy for ``EmbodiedEnv.close``.
-            An abort failure always forces ``False`` so the error can propagate.
-    """
+def _abort_and_close_env(env: Any) -> None:
+    """Abort pending data, then close the Gym wrapper exactly once."""
     abort_error: BaseException | None = None
     close_error: BaseException | None = None
     owner = getattr(_env_target(env), "_real2sim_collection_owner", None)
@@ -2074,13 +2076,7 @@ def _abort_and_close_env(env: Any, *, exit_process: bool | None = None) -> None:
     except BaseException as error:
         abort_error = error
     try:
-        if exit_process is None and abort_error is None:
-            env.close()
-        else:
-            target = getattr(env, "unwrapped", env)
-            target.close(
-                exit_process=False if abort_error is not None else exit_process
-            )
+        env.close()
     except BaseException as error:
         close_error = error
 
@@ -2227,6 +2223,22 @@ def cli(
         if getattr(args, "preview", False):
             log_error("--replay and --preview are mutually exclusive.")
             return
+
+    if (
+        getattr(args, "auto_prepare_grasp_cache", False)
+        and getattr(args, "gym_config", None)
+        and not getattr(args, "preview", False)
+        and not getattr(args, "replay", False)
+    ):
+        from embodichain.lab.gym.envs.task_program._grasp_preparation import (
+            prepare_deployment_grasps,
+        )
+
+        prepared = list(
+            prepare_deployment_grasps(args.gym_config, getattr(args, "physics", None))
+        )
+        if prepared:
+            log_info(f"Prepared {len(prepared)} grasp cache label file(s).")
 
     label_scope = nullcontext()
     if getattr(args, "grasp_labels", None):
@@ -2393,14 +2405,6 @@ def _run_gym_task(
             fluid_reader.close()
         raise
 
-    # Ensure the sim is torn down via env.close() (-> SimulationManager.destroy())
-    # before the interpreter shuts down. Without this, C++ resources (dexsim/warp/
-    # CUDA) are finalized during Python shutdown in an unpredictable order, which
-    # segfaults on exit (exit code 139). ``destroy()`` queues a deferred cleanup
-    # task and, by default (EMBODICHAIN_SIM_EXIT_PROCESS=1), calls ``os._exit(0)``
-    # to skip the unsafe teardown entirely. When that env var is disabled (e.g.
-    # dev/test), ``flush_cleanup_queue`` drains the queue and runs the deferred
-    # destruction + GC + scene-barrier so we still exit cleanly.
     body_error: BaseException | None = None
     try:
         if real2sim_profile is not None:
@@ -2427,13 +2431,7 @@ def _run_gym_task(
             # close() may auto-save trajectory state and finalizes asynchronous
             # dataset writers. Resolve the pending transaction as an abort
             # first, including when main() exits via an interrupt or SystemExit.
-            _abort_and_close_env(
-                env,
-                # Successful CLI runs keep the existing fast-exit default.
-                # While unwinding, cleanup must return so the original error
-                # (including Ctrl-C) remains observable to the caller/shell.
-                exit_process=False if body_error is not None else None,
-            )
+            _abort_and_close_env(env)
         except BaseException as cleanup_error:
             if body_error is None:
                 raise
@@ -2444,13 +2442,6 @@ def _run_gym_task(
                 "Environment cleanup also failed: "
                 f"{type(cleanup_error).__name__}: {cleanup_error}"
             )
-        finally:
-            try:
-                from embodichain.lab.sim.sim_manager import SimulationManager
-
-                SimulationManager.flush_cleanup_queue()
-            except Exception as error:
-                log_warning(f"Failed to flush simulation cleanup queue: {error}")
 
 
 if __name__ == "__main__":

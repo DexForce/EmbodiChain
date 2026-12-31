@@ -235,8 +235,7 @@ class GravitySettler:
                     ),
                 }
         finally:
-            sim.destroy(exit_process=False)
-            SimulationManager.flush_cleanup_queue()
+            sim.close()
 
         log_info("Gravity settling completed for participating assets.")
         return settled_pose_by_id

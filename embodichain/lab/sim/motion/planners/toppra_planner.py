@@ -247,6 +247,7 @@ class _ToppraConstraints(dict):
 
 @configclass
 class ToppraPlanOptions(PlanOptions):
+    """Joint limits, control group and sampling options for path retiming."""
 
     control_part: str | None = field(default=None, kw_only=True)
     """Control group whose joint order matches the trajectory columns."""

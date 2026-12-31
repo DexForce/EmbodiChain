@@ -25,7 +25,6 @@ import numpy as np
 from dexsim.engine.newton_physics import FilmDragControl, RigidBodyAngularDampingControl
 
 from embodichain.data import get_data_path
-from embodichain.lab.sim import SimulationManager
 from embodichain.lab.sim.cfg import (
     ArticulationCfg,
     DeformableAttachmentCfg,
@@ -154,7 +153,7 @@ def main() -> None:
     parser.add_argument("--no-cuda-graph", action="store_true")
     add_viser_args_to_parser(parser)
     args = parser.parse_args()
-    sim = simulation(
+    with simulation(
         headless=args.headless,
         visualization=visualization_cfg_from_args(args),
         graph=not args.no_cuda_graph,
@@ -164,8 +163,7 @@ def main() -> None:
         radius=0.0015,
         margin=0.003,
         buffer_size=4096,
-    )
-    try:
+    ) as sim:
         contact = NewtonRigidBodyMaterialCfg(ke=60000.0, kd=10.0, dynamic_friction=0.3)
         envelope = NewtonCollisionPropertiesCfg(margin=0.0)
         sim.add_articulation(
@@ -347,9 +345,6 @@ def main() -> None:
         )
         if release.progress or drive.progress:
             raise RuntimeError("Reset did not close and rearm the panel.")
-    finally:
-        sim.destroy(exit_process=False)
-        SimulationManager.flush_cleanup_queue()
 
 
 if __name__ == "__main__":

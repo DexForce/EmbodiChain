@@ -17,7 +17,7 @@
 
 Built on :class:`DifferentiableEnv`. The Warp-tape bridge
 produces ``action.grad`` that flows back through a differentiable
-forward-kinematics path (``newton.eval_fk``). The configured semi-implicit
+forward-kinematics path (``newton.eval_fk``). The configured Newton
 solver is not advanced; the task runs FK directly, matching the reference APG
 implementation in
 ``/root/sources/analytic_policy_gradients/envs/franka_reach_env.py``.
@@ -114,7 +114,7 @@ class FrankaReachApgEnv(DifferentiableEnv):
         action -> new_joint_q (action kernel) -> eval_fk -> body_q
                 -> reward kernel -> reward_wp -> tape.backward -> action.grad
 
-    The configured semi-implicit solver is part of Newton scene setup but is
+    The configured Newton solver is part of Newton scene setup but is
     never advanced. This matches the current kinematics-only
     :class:`DifferentiableEnv` contract.
     """
@@ -148,7 +148,6 @@ class FrankaReachApgEnv(DifferentiableEnv):
                     physics_cfg=NewtonPhysicsCfg(
                         device=device,
                         requires_grad=True,
-                        solver_cfg={"solver_type": "semi_implicit"},
                         use_cuda_graph=False,
                     ),
                     num_envs=num_envs,
@@ -158,16 +157,16 @@ class FrankaReachApgEnv(DifferentiableEnv):
                 num_envs=num_envs,
                 max_episode_steps=max_episode_steps,
             )
-        # Bug 1 fix: cfg.robot is set BEFORE super().__init__() so that
-        # EmbodiedEnv._init_sim_state -> BaseEnv._setup_scene ->
-        # _setup_robot -> sim.add_robot(cfg.robot) has a valid robot to
-        # add. BaseEnv.__init__ also calls finalize_newton_physics() once
-        # the scene is built, so we do NOT re-finalize here.
+        # BaseEnv declares the configured robot and prepares the scene.
         super().__init__(cfg)
         # EmbodiedEnv has added the robot and BaseEnv has finalized the
         # Newton model. Cache joint-limit Warp arrays and EE body indices.
-        self._cache_franka_buffers()
-        self._init_targets()
+        try:
+            self._cache_franka_buffers()
+            self._init_targets()
+        except BaseException as error:
+            self._cleanup_failed_initialization(error)
+            raise
 
     # -- scene setup ----------------------------------------------------- #
 
@@ -507,7 +506,3 @@ class FrankaReachApgEnv(DifferentiableEnv):
                 dim=-1,
             )
             return obs.detach()
-
-    def close(self) -> None:
-        """Close the environment and release resources."""
-        self.sim.destroy()

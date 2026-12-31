@@ -18,6 +18,8 @@
 
 from __future__ import annotations
 
+from contextlib import nullcontext
+
 import importlib
 import inspect
 import math
@@ -93,7 +95,7 @@ from examples.sim.atomic_skill.support import (
     get_hand_open_close_qpos,
     handle_validation_attrs,
     replay_trajectory,
-    run_tutorial,
+    sample_simulation,
     should_open_tutorial_window,
     should_wait_for_tutorial_input,
 )
@@ -968,28 +970,21 @@ def test_tutorial_rigid_body_physics_adds_only_newton_contact_response() -> None
     assert default_physics.collision_props is None
 
 
-def test_run_tutorial_uses_deferred_simulation_cleanup() -> None:
-    sim = MagicMock()
-    sim.is_window_recording.return_value = False
-
-    with (
-        patch(
-            "examples.sim.atomic_skill.support." "SimulationManager.is_instantiated",
-            return_value=True,
-        ),
-        patch(
-            "examples.sim.atomic_skill.support." "SimulationManager.get_instance",
-            return_value=sim,
-        ),
-        patch(
-            "examples.sim.atomic_skill.support." "SimulationManager.flush_cleanup_queue"
-        ) as flush_cleanup_queue,
+def test_sample_keeps_its_own_simulation_alive_through_validation() -> None:
+    manager = MagicMock()
+    sim = manager.__enter__.return_value
+    sim.update.side_effect = KeyboardInterrupt
+    args = Namespace(run=MagicMock(), keep_alive=True)
+    with patch(
+        "examples.sim.atomic_skill.support.create_tutorial_simulation",
+        return_value=manager,
     ):
-        run_tutorial(lambda: None)
-
-    sim.wait_window_record_saves.assert_called_once_with()
-    sim.destroy.assert_called_once_with(exit_process=False)
-    flush_cleanup_queue.assert_called_once_with()
+        with sample_simulation(args) as active:
+            assert active is sim
+            args.run.validate_variants.assert_not_called()
+    args.run.validate_variants.assert_called_once_with()
+    sim.update.assert_called_once_with(step=1)
+    manager.__exit__.assert_called_once()
 
 
 @pytest.mark.parametrize("planner", TUTORIAL_PLANNERS)
@@ -1095,6 +1090,7 @@ def test_handover_tutorial_defaults_to_cpu_for_grasp_planning() -> None:
         args = module.parse_arguments()
 
     assert args.device == "cpu"
+    assert args.physics == "newton"
 
 
 def test_assemble_tutorial_uses_center_grasp_for_laid_soda_can() -> None:
@@ -1176,7 +1172,7 @@ def test_place_tutorial_registers_pick_object_with_simulation_engine_factory() -
 
     with (
         patch.object(module, "parse_arguments", return_value=args),
-        patch.object(module, "create_tutorial_simulation", return_value=sim),
+        patch.object(module, "sample_simulation", return_value=nullcontext(sim)),
         patch.object(module, "add_tutorial_robot", return_value=robot),
         patch.object(module, "create_pick_object", return_value=obj),
         patch.object(module, "create_curobo_motion_generator"),
@@ -1197,7 +1193,8 @@ def test_place_tutorial_registers_pick_object_with_simulation_engine_factory() -
         patch.object(module, "create_parallel_jaw_grasp_pose_generator"),
         patch.object(module, "prepare_tutorial_scene", return_value=False),
     ):
-        module.main()
+        with pytest.raises(RuntimeError, match="Failed to plan Place"):
+            module.main()
 
     assert engine_factory.call_args.kwargs["scene_entities"] == (obj,)
     engine.initial_context.assert_called_once_with(control_dt=PHYSICS_DT)
@@ -1599,7 +1596,7 @@ def test_dynamic_obstacle_recovery_keeps_strict_collision_contract() -> None:
     module = importlib.import_module(
         "examples.sim.atomic_skill.dynamic_obstacle_recovery"
     )
-    main_source = inspect.getsource(module.main)
+    main_source = inspect.getsource(module._simulate)
 
     assert module.TRACKING_ERROR_THRESHOLD == pytest.approx(
         STRICT_RECOVERY_TRACKING_ERROR

@@ -28,8 +28,6 @@ import torch
 from _asset import _prepared_sha256
 from _physics import SCALES, _WujiPhysics
 
-from embodichain.lab.sim import SimulationManager
-
 __all__ = ["main"]
 
 
@@ -196,7 +194,6 @@ def main() -> None:
     finally:
         physical.close()
         physical = None
-        SimulationManager.flush_cleanup_queue()
 
 
 if __name__ == "__main__":

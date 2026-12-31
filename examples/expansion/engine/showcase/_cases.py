@@ -41,9 +41,18 @@ def dump(path: Path, value: object) -> None:
 
 
 def absolute_deployment(path: Path) -> dict:
-    from embodichain.utils.config_paths import resolve_config_path
+    from embodichain.utils.config_paths import (
+        resolve_component_path,
+        resolve_config_path,
+    )
 
-    def resolve(reference):
+    def resolve(reference, *, category: str | None = None):
+        if category is not None:
+            return str(
+                resolve_component_path(
+                    reference, category=category, base_dir=path.parent
+                ).resolve()
+            )
         candidate = (path.parent / reference).resolve()
         if not candidate.exists():
             marker = "embodichain/extensions/tasks/configs/"
@@ -53,12 +62,25 @@ def absolute_deployment(path: Path) -> dict:
         return str(candidate)
 
     value = yaml.safe_load(path.read_text())
-    for key in ("environment", "embodiment"):
+    for key, cat in (("environment", None), ("embodiment", "embodiments")):
         if key in value:
-            value[key]["component"] = resolve(value[key]["component"])
-    for key in ("program", "integration", "execution_policy"):
+            if isinstance(value[key], dict) and isinstance(
+                value[key].get("component"), str
+            ):
+                value[key]["component"] = resolve(value[key]["component"], category=cat)
+            elif isinstance(value[key], str):
+                value[key] = {"component": resolve(value[key], category=cat)}
+    for key, cat in (
+        ("program", None),
+        ("integration", None),
+        ("execution_policy", "execution_policies"),
+    ):
         if key in value.get("task_program", {}):
-            value["task_program"][key] = resolve(value["task_program"][key])
+            entry = value["task_program"][key]
+            if isinstance(entry, dict) and isinstance(entry.get("component"), str):
+                entry["component"] = resolve(entry["component"], category=cat)
+            elif isinstance(entry, str):
+                value["task_program"][key] = resolve(entry, category=cat)
     if "real2sim" in value:
         value["real2sim"]["profile"] = resolve(value["real2sim"]["profile"])
 
@@ -412,7 +434,6 @@ def worker_environment() -> dict[str, str]:
         "PYTHONPATH": os.pathsep.join(parents),
         "OMP_NUM_THREADS": "1",
         "MKL_NUM_THREADS": "1",
-        "EMBODICHAIN_SIM_EXIT_PROCESS": "0",
     }
 
 

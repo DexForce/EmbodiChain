@@ -292,6 +292,25 @@ def test_streaming_variant_archives_and_closes_its_worker(tmp_path, backend_fact
     assert state["expert_id"] == Expert.expert_id
 
 
+def test_streaming_setup_failure_closes_producer_and_preserves_error(tmp_path):
+    from unittest.mock import Mock
+
+    trainer = make_trainer(tmp_path / "learner")
+    backend = Mock()
+    backend.close.side_effect = RuntimeError("worker close failed")
+    stream = StreamingDaggerTrainer(
+        StreamingDaggerCfg(total_updates=2, max_updates_per_snapshot=1, batch_size=2),
+        backend,
+        Expert(),
+        trainer.learner,
+        tmp_path,
+    )
+    with pytest.raises(FileExistsError) as caught:
+        stream.run()
+    backend.close.assert_called_once_with()
+    assert "worker close failed" in caught.value.__notes__[0]
+
+
 def test_streaming_refreshes_at_update_activation_before_snapshot_age_bound(
     tmp_path, backend_factory
 ):

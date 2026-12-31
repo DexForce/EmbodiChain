@@ -71,6 +71,8 @@ jobs:
         with:
           filters: |
             packaging:
+              - 'LICENSE'
+              - 'NOTICE'
               - 'pyproject.toml'
               - 'setup.py'
               - 'MANIFEST.in'
@@ -80,7 +82,6 @@ jobs:
               - 'extensions/VERSION'
               - 'extensions/LICENSE'
               - 'extensions/NOTICE'
-              - 'extensions/licenses/**'
               - 'extensions/README.md'
               - 'extensions/setup.py'
               - 'extensions/requirements.txt'
@@ -111,6 +112,7 @@ jobs:
       needs_docs: ${{ steps.plan.outputs.needs_docs }}
       needs_hardware: ${{ steps.plan.outputs.needs_hardware }}
       needs_gpu: ${{ steps.plan.outputs.needs_gpu }}
+      split_gpu: ${{ steps.plan.outputs.split_gpu }}
       gpu_shards: ${{ steps.plan.outputs.gpu_shards }}
       needs_gensim: ${{ steps.plan.outputs.needs_gensim }}
       needs_curobo: ${{ steps.plan.outputs.needs_curobo }}
@@ -120,7 +122,7 @@ jobs:
           fetch-depth: 0
       - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5.6.0
         with:
-          python-version: '3.11'
+          python-version: '3.12'
       - name: Install planner dependencies
         shell: bash
         run: |
@@ -191,6 +193,7 @@ jobs:
 
           python - <<'PY' >> "${GITHUB_OUTPUT}"
           import json
+          import os
           from pathlib import Path
 
           plan = json.loads(Path("test-plan.json").read_text(encoding="utf-8"))
@@ -200,15 +203,18 @@ jobs:
           if not isinstance(slow_lanes, dict):
               slow_lanes = {}
           all_lanes = {**lanes, **slow_lanes}
-          active_lanes = all_lanes if mode == "full" else lanes
           hardware = mode in {"full", "full-pr"} or any(
               lane.removeprefix("slow-") in {"sim", "distributed", "gpu"}
-              for lane in active_lanes
+              for lane in all_lanes
           )
           needs_gpu = any(
-              lane.removeprefix("slow-") == "gpu" for lane in active_lanes
+              lane.removeprefix("slow-") == "gpu" for lane in all_lanes
           )
-          gpu_shards = [1, 2] if (needs_gpu and mode in {"full", "full-pr"}) else [1]
+          # PRs use one GPU, including any impacted slow tests. Only explicit
+          # full runs outside pull requests fan out across multiple runners.
+          split_gpu = needs_gpu and mode == "full" and os.environ["EVENT_NAME"] != "pull_request"
+          gpu_shards = [1, 2] if split_gpu else [1]
+          print(f"split_gpu={str(split_gpu).lower()}")
           print(f"mode={mode}")
           print(f"needs_tests={str(mode != 'docs-only').lower()}")
           print(
@@ -221,10 +227,34 @@ jobs:
           print(f"needs_gensim={str(bool(install.get('gensim'))).lower()}")
           print(f"needs_curobo={str(bool(install.get('curobo'))).lower()}")
           PY
+      - name: Restore shared GPU duration hints
+        if: steps.plan.outputs.split_gpu == 'true'
+        uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+        with:
+          path: .pytest-gpu-history
+          key: pytest-gpu-v2-${{ runner.os }}-py312-${{ hashFiles('pyproject.toml', 'tests/conftest.py') }}-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: |
+            pytest-gpu-v2-${{ runner.os }}-py312-${{ hashFiles('pyproject.toml', 'tests/conftest.py') }}-
+
+      - name: Freeze GPU weights in the test plan
+        if: steps.plan.outputs.split_gpu == 'true'
+        run: |
+          python - <<'PY'
+          import json
+          from pathlib import Path
+
+          path = Path("test-plan.json")
+          plan = json.loads(path.read_text())
+          history = Path(".pytest-gpu-history/files.json")
+          plan["gpu_file_durations"] = json.loads(history.read_text()) if history.is_file() else {}
+          path.write_text(json.dumps(plan))
+          PY
+
       - name: Upload test plan
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: test-plan
+          overwrite: true
           path: test-plan.json
           if-no-files-found: error
       - name: Publish test plan summary
@@ -252,6 +282,8 @@ jobs:
           )
           print(f"- Hardware lanes: `{str(hardware).lower()}`")
           print(f"- Fallback: `{plan.get('fallback_reason') or 'none'}`")
+          for path in plan.get("deferred_gpu", []):
+              print(f"- Deferred non-slow GPU integration: `{path}`")
           print()
           print("| Lane | Selectors |")
           print("| --- | ---: |")
@@ -396,9 +428,9 @@ jobs:
       HF_ENDPOINT: https://hf-mirror.com
       HF_HOME: /cache/huggingface
       PIP_CACHE_DIR: /cache/pip
-      WARP_CACHE_PATH: /cache/warp-py311-cu128
+      WARP_CACHE_PATH: /cache/warp-py312-cu128
       CUDA_CACHE_PATH: /cache/nv-compute-cu128
-      TORCHINDUCTOR_CACHE_DIR: /cache/torchinductor-py311
+      TORCHINDUCTOR_CACHE_DIR: /cache/torchinductor-py312
       PYTHONFAULTHANDLER: "1"
       SDL_VIDEODRIVER: dummy
       XDG_RUNTIME_DIR: /tmp/embodichain-ci-runtime
@@ -414,6 +446,8 @@ jobs:
       - name: Preserve Node path for login shells
         run: echo "CI_NODE_BIN_DIR=$(dirname "$(command -v node)")" >> "$GITHUB_ENV"
       - uses: ./.github/actions/activate-conda
+        with:
+          profile: py312
       - name: Download test plan
         uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
         with:
@@ -422,13 +456,13 @@ jobs:
       - name: Install test package
         shell: bash -l {0}
         run: |
-          source activate py311
+          source activate "$EMBODICHAIN_ENV"
           set -euo pipefail
           dev_args=(--extra mcp)
           if [[ "${NEEDS_GENSIM}" == "true" ]]; then
             dev_args+=(--extra gensim)
           fi
-          dexsim_wheel="$(grep '^dexsim-engine @ ' docker/profiles/py311.in)"
+          dexsim_wheel="$(grep '^dexsim-engine @ ' "docker/profiles/$EMBODICHAIN_ENV.in")"
           # The private index redirects public packages to a mirror with missing
           # msgspec wheel metadata. Resolve viser's dependency from PyPI first.
           python -m pip --isolated install --index-url https://pypi.org/simple \
@@ -457,14 +491,16 @@ jobs:
         uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
         with:
           path: .pytest-duration-history
-          key: pytest-cpu-${{ runner.os }}-py311-${{ hashFiles('pyproject.toml', 'tests/conftest.py') }}-${{ github.run_id }}
+          key: pytest-cpu-${{ runner.os }}-py312-${{ hashFiles('pyproject.toml', 'tests/conftest.py') }}-${{ github.run_id }}
           restore-keys: |
-            pytest-cpu-${{ runner.os }}-py311-${{ hashFiles('pyproject.toml', 'tests/conftest.py') }}-
+            pytest-cpu-${{ runner.os }}-py312-${{ hashFiles('pyproject.toml', 'tests/conftest.py') }}-
 
       - name: Run selected tests
+        env:
+          SPLIT_GPU: ${{ needs.test_plan.outputs.split_gpu }}
         shell: bash -l {0}
         run: |
-          source activate py311
+          source activate "$EMBODICHAIN_ENV"
           set -euo pipefail
           install -d -m 0700 "$XDG_RUNTIME_DIR"
           for cache_dir in "${WARP_CACHE_PATH:-}" "${CUDA_CACHE_PATH:-}" "${TORCHINDUCTOR_CACHE_DIR:-}" "${HF_HOME:-}"; do
@@ -483,8 +519,10 @@ jobs:
           if [[ -f .pytest-duration-history/history.json ]]; then
             history_args=(--cpu-duration-history "${GITHUB_WORKSPACE}/.pytest-duration-history")
           fi
-          # Run CPU, distributed, and CPU simulation lanes here; GPU lanes run
-          # concurrently in dedicated ``test_gpu`` shard jobs.
+          gpu_args=(--lane gpu)
+          if [[ "${SPLIT_GPU:-false}" == "true" ]]; then
+            gpu_args=()
+          fi
           python scripts/ci/run_test_plan.py \
             --plan test-plan.json \
             --repo-root "${GITHUB_WORKSPACE}" \
@@ -495,7 +533,32 @@ jobs:
             --freeze-native-imports \
             --lane fast \
             --lane distributed \
-            --lane sim
+            "${gpu_args[@]}" \
+            --lane sim \
+            --coverage-output coverage.json
+
+      - name: Qualify the DexUni adjoint with an isolated SDK
+        if: needs.test_plan.outputs.split_gpu != 'true' && needs.test_plan.outputs.needs_gpu == 'true' && vars.DEXSIM_ADJOINT_WHEEL_PY312 != ''
+        shell: bash -l {0}
+        env:
+          ADJOINT_WHEEL: ${{ vars.DEXSIM_ADJOINT_WHEEL_PY312 }}
+        run: &qualify_adjoint |
+          source activate "$EMBODICHAIN_ENV"
+          set -euo pipefail
+          sdk="$(mktemp -d)"
+          trap 'rm -rf "$sdk"' EXIT
+          python -m pip install --no-deps --no-index --require-hashes \
+            --trusted-host pyp.open3dv.site --target "$sdk" \
+            "dexsim-engine @ $ADJOINT_WHEEL"
+          PYTHONPATH="$sdk${PYTHONPATH:+:$PYTHONPATH}" python -m scripts.ci.check_mujoco_adjoint
+
+      - name: Publish required test coverage
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: test-coverage-main
+          path: coverage.json
+          overwrite: true
+          if-no-files-found: error
 
       - name: Update CPU duration hints
         run: >-
@@ -517,7 +580,7 @@ jobs:
         uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
         with:
           path: .pytest-duration-history
-          key: pytest-cpu-${{ runner.os }}-py311-${{ hashFiles('pyproject.toml', 'tests/conftest.py') }}-${{ github.run_id }}
+          key: pytest-cpu-${{ runner.os }}-py312-${{ hashFiles('pyproject.toml', 'tests/conftest.py') }}-${{ github.run_id }}
 
   test_gpu:
     name: GPU tests (shard ${{ matrix.shard }})
@@ -525,7 +588,7 @@ jobs:
       ((github.event_name == 'pull_request' && !github.event.pull_request.draft) ||
       github.event_name == 'schedule' ||
       github.event_name == 'workflow_dispatch') &&
-      needs.test_plan.outputs.needs_gpu == 'true'
+      needs.test_plan.outputs.split_gpu == 'true'
     needs: [lint, test_plan]
     runs-on: Linux
     strategy:
@@ -539,9 +602,9 @@ jobs:
       HF_ENDPOINT: https://hf-mirror.com
       HF_HOME: /cache/huggingface
       PIP_CACHE_DIR: /cache/pip
-      WARP_CACHE_PATH: /cache/warp-py311-cu128
+      WARP_CACHE_PATH: /cache/warp-py312-cu128
       CUDA_CACHE_PATH: /cache/nv-compute-cu128
-      TORCHINDUCTOR_CACHE_DIR: /cache/torchinductor-py311
+      TORCHINDUCTOR_CACHE_DIR: /cache/torchinductor-py312
       PYTHONFAULTHANDLER: "1"
       SDL_VIDEODRIVER: dummy
       XDG_RUNTIME_DIR: /tmp/embodichain-ci-runtime
@@ -551,6 +614,8 @@ jobs:
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
       - uses: ./.github/actions/activate-conda
+        with:
+          profile: py312
       - name: Download test plan
         uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
         with:
@@ -559,13 +624,13 @@ jobs:
       - name: Install test package
         shell: bash -l {0}
         run: |
-          source activate py311
+          source activate "$EMBODICHAIN_ENV"
           set -euo pipefail
           dev_args=(--extra mcp)
           if [[ "${NEEDS_GENSIM}" == "true" ]]; then
             dev_args+=(--extra gensim)
           fi
-          dexsim_wheel="$(grep '^dexsim-engine @ ' docker/profiles/py311.in)"
+          dexsim_wheel="$(grep '^dexsim-engine @ ' "docker/profiles/$EMBODICHAIN_ENV.in")"
           # The private index redirects public packages to a mirror with missing
           # msgspec wheel metadata. Resolve viser's dependency from PyPI first.
           python -m pip --isolated install --index-url https://pypi.org/simple \
@@ -585,18 +650,10 @@ jobs:
           fi
           pip install --index-url https://pypi.org/simple pytest-xdist
 
-      - name: Restore GPU duration hints
-        uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
-        with:
-          path: .pytest-duration-history
-          key: pytest-gpu-${{ runner.os }}-py311-${{ hashFiles('pyproject.toml', 'tests/conftest.py') }}-${{ github.run_id }}-${{ matrix.shard }}
-          restore-keys: |
-            pytest-gpu-${{ runner.os }}-py311-${{ hashFiles('pyproject.toml', 'tests/conftest.py') }}-
-
       - name: Run GPU tests
         shell: bash -l {0}
         run: |
-          source activate py311
+          source activate "$EMBODICHAIN_ENV"
           set -euo pipefail
           install -d -m 0700 "$XDG_RUNTIME_DIR"
           for cache_dir in "${WARP_CACHE_PATH:-}" "${CUDA_CACHE_PATH:-}" "${TORCHINDUCTOR_CACHE_DIR:-}" "${HF_HOME:-}"; do
@@ -607,40 +664,23 @@ jobs:
           git config --global --add safe.directory "$GITHUB_WORKSPACE"
           git -C "$GITHUB_WORKSPACE" rev-parse \
             --verify --end-of-options 'HEAD^{commit}'
-          history_args=()
-          if [[ -f .pytest-duration-history/history.json ]]; then
-            history_args=(--cpu-duration-history "${GITHUB_WORKSPACE}/.pytest-duration-history")
-          fi
           python scripts/ci/run_test_plan.py \
             --plan test-plan.json \
             --repo-root "${GITHUB_WORKSPACE}" \
             --metrics-dir "${GITHUB_WORKSPACE}/test-phase-metrics" \
-            "${history_args[@]}" \
             --shard-index "${{ matrix.shard }}" \
             --shard-total "${{ strategy.job-total }}" \
             --no-finalize-resource-lanes \
             --freeze-native-imports \
-            --lane gpu
+            --lane gpu \
+            --coverage-output coverage.json
 
       - name: Qualify the DexUni adjoint with an isolated SDK
-        if: matrix.shard == 1 && vars.DEXSIM_ADJOINT_WHEEL_PY311 != ''
+        if: matrix.shard == 1 && vars.DEXSIM_ADJOINT_WHEEL_PY312 != ''
         shell: bash -l {0}
         env:
-          ADJOINT_WHEEL: ${{ vars.DEXSIM_ADJOINT_WHEEL_PY311 }}
-        run: |
-          source activate py311
-          set -euo pipefail
-          sdk="$(mktemp -d)"
-          trap 'rm -rf "$sdk"' EXIT
-          python -m pip install --no-deps --no-index --require-hashes \
-            --trusted-host pyp.open3dv.site --target "$sdk" \
-            "dexsim-engine @ $ADJOINT_WHEEL"
-          PYTHONPATH="$sdk${PYTHONPATH:+:$PYTHONPATH}" python -m scripts.ci.check_mujoco_adjoint
-
-      - name: Update GPU duration hints
-        run: >-
-          python scripts/ci/duration_history.py --metrics test-phase-metrics
-          --history .pytest-duration-history/history.json
+          ADJOINT_WHEEL: ${{ vars.DEXSIM_ADJOINT_WHEEL_PY312 }}
+        run: *qualify_adjoint
 
       - name: Upload GPU test phase metrics
         if: always()
@@ -651,12 +691,13 @@ jobs:
           path: test-phase-metrics/
           if-no-files-found: ignore
 
-      - name: Save GPU duration hints
-        if: success() && hashFiles('.pytest-duration-history/history.json') != ''
-        uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+      - name: Publish required test coverage
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
-          path: .pytest-duration-history
-          key: pytest-gpu-${{ runner.os }}-py311-${{ hashFiles('pyproject.toml', 'tests/conftest.py') }}-${{ github.run_id }}-${{ matrix.shard }}
+          name: test-coverage-gpu-${{ matrix.shard }}
+          path: coverage.json
+          overwrite: true
+          if-no-files-found: error
 
   test_docs:
     name: Documentation tests
@@ -673,7 +714,7 @@ jobs:
           fetch-depth: 0
       - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5.6.0
         with:
-          python-version: '3.11'
+          python-version: '3.12'
       - name: Install docs test dependencies
         run: |
           python -m pip --isolated install --disable-pip-version-check \
@@ -727,7 +768,7 @@ jobs:
           DOCS_RESULT: ${{ needs.test_docs.result }}
           DOCS_NEEDED: ${{ needs.test_plan.outputs.needs_docs }}
           TESTS_NEEDED: ${{ needs.test_plan.outputs.needs_tests }}
-          GPU_NEEDED: ${{ needs.test_plan.outputs.needs_gpu }}
+          GPU_NEEDED: ${{ needs.test_plan.outputs.split_gpu }}
         shell: bash
         run: |
           set -euo pipefail
@@ -763,6 +804,28 @@ jobs:
             echo "unexpected GPU test result: ${TEST_GPU_RESULT}"
             exit 1
           fi
+
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        if: needs.test_plan.outputs.needs_tests == 'true'
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        if: needs.test_plan.outputs.needs_tests == 'true'
+        with:
+          pattern: test-coverage-*
+          path: test-coverage
+      - name: Verify exact test coverage
+        if: needs.test_plan.outputs.needs_tests == 'true'
+        run: >-
+          python scripts/ci/coverage_audit.py --reports test-coverage
+          --gpu-shards ${{ needs.test_plan.outputs.split_gpu == 'true' && 2 || 0 }}
+          --history .pytest-gpu-history/files.json
+      - name: Save verified GPU duration hints
+        if: needs.test_plan.outputs.split_gpu == 'true'
+        uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+        with:
+          path: .pytest-gpu-history
+          key: pytest-gpu-v2-${{ runner.os }}-py312-${{ hashFiles('pyproject.toml', 'tests/conftest.py') }}-${{ github.run_id }}-${{ github.run_attempt }}
 
   release-build:
     # Rehearse the tag build on packaging PRs. Only tag pushes produce publishable artifacts.
@@ -810,10 +873,12 @@ jobs:
           python - <<'PY'
           from configparser import ConfigParser
           from email.parser import Parser
+          import tarfile
           from pathlib import Path
           from zipfile import ZipFile
 
           from packaging.requirements import Requirement
+          from packaging.utils import canonicalize_name
 
           version = Path("VERSION").read_text(encoding="utf-8").strip()
           dist = Path("dist")
@@ -855,8 +920,25 @@ jobs:
               "embodichain/extensions/robots/franka/assets.py",
               "embodichain/extensions/robots/dexforce/w1/assets.py",
           }
+          license_paths = [Path("LICENSE"), Path("NOTICE")]
+          notices = {path.as_posix(): path.read_bytes() for path in license_paths}
+          for sdist in dist.glob("*.tar.gz"):
+              with tarfile.open(sdist) as archive:
+                  for name, content in notices.items():
+                      member = f"{sdist.name.removesuffix('.tar.gz')}/{name}"
+                      if member not in archive.getnames() or archive.extractfile(member).read() != content:
+                          raise SystemExit(f"Invalid source distribution contents in {sdist.name}: {name}")
+
           def read_metadata(wheel, info):
-              return Parser().parsestr(wheel.read(f"{info}METADATA").decode())
+              metadata = Parser().parsestr(wheel.read(f"{info}METADATA").decode())
+              if metadata.get_all("License-Expression") != ["Apache-2.0"]:
+                  raise SystemExit(f"Invalid wheel contents in {info}: License-Expression")
+              declared = metadata.get_all("License-File", [])
+              for name, content in notices.items():
+                  member = f"{info}licenses/{name}"
+                  if name not in declared or member not in wheel.namelist() or wheel.read(member) != content:
+                      raise SystemExit(f"Invalid wheel contents in {info}: {name}")
+              return metadata
 
           def read_entry_points(wheel, info):
               config = ConfigParser()
@@ -877,7 +959,7 @@ jobs:
           extension_requirements = {
               requirement
               for requirement in map(Requirement, core_metadata.get_all("Requires-Dist", []))
-              if requirement.name == "embodichain-extensions"
+              if canonicalize_name(requirement.name) == "embodichain-extensions"
           }
           extension_core_requirements = [
               requirement
@@ -885,10 +967,9 @@ jobs:
               if requirement.name == "embodichain"
           ]
           dependency_metadata_ok = (
-              extension_requirements == {
-                  Requirement(f'embodichain-extensions; extra == "{extra}"')
-                  for extra in ("extensions", "policy-deploy", "rigidformer")
-              }
+              not extension_requirements
+              and "extensions" not in core_metadata.get_all("Provides-Extra", [])
+              and "Private :: Do Not Upload" in extension_metadata.get_all("Classifier", [])
               and extension_core_requirements == [Requirement(f"embodichain[learning]=={version}")]
           )
           core_extension_entry_points = [
@@ -992,5 +1073,5 @@ jobs:
           name: python-distributions
           if-no-files-found: error
           path: |
-            dist/*.whl
-            dist/*.tar.gz
+            dist/embodichain-*-py3-none-any.whl
+            dist/embodichain-*.tar.gz

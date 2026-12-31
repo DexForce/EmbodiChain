@@ -171,8 +171,7 @@ def robot_scene() -> Iterator[SimulationManager]:
         sim.prepare()
         yield sim
     finally:
-        sim.destroy(exit_process=False)
-        SimulationManager.flush_cleanup_queue()
+        sim.close()
 
 
 class TestToppraPlanBatched:
@@ -792,9 +791,21 @@ def test_stopped_waypoints_keep_rest_goals_on_exact_control_grid(batch: int) -> 
         ToppraPlanOptions,
     )
     from embodichain.lab.sim.motion.planners.utils import PlanState
-    from embodichain.extensions.benchmarks.motion_generation.metrics.trajectory import (
-        _trajectory_derivatives,
-    )
+
+    def _trajectory_derivatives(
+        positions: torch.Tensor,
+        dt: torch.Tensor,
+    ) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor]:
+        keep = torch.ones(positions.shape[0], dtype=torch.bool, device=positions.device)
+        keep[1:] = dt[1:] > 0
+        positions = positions[keep]
+        steps = dt[keep][1:].to(positions.dtype)
+        velocity = positions.diff(dim=0) / steps.unsqueeze(-1)
+        midpoint_gaps = 0.5 * (steps[1:] + steps[:-1])
+        acceleration = velocity.diff(dim=0) / midpoint_gaps.unsqueeze(-1)
+        centre_gaps = (steps[:-2] + steps[1:-1] + steps[2:]) / 3.0
+        jerk = acceleration.diff(dim=0) / centre_gaps.unsqueeze(-1)
+        return velocity, acceleration, jerk
 
     # Analytic rest-to-rest times with v=1,a=2: 1.5s for distance1,
     # .5s for distance.125. Round each segment up to the .04s clock.

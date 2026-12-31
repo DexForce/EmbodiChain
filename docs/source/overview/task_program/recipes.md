@@ -4,9 +4,8 @@
 
 Start from the {doc}`quickstart` and keep the built-in Franka deployment.
 Unless stated otherwise, edit your local `program.yaml` and use the complete
-no-save command in Quickstart step 3. The complete starting files are
-{download}`two_moves.yaml <examples/two_moves.yaml>` and
-{download}`two_moves_checked.yaml <examples/two_moves_checked.yaml>`.
+no-save command in Quickstart step 3. Use the checked
+{download}`short transfer <examples/short_transfer.yaml>` for Newton with DexUni.
 Keep `program_id` matched to the integration and use its semantic entity names.
 
 ## Change repetition count or execution order
@@ -19,7 +18,7 @@ individual calls. With one Pick and one Place, count 2 produces four segments.
 Swap entire pose entries, including their orientations. If using acceptance
 checks, swap `rest_pose.values` in the same way. Update the root instruction.
 
-The {download}`two-move program <examples/two_moves.yaml>` is the complete
+The {download}`two-move program <examples/short_transfer.yaml>` is the complete
 worked example. Reordering `program.repeat.body` changes actual execution order; preserve
 physical prerequisites such as picking before placing. Cyclic targets are
 selected by the nearest enclosing repeat iteration, not by a global call counter.
@@ -32,8 +31,10 @@ Changing only the description will not change the sequence.
 
 **Need:** move a Place destination within the existing scene.
 
-**Edit:** a pose entry in `targets.drop_pose.values`. Positions are in **meters**;
-orientations are quaternions in **XYZW** order, so `[0, 0, 0, 1]` is identity.
+**Edit:** a pose entry in `targets.drop_pose.values`. Positions are in **meters**.
+Omitting orientation defaults to identity `[0, 0, 0, 1]`; when rotating an
+object, specify either `yaw_deg` (Z-axis degrees), `euler_xyz_deg: [rx, ry, rz]`
+(intrinsic XYZ degrees), or an explicit `quaternion_xyzw` in **XYZW** order.
 The absolute target is an **object pose in the environment's world frame**,
 not a joint command or a TCP/end-effector pose. The integration uses the grasp
 relationship to determine robot motion. Do not add a TCP offset to the object
@@ -93,17 +94,18 @@ See {doc}`/guides/expert_task_language` for overrides and training consumption.
 
 **Edit:** add `post` and `validators` to the Place segment in `program.yaml`, and
 provide separate resting targets. Use the complete
-{download}`checked program <examples/two_moves_checked.yaml>`:
+{download}`checked program <examples/short_transfer.yaml>`:
 
-```{literalinclude} examples/two_moves_checked.yaml
+```{literalinclude} examples/short_transfer.yaml
 :language: yaml
 :start-at:     post:
 ```
 
-`preset: rigid_object` selects the integration's existing stability preset; it
-is not a new tuning field. Post-policies run after the motion and before the
-validators. The position tolerance is a 3D distance, not a separate tolerance
-per axis. A settling timeout or failed validator rejects the affected row.
+`wait_stable` defaults `preset` to `rigid_object`, selecting the integration's
+existing stability preset; it is not a new tuning field. Post-policies run
+after the motion and before the validators. The position tolerance is a 3D
+distance, not a separate tolerance per axis. A settling timeout or failed
+validator rejects the affected row.
 
 **Verify:** inspect `metadata.post_policies` and `metadata.validation` on each
 saved Place segment. The Quickstart's observed errors are below `0.03 m`.

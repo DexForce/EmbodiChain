@@ -1,7 +1,7 @@
 embodichain.data_pipeline.engine
 ================================
 
-.. automodule:: embodichain.data_pipeline.engine
+.. currentmodule:: embodichain.data_pipeline.engine
 
 Overview
 --------

@@ -35,7 +35,6 @@ import numpy as np
 import torch
 
 from dexsim.engine.newton_physics.backend_registry import get_newton_backend
-from embodichain.lab.sim import SimulationManager
 from .._official_eval import _native_state
 from .._official_native import _make_cube, _pixels, _NATIVE_RENDER
 
@@ -49,7 +48,6 @@ _pad = _driver = None
 
 def _close():
     _env.close()
-    SimulationManager.flush_cleanup_queue()
     _source.close()
 
 

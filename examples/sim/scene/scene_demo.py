@@ -39,6 +39,7 @@ def build_parser() -> argparse.ArgumentParser:
         help="Choose which scene to load",
     )
     add_sim_args_to_parser(parser)
+    parser.set_defaults(physics="newton")
     return parser
 
 
@@ -106,9 +107,6 @@ def run_simulation(sim: SimulationManager):
             time.sleep(0.01)
     except KeyboardInterrupt:
         logger.log_info("\n Stopping simulation...")
-    finally:
-        sim.destroy()
-        logger.log_info("Simulation terminated successfully.")
 
 
 def main(args: argparse.Namespace | None = None) -> None:
@@ -138,7 +136,13 @@ def main(args: argparse.Namespace | None = None) -> None:
         arena_space=10.0,
         visualization=visualization_cfg_from_args(args),
     )
-    sim = SimulationManager(sim_cfg)
+    with SimulationManager(sim_cfg) as sim:
+        _simulate(sim, args, asset_path)
+
+
+def _simulate(
+    sim: SimulationManager, args: argparse.Namespace, asset_path: str
+) -> None:
 
     num_lights = 8
     radius = 5
@@ -174,7 +178,8 @@ def main(args: argparse.Namespace | None = None) -> None:
                 shape=MeshCfg(fpath=asset_path),
                 body_type="static",
                 init_pos=[0.0, 0.0, 0.1],
-                init_rot=[90, 180, 0],
+                # The imported kitchen is already in the renderer's Z-up frame.
+                init_rot=[0, 0, 0] if args.scene == "kitchen" else [90, 180, 0],
                 attrs=physics_attrs,
             )
         )

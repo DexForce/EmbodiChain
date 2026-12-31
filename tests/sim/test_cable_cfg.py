@@ -65,6 +65,7 @@ def test_nested_config_and_contact_schema_round_trip() -> None:
                 "bend_stiffness": 0.0,
                 "twist_damping": 0.0,
                 "wall_thickness": 0.002,
+                "plasticity": {"dahl_eps_max": 0.2, "dahl_tau": 0.07},
                 "collision_props": {"backend": "newton", "margin": 0.002, "gap": 0.003},
                 "material_props": {"backend": "newton", "dynamic_friction": 0.6},
             },
@@ -80,6 +81,8 @@ def test_nested_config_and_contact_schema_round_trip() -> None:
     assert desc.physics.bend_stiffness == 0.0 and desc.physics.stretch_stiffness is None
     assert desc.physics.twist_damping == 0.0
     assert desc.physics.wall_thickness == 0.002
+    assert desc.physics.plasticity.dahl_eps_max == 0.2
+    assert desc.physics.plasticity.dahl_tau == 0.07
     assert desc.collision.margin == 0.002 and desc.collision.gap == 0.003
     assert desc.collision.mu == 0.6
     assert materials["wire_mat"] is desc.render_material
@@ -92,6 +95,7 @@ def test_optional_material_defaults_are_not_filled_by_embodichain() -> None:
     assert desc.physics.shear_stiffness is None
     assert desc.physics.twist_stiffness is None
     assert desc.physics.wall_thickness is None
+    assert desc.physics.plasticity is None
 
 
 def test_material_frames_convert_xyzw_once_without_mutating_input() -> None:

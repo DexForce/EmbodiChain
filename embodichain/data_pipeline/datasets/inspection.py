@@ -1588,12 +1588,27 @@ def _check_output_path(root: Path, output: Path) -> None:
         )
 
 
+def _selected_episode_key(
+    records: Mapping[int, Mapping[str, Any]], indices: Sequence[int]
+) -> str:
+    """Identify the selected members independently of their full lineage group."""
+    tokens: set[str] = set()
+    for index in indices:
+        uuids = _lineage_values(records[index], "episode_uuid")
+        if uuids:
+            tokens.update(f"uuid:{value}" for value in uuids)
+        else:
+            tokens.add(f"index:{index}")
+    return json.dumps(sorted(tokens), separators=(",", ":"))
+
+
 def create_split_manifest(
     root: str | Path,
     output: str | Path,
     *,
     fractions: Sequence[float] = (0.8, 0.1, 0.1),
     seed: int = 0,
+    assignment_key: Literal["episode_uuid", "group_id"] = "episode_uuid",
     group_by: Literal["lineage", "scene"] = "lineage",
     scene_field: str = "scene_id",
     success_only: bool = False,
@@ -1616,6 +1631,9 @@ def create_split_manifest(
             be overwritten.
         fractions: Train, validation, and test fractions summing to one.
         seed: Seed for deterministic group assignment.
+        assignment_key: Break ties between equal-sized groups using selected
+            episode UUIDs (falling back to indices for missing UUIDs). Use
+            ``group_id`` to reproduce the original full-lineage ordering.
         group_by: Group by lineage, optionally also by explicit scene identity.
         scene_field: Sidecar field containing a scene identifier.
         success_only: Select only explicitly successful episodes.
@@ -1652,6 +1670,8 @@ def create_split_manifest(
         raise ValueError(
             "seed must be an integer and group_by must be lineage or scene"
         )
+    if assignment_key not in ("episode_uuid", "group_id"):
+        raise ValueError("assignment_key must be episode_uuid or group_id")
     if success_only and failure_only:
         raise ValueError("success_only and failure_only are mutually exclusive")
     if max_recoveries is not None and (
@@ -1715,16 +1735,19 @@ def create_split_manifest(
     frame_counts = {name: 0 for name in names}
     selected = sum(len(members) for members in groups.values())
     targets = [float(fraction) * selected for fraction in fractions]
-    # Place largest indivisible groups first; seed breaks ties reproducibly.
-    ordered = sorted(
-        groups,
-        key=lambda identity: (
-            -len(groups[identity]),
-            hashlib.sha256(f"{seed}:{identity}".encode()).hexdigest(),
-        ),
-    )
+
+    def group_order(identity: str) -> tuple[int, str]:
+        # Excluded episodes can connect groups but should not break size ties.
+        members = groups[identity]
+        key = (
+            _selected_episode_key(records, members)
+            if assignment_key == "episode_uuid"
+            else identity
+        )
+        return -len(members), hashlib.sha256(f"{seed}:{key}".encode()).hexdigest()
+
     assignments: dict[str, str] = {}
-    for identity in ordered:
+    for identity in sorted(groups, key=group_order):
         split = max(
             (position for position in range(3) if fractions[position] > 0),
             key=lambda position: (
@@ -1742,6 +1765,7 @@ def create_split_manifest(
         "schema_version": 1,
         "dataset_root": str(root),
         "seed": seed,
+        "assignment_key": assignment_key,
         "group_by": group_by,
         "scene_field": scene_field if group_by == "scene" else None,
         "fractions": dict(zip(names, fractions)),
@@ -1796,6 +1820,12 @@ def main(argv: Sequence[str] | None = None) -> int:
     split.add_argument("output")
     split.add_argument("--fractions", type=float, nargs=3, default=(0.8, 0.1, 0.1))
     split.add_argument("--seed", type=int, default=0)
+    split.add_argument(
+        "--assignment-key",
+        choices=("episode_uuid", "group_id"),
+        default="episode_uuid",
+        help="Break size ties by selected episode UUIDs (default) or legacy group ID.",
+    )
     split.add_argument("--group-by", choices=("lineage", "scene"), default="lineage")
     split.add_argument("--scene-field", default="scene_id")
     quality = split.add_mutually_exclusive_group()

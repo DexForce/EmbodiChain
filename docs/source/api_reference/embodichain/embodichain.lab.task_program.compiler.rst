@@ -2,6 +2,7 @@ embodichain.lab.task_program.compiler
 =====================================
 
 .. automodule:: embodichain.lab.task_program.compiler
+   :no-autosummary:
    :members:
    :undoc-members:
 

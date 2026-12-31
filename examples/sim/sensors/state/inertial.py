@@ -61,10 +61,14 @@ def run_inertial(
         else NewtonPhysicsCfg(
             device=device,
             num_substeps=3,
-            solver_cfg={"solver_type": "mujoco_warp", "rne_mode": "last_substep"},
+            solver_cfg=(
+                {"solver_type": "mujoco_warp", "rne_mode": "last_substep"}
+                if source in ("native", "auto") and device.startswith("cuda")
+                else {"solver_type": "dexuni"}
+            ),
         )
     )
-    sim = SimulationManager(
+    with SimulationManager(
         SimulationManagerCfg(
             headless=True,
             visualization=VisualizationCfg(backend="none"),
@@ -75,11 +79,10 @@ def run_inertial(
             width=720,
             height=540,
         )
-    )
-    times, images = [], []
-    reset_time = DT * (FRAMES // 2)
-    readings = {uid: [] for uid, _, _, _ in SCENARIOS}
-    try:
+    ) as sim:
+        times, images = [], []
+        reset_time = DT * (FRAMES // 2)
+        readings = {uid: [] for uid, _, _, _ in SCENARIOS}
         bodies = {
             uid: sim.add_rigid_object(
                 RigidObjectCfg(
@@ -177,9 +180,6 @@ def run_inertial(
                 record()
             sim.update(step=1, render_final_step=False)
             record()
-    finally:
-        sim.destroy(exit_process=False)
-        SimulationManager.flush_cleanup_queue()
 
     traces = {uid: np.asarray(samples) for uid, samples in readings.items()}
     if not (
@@ -269,7 +269,7 @@ def main() -> None:
     """Parse the output and simulation device."""
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--output", type=Path, required=True)
-    parser.add_argument("--backend", choices=("default", "newton"), default="default")
+    parser.add_argument("--backend", choices=("default", "newton"), default="newton")
     parser.add_argument("--device", default="cpu")
     parser.add_argument(
         "--source",
@@ -278,8 +278,12 @@ def main() -> None:
     )
     parser.add_argument("--no-video", action="store_true")
     args = parser.parse_args()
-    if args.backend == "newton" and not args.device.startswith("cuda"):
-        parser.error("The Newton MuJoCo Warp example requires --device cuda:0.")
+    if (
+        args.backend == "newton"
+        and args.source == "native"
+        and not args.device.startswith("cuda")
+    ):
+        parser.error("Native Newton acceleration requires --device cuda:0.")
     run_inertial(args.output, args.backend, args.device, args.source, not args.no_video)
 
 

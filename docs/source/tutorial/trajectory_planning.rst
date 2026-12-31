@@ -41,19 +41,18 @@ standard environment launcher options, including ``--headless``,
 
 .. code-block:: bash
 
-   python scripts/tutorials/sim/planner/trapezoidal_planner.py \
+   python -m scripts.tutorials.sim.planner.trapezoidal_planner \
        --path both \
        --profile acceleration_trapezoidal \
        --headless \
        --no-show-plot
 
 Use ``--plot-output outputs/trajectory.png`` to save the diagnostic figure.
-The script's complete option list is kept in the executable source:
+Inspect the timing limits applied to identical joint waypoints below.
 
 .. literalinclude:: ../../../scripts/tutorials/sim/planner/trapezoidal_planner.py
    :language: python
-   :start-at: def parse_args
-   :end-before: def build_demo_waypoints
+   :pyobject: joint_path
 
 Regression checks and plots
 ---------------------------
@@ -64,7 +63,7 @@ valid choices are ``bezier``, ``trapezoidal``, ``double-s``, ``blend``,
 
 .. code-block:: bash
 
-   python scripts/tutorials/sim/planner/trajectory_pr_checks.py backend
+   python -m scripts.validation.trajectory_profiles backend
 
 ``trajectory_pr_plots.py`` writes a PNG for one of ``bezier``, ``trapezoidal``,
 ``double-s``, ``blend``, ``minimum-duration``, or ``se3``. Add ``--show`` only
@@ -72,11 +71,11 @@ when a graphical display is available:
 
 .. code-block:: bash
 
-   python scripts/tutorials/sim/planner/trajectory_pr_plots.py \
+   python -m scripts.tutorials.sim.planner.trajectory_pr_plots \
        double-s \
        --output outputs/trajectory_plots/double-s.png
 
-.. literalinclude:: ../../../scripts/tutorials/sim/planner/trajectory_pr_checks.py
+.. literalinclude:: ../../../scripts/validation/trajectory_profiles.py
    :language: python
    :start-at: SCENARIOS:
    :end-at: if __name__ == "__main__":

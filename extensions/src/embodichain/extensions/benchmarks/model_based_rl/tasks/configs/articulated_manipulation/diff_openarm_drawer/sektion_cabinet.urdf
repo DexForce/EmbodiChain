@@ -1,0 +1,350 @@
+<?xml version="1.0"?>
+<!-- Adapted from IsaacGymEnvs Sektion cabinet (BSD-3-Clause); primitive box collisions simplified for differentiable MuJoCo. -->
+<robot name="sektion_cabinet">
+  <link name="sektion">
+    <inertial>
+      <origin xyz="-0.04726714624 0.0003249637682 0.01043479147" rpy="0 0 0"/>
+      <mass value="29.4898531"/>
+      <inertia ixx="2.758653293" ixy="-0.0006281156245" ixz="-0.0257046996" iyy="2.135885802" iyz="-0.0005354310583" izz="1.964233636"/>
+    </inertial>
+    <visual name="panel0_vis">
+      <origin xyz="0.009820125997 0.0005343742669 0.2917642594" rpy="0 0 0"/>
+      <geometry><box size="0.4771402627 0.5774632618 0.02436000108"/></geometry>
+      <material name="panel0_mat"><color rgba="0.62 0.56 0.48 1.0"/></material>
+    </visual>
+    <collision name="panel0">
+      <origin xyz="0.009820125997 0.0005343742669 0.2917642594" rpy="0 0 0"/>
+      <geometry><box size="0.4771402627 0.5774632618 0.02436000108"/></geometry>
+    </collision>
+    <visual name="panel1_vis">
+      <origin xyz="-0.001190621406 -0.1502310033 -0.2758784965" rpy="0 0 0"/>
+      <geometry><box size="0.4600132629 0.2759325066 0.02463148534"/></geometry>
+      <material name="panel1_mat"><color rgba="0.62 0.56 0.48 1.0"/></material>
+    </visual>
+    <collision name="panel1">
+      <origin xyz="-0.001190621406 -0.1502310033 -0.2758784965" rpy="0 0 0"/>
+      <geometry><box size="0.4600132629 0.2759325066 0.02463148534"/></geometry>
+    </collision>
+    <visual name="panel2_vis">
+      <origin xyz="-0.001198500395 0.1365311276 -0.2758769989" rpy="0 0 0"/>
+      <geometry><box size="0.459995985 0.3054697551 0.02463448047"/></geometry>
+      <material name="panel2_mat"><color rgba="0.62 0.56 0.48 1.0"/></material>
+    </visual>
+    <collision name="panel2">
+      <origin xyz="-0.001198500395 0.1365311276 -0.2758769989" rpy="0 0 0"/>
+      <geometry><box size="0.459995985 0.3054697551 0.02463448047"/></geometry>
+    </collision>
+    <visual name="panel3_vis">
+      <origin xyz="-0.2188113704 -0.1492117534 0.006750002504" rpy="0 0 0"/>
+      <geometry><box size="0.02476724982 0.2779710065 0.5564999878"/></geometry>
+      <material name="panel3_mat"><color rgba="0.62 0.56 0.48 1.0"/></material>
+    </visual>
+    <collision name="panel3">
+      <origin xyz="-0.2188113704 -0.1492117534 0.006750002504" rpy="0 0 0"/>
+      <geometry><box size="0.02476724982 0.2779710065 0.5564999878"/></geometry>
+    </collision>
+    <visual name="panel4_vis">
+      <origin xyz="0.01075162366 -0.2782694958 0.00750000402" rpy="0 0 0"/>
+      <geometry><box size="0.4473877474 0.01985100657 0.5579999908"/></geometry>
+      <material name="panel4_mat"><color rgba="0.62 0.56 0.48 1.0"/></material>
+    </visual>
+    <collision name="panel4">
+      <origin xyz="0.01075162366 -0.2782694958 0.00750000402" rpy="0 0 0"/>
+      <geometry><box size="0.4473877474 0.01985100657 0.5579999908"/></geometry>
+    </collision>
+    <visual name="panel5_vis">
+      <origin xyz="-0.2188781239 0.1354192528 0.006750002504" rpy="0 0 0"/>
+      <geometry><box size="0.02463374287 0.3076935048 0.5564999878"/></geometry>
+      <material name="panel5_mat"><color rgba="0.62 0.56 0.48 1.0"/></material>
+    </visual>
+    <collision name="panel5">
+      <origin xyz="-0.2188781239 0.1354192528 0.006750002504" rpy="0 0 0"/>
+      <geometry><box size="0.02463374287 0.3076935048 0.5564999878"/></geometry>
+    </collision>
+    <visual name="panel6_vis">
+      <origin xyz="0.01075162366 0.2793382444 0.00750000402" rpy="0 0 0"/>
+      <geometry><box size="0.4473877474 0.01985100657 0.5579999908"/></geometry>
+      <material name="panel6_mat"><color rgba="0.62 0.56 0.48 1.0"/></material>
+    </visual>
+    <collision name="panel6">
+      <origin xyz="0.01075162366 0.2793382444 0.00750000402" rpy="0 0 0"/>
+      <geometry><box size="0.4473877474 0.01985100657 0.5579999908"/></geometry>
+    </collision>
+  </link>
+  <link name="drawer_bottom">
+    <inertial>
+      <origin xyz="0.05990623091 -8.1175344e-06 -0.004963591007" rpy="0 0 0"/>
+      <mass value="2.225861612"/>
+      <inertia ixx="0.07676997761" ixy="-4.514862123e-06" ixz="-0.0007370249206" iyy="0.05603864171" iyz="9.303465898e-08" izz="0.1299625357"/>
+    </inertial>
+    <visual name="bottom_board_0_vis">
+      <origin xyz="0.1946996246 0 9.712390605e-05" rpy="0 0 0"/>
+      <geometry><box size="0.02040075884 0.5726940036 0.09662324935"/></geometry>
+      <material name="bottom_board_0_mat"><color rgba="0.62 0.56 0.48 1.0"/></material>
+    </visual>
+    <collision name="bottom_board_0">
+      <origin xyz="0.1946996246 0 9.712390605e-05" rpy="0 0 0"/>
+      <geometry><box size="0.02040075884 0.5726940036 0.09662324935"/></geometry>
+    </collision>
+    <visual name="bottom_board_1_vis">
+      <origin xyz="-0.1894499939 -0.131927626 9.749969468e-05" rpy="0 0 0"/>
+      <geometry><box size="0.01092449203 0.2658352521 0.06800699886"/></geometry>
+      <material name="bottom_board_1_mat"><color rgba="0.62 0.56 0.48 1.0"/></material>
+    </visual>
+    <collision name="bottom_board_1">
+      <origin xyz="-0.1894499939 -0.131927626 9.749969468e-05" rpy="0 0 0"/>
+      <geometry><box size="0.01092449203 0.2658352521 0.06800699886"/></geometry>
+    </collision>
+    <visual name="bottom_board_2_vis">
+      <origin xyz="-0.1894499939 0.1282852463 9.749969468e-05" rpy="0 0 0"/>
+      <geometry><box size="0.01092449203 0.2731724934 0.06800699886"/></geometry>
+      <material name="bottom_board_2_mat"><color rgba="0.62 0.56 0.48 1.0"/></material>
+    </visual>
+    <collision name="bottom_board_2">
+      <origin xyz="-0.1894499939 0.1282852463 9.749969468e-05" rpy="0 0 0"/>
+      <geometry><box size="0.01092449203 0.2731724934 0.06800699886"/></geometry>
+    </collision>
+    <visual name="bottom_board_3_vis">
+      <origin xyz="0.0003577508032 -0.2595030069 9.750109163e-05" rpy="0 0 0"/>
+      <geometry><box size="0.3805845156 0.01109549403 0.07027800009"/></geometry>
+      <material name="bottom_board_3_mat"><color rgba="0.62 0.56 0.48 1.0"/></material>
+    </visual>
+    <collision name="bottom_board_3">
+      <origin xyz="0.0003577508032 -0.2595030069 9.750109163e-05" rpy="0 0 0"/>
+      <geometry><box size="0.3805845156 0.01109549403 0.07027800009"/></geometry>
+    </collision>
+    <visual name="bottom_board_4_vis">
+      <origin xyz="0.0003577508032 -0.1288559997 -0.0320864995" rpy="0 0 0"/>
+      <geometry><box size="0.3805845156 0.2589194995 0.003639000468"/></geometry>
+      <material name="bottom_board_4_mat"><color rgba="0.62 0.56 0.48 1.0"/></material>
+    </visual>
+    <collision name="bottom_board_4">
+      <origin xyz="0.0003577508032 -0.1288559997 -0.0320864995" rpy="0 0 0"/>
+      <geometry><box size="0.3805845156 0.2589194995 0.003639000468"/></geometry>
+    </collision>
+    <visual name="bottom_board_5_vis">
+      <origin xyz="0.0003577508032 0.1252770029 -0.0320864995" rpy="0 0 0"/>
+      <geometry><box size="0.3805845156 0.2663175061 0.003639000468"/></geometry>
+      <material name="bottom_board_5_mat"><color rgba="0.62 0.56 0.48 1.0"/></material>
+    </visual>
+    <collision name="bottom_board_5">
+      <origin xyz="0.0003577508032 0.1252770029 -0.0320864995" rpy="0 0 0"/>
+      <geometry><box size="0.3805845156 0.2663175061 0.003639000468"/></geometry>
+    </collision>
+    <visual name="bottom_board_6_vis">
+      <origin xyz="0.0003577508032 0.2595030069 9.750109163e-05" rpy="0 0 0"/>
+      <geometry><box size="0.3805845156 0.01109549403 0.07027800009"/></geometry>
+      <material name="bottom_board_6_mat"><color rgba="0.62 0.56 0.48 1.0"/></material>
+    </visual>
+    <collision name="bottom_board_6">
+      <origin xyz="0.0003577508032 0.2595030069 9.750109163e-05" rpy="0 0 0"/>
+      <geometry><box size="0.3805845156 0.01109549403 0.07027800009"/></geometry>
+    </collision>
+    <visual name="bottom_handle_0_vis">
+      <origin xyz="0.22725 0 0.0075" rpy="0 0 0"/>
+      <geometry><box size="0.0105 0.1125 0.015"/></geometry>
+      <material name="bottom_handle_0_mat"><color rgba="0.85 0.65 0.25 1.0"/></material>
+    </visual>
+    <collision name="bottom_handle_0">
+      <origin xyz="0.22725 0 0.0075" rpy="0 0 0"/>
+      <geometry><box size="0.0105 0.1125 0.015"/></geometry>
+    </collision>
+    <visual name="bottom_handle_1_vis">
+      <origin xyz="0.21375 -0.0525 0.0075" rpy="0 0 0"/>
+      <geometry><box size="0.03 0.015 0.00375"/></geometry>
+      <material name="bottom_handle_1_mat"><color rgba="0.85 0.65 0.25 1.0"/></material>
+    </visual>
+    <collision name="bottom_handle_1">
+      <origin xyz="0.21375 -0.0525 0.0075" rpy="0 0 0"/>
+      <geometry><box size="0.03 0.015 0.00375"/></geometry>
+    </collision>
+    <visual name="bottom_handle_2_vis">
+      <origin xyz="0.21375 0.0525 0.0075" rpy="0 0 0"/>
+      <geometry><box size="0.03 0.015 0.00375"/></geometry>
+      <material name="bottom_handle_2_mat"><color rgba="0.85 0.65 0.25 1.0"/></material>
+    </visual>
+    <collision name="bottom_handle_2">
+      <origin xyz="0.21375 0.0525 0.0075" rpy="0 0 0"/>
+      <geometry><box size="0.03 0.015 0.00375"/></geometry>
+    </collision>
+  </link>
+  <joint name="drawer_bottom_joint" type="prismatic">
+    <parent link="sektion"/>
+    <child link="drawer_bottom"/>
+    <origin xyz="0.038625 0 0.1409625" rpy="0 0 0"/>
+    <axis xyz="1 0 0"/>
+    <limit lower="0" upper="0.3" effort="87.0" velocity="2.175"/>
+    <dynamics damping="0.0"/>
+  </joint>
+  <link name="drawer_top">
+    <inertial>
+      <origin xyz="0.05990623091 -8.1175344e-06 -0.004963591007" rpy="0 0 0"/>
+      <mass value="2.225861612"/>
+      <inertia ixx="0.07676997761" ixy="-4.514862123e-06" ixz="-0.0007370249206" iyy="0.05603864171" iyz="9.303465898e-08" izz="0.1299625357"/>
+    </inertial>
+    <visual name="top_board_0_vis">
+      <origin xyz="0.1946996246 0 9.712390605e-05" rpy="0 0 0"/>
+      <geometry><box size="0.02040075884 0.5726940036 0.09662324935"/></geometry>
+      <material name="top_board_0_mat"><color rgba="0.62 0.56 0.48 1.0"/></material>
+    </visual>
+    <collision name="top_board_0">
+      <origin xyz="0.1946996246 0 9.712390605e-05" rpy="0 0 0"/>
+      <geometry><box size="0.02040075884 0.5726940036 0.09662324935"/></geometry>
+    </collision>
+    <visual name="top_board_1_vis">
+      <origin xyz="-0.1894499939 -0.131927626 9.749969468e-05" rpy="0 0 0"/>
+      <geometry><box size="0.01092449203 0.2658352521 0.06800699886"/></geometry>
+      <material name="top_board_1_mat"><color rgba="0.62 0.56 0.48 1.0"/></material>
+    </visual>
+    <collision name="top_board_1">
+      <origin xyz="-0.1894499939 -0.131927626 9.749969468e-05" rpy="0 0 0"/>
+      <geometry><box size="0.01092449203 0.2658352521 0.06800699886"/></geometry>
+    </collision>
+    <visual name="top_board_2_vis">
+      <origin xyz="-0.1894499939 0.1282852463 9.749969468e-05" rpy="0 0 0"/>
+      <geometry><box size="0.01092449203 0.2731724934 0.06800699886"/></geometry>
+      <material name="top_board_2_mat"><color rgba="0.62 0.56 0.48 1.0"/></material>
+    </visual>
+    <collision name="top_board_2">
+      <origin xyz="-0.1894499939 0.1282852463 9.749969468e-05" rpy="0 0 0"/>
+      <geometry><box size="0.01092449203 0.2731724934 0.06800699886"/></geometry>
+    </collision>
+    <visual name="top_board_3_vis">
+      <origin xyz="0.0003577508032 -0.2595030069 9.750109163e-05" rpy="0 0 0"/>
+      <geometry><box size="0.3805845156 0.01109549403 0.07027800009"/></geometry>
+      <material name="top_board_3_mat"><color rgba="0.62 0.56 0.48 1.0"/></material>
+    </visual>
+    <collision name="top_board_3">
+      <origin xyz="0.0003577508032 -0.2595030069 9.750109163e-05" rpy="0 0 0"/>
+      <geometry><box size="0.3805845156 0.01109549403 0.07027800009"/></geometry>
+    </collision>
+    <visual name="top_board_4_vis">
+      <origin xyz="0.0003577508032 -0.1288559997 -0.0320864995" rpy="0 0 0"/>
+      <geometry><box size="0.3805845156 0.2589194995 0.003639000468"/></geometry>
+      <material name="top_board_4_mat"><color rgba="0.62 0.56 0.48 1.0"/></material>
+    </visual>
+    <collision name="top_board_4">
+      <origin xyz="0.0003577508032 -0.1288559997 -0.0320864995" rpy="0 0 0"/>
+      <geometry><box size="0.3805845156 0.2589194995 0.003639000468"/></geometry>
+    </collision>
+    <visual name="top_board_5_vis">
+      <origin xyz="0.0003577508032 0.1252770029 -0.0320864995" rpy="0 0 0"/>
+      <geometry><box size="0.3805845156 0.2663175061 0.003639000468"/></geometry>
+      <material name="top_board_5_mat"><color rgba="0.62 0.56 0.48 1.0"/></material>
+    </visual>
+    <collision name="top_board_5">
+      <origin xyz="0.0003577508032 0.1252770029 -0.0320864995" rpy="0 0 0"/>
+      <geometry><box size="0.3805845156 0.2663175061 0.003639000468"/></geometry>
+    </collision>
+    <visual name="top_board_6_vis">
+      <origin xyz="0.0003577508032 0.2595030069 9.750109163e-05" rpy="0 0 0"/>
+      <geometry><box size="0.3805845156 0.01109549403 0.07027800009"/></geometry>
+      <material name="top_board_6_mat"><color rgba="0.62 0.56 0.48 1.0"/></material>
+    </visual>
+    <collision name="top_board_6">
+      <origin xyz="0.0003577508032 0.2595030069 9.750109163e-05" rpy="0 0 0"/>
+      <geometry><box size="0.3805845156 0.01109549403 0.07027800009"/></geometry>
+    </collision>
+    <visual name="top_handle_0_vis">
+      <origin xyz="0.22725 0 0.0075" rpy="0 0 0"/>
+      <geometry><box size="0.0105 0.1125 0.015"/></geometry>
+      <material name="top_handle_0_mat"><color rgba="0.85 0.65 0.25 1.0"/></material>
+    </visual>
+    <collision name="top_handle_0">
+      <origin xyz="0.22725 0 0.0075" rpy="0 0 0"/>
+      <geometry><box size="0.0105 0.1125 0.015"/></geometry>
+    </collision>
+    <visual name="top_handle_1_vis">
+      <origin xyz="0.21375 -0.0525 0.0075" rpy="0 0 0"/>
+      <geometry><box size="0.03 0.015 0.00375"/></geometry>
+      <material name="top_handle_1_mat"><color rgba="0.85 0.65 0.25 1.0"/></material>
+    </visual>
+    <collision name="top_handle_1">
+      <origin xyz="0.21375 -0.0525 0.0075" rpy="0 0 0"/>
+      <geometry><box size="0.03 0.015 0.00375"/></geometry>
+    </collision>
+    <visual name="top_handle_2_vis">
+      <origin xyz="0.21375 0.0525 0.0075" rpy="0 0 0"/>
+      <geometry><box size="0.03 0.015 0.00375"/></geometry>
+      <material name="top_handle_2_mat"><color rgba="0.85 0.65 0.25 1.0"/></material>
+    </visual>
+    <collision name="top_handle_2">
+      <origin xyz="0.21375 0.0525 0.0075" rpy="0 0 0"/>
+      <geometry><box size="0.03 0.015 0.00375"/></geometry>
+    </collision>
+  </link>
+  <joint name="drawer_top_joint" type="prismatic">
+    <parent link="sektion"/>
+    <child link="drawer_top"/>
+    <origin xyz="0.038625 0 0.2379" rpy="0 0 0"/>
+    <axis xyz="1 0 0"/>
+    <limit lower="0" upper="0.3" effort="87.0" velocity="2.175"/>
+    <dynamics damping="0.0"/>
+  </joint>
+  <link name="door_left">
+    <inertial>
+      <origin xyz="-0.0001248685358 0.1387244599 0.0002322560841" rpy="0 0 0"/>
+      <mass value="1.602588717"/>
+      <inertia ixx="0.03038453295" ixy="-1.392153738e-05" ixz="-1.544742216e-05" iyy="0.01945696837" iyz="-0.0001079470679" izz="0.0109920927"/>
+    </inertial>
+    <visual name="door_left0_vis">
+      <origin xyz="-0.0001946249977 0.1382369995 -0.0003086328506" rpy="0 0 0"/>
+      <geometry><box size="0.0150337494 0.2857514955 0.3809422552"/></geometry>
+      <material name="door_left0_mat"><color rgba="0.62 0.56 0.48 1.0"/></material>
+    </visual>
+    <collision name="door_left0">
+      <origin xyz="-0.0001946249977 0.1382369995 -0.0003086328506" rpy="0 0 0"/>
+      <geometry><box size="0.0150337494 0.2857514955 0.3809422552"/></geometry>
+    </collision>
+    <visual name="door_left_knob0_vis">
+      <origin xyz="0.01769587572 0.2632563767 0.1384136248" rpy="0 0 0"/>
+      <geometry><box size="0.01987275132 0.02231624722 0.02197724953"/></geometry>
+      <material name="door_left_knob0_mat"><color rgba="0.85 0.65 0.25 1.0"/></material>
+    </visual>
+    <collision name="door_left_knob0">
+      <origin xyz="0.01769587572 0.2632563767 0.1384136248" rpy="0 0 0"/>
+      <geometry><box size="0.01987275132 0.02231624722 0.02197724953"/></geometry>
+    </collision>
+  </link>
+  <joint name="door_left_joint" type="revolute">
+    <parent link="sektion"/>
+    <child link="door_left"/>
+    <origin xyz="0.23715 -0.281775 -0.0972975" rpy="0 0 0"/>
+    <axis xyz="0 0 1"/>
+    <limit lower="-1.570000108" upper="0" effort="87.0" velocity="2.175"/>
+    <dynamics damping="0.0"/>
+  </joint>
+  <link name="door_right">
+    <inertial>
+      <origin xyz="-0.0001248299608 -0.1387267712 0.0008486706478" rpy="0 0 0"/>
+      <mass value="1.602589293"/>
+      <inertia ixx="0.03038506108" ixy="1.399399637e-05" ixz="-1.543022544e-05" iyy="0.01945658279" iyz="0.0001082782862" izz="0.01099301049"/>
+    </inertial>
+    <visual name="door_right0_vis">
+      <origin xyz="-0.0001946249977 -0.1382369995 0.0003086328506" rpy="0 0 0"/>
+      <geometry><box size="0.0150337494 0.2857514955 0.3809422552"/></geometry>
+      <material name="door_right0_mat"><color rgba="0.62 0.56 0.48 1.0"/></material>
+    </visual>
+    <collision name="door_right0">
+      <origin xyz="-0.0001946249977 -0.1382369995 0.0003086328506" rpy="0 0 0"/>
+      <geometry><box size="0.0150337494 0.2857514955 0.3809422552"/></geometry>
+    </collision>
+    <visual name="door_right_knob0_vis">
+      <origin xyz="0.01770412456 -0.2638376224 0.1387998741" rpy="0 0 0"/>
+      <geometry><box size="0.01987274922 0.02231624722 0.02197724953"/></geometry>
+      <material name="door_right_knob0_mat"><color rgba="0.85 0.65 0.25 1.0"/></material>
+    </visual>
+    <collision name="door_right_knob0">
+      <origin xyz="0.01770412456 -0.2638376224 0.1387998741" rpy="0 0 0"/>
+      <geometry><box size="0.01987274922 0.02231624722 0.02197724953"/></geometry>
+    </collision>
+  </link>
+  <joint name="door_right_joint" type="revolute">
+    <parent link="sektion"/>
+    <child link="door_right"/>
+    <origin xyz="0.23715 0.281775 -0.0972975" rpy="0 0 0"/>
+    <axis xyz="0 0 1"/>
+    <limit lower="0" upper="1.570000108" effort="87.0" velocity="2.175"/>
+    <dynamics damping="0.0"/>
+  </joint>
+</robot>

@@ -14,16 +14,21 @@
 # limitations under the License.
 # ----------------------------------------------------------------------------
 
-"""Pure sampled-trajectory limit checks."""
+"""Pure sampled-trajectory limit checks and bounded joint increments."""
 
 from __future__ import annotations
 
 import math
 from typing import Any
 
+import numpy as np
 import torch
 
-__all__ = ["joint_velocity_validity", "joint_velocity_diagnostics"]
+__all__ = [
+    "joint_velocity_validity",
+    "joint_velocity_diagnostics",
+    "limit_joint_increments",
+]
 
 
 def joint_velocity_validity(
@@ -107,3 +112,29 @@ def joint_velocity_diagnostics(
             }
         )
     return records
+
+
+def limit_joint_increments(x: np.ndarray, limit: float | np.ndarray) -> np.ndarray:
+    """Bound adjacent joint increments by averaging both Lipschitz envelopes.
+
+    Args:
+        x: Joint positions of shape (frames, joints).
+        limit: Nonnegative maximum absolute change per frame, shared or per joint.
+
+    Returns:
+        A sequence with bounded increments. Integer inputs are promoted to float64.
+    """
+    if np.issubdtype(x.dtype, np.integer):
+        x = x.astype(np.float64)
+    if (abs(np.diff(x, axis=0)) <= limit).all():
+        return x
+    t = np.arange(len(x))[:, None] * limit
+    high = np.maximum(
+        np.maximum.accumulate(x + t, axis=0) - t,
+        np.maximum.accumulate((x - t)[::-1], axis=0)[::-1] + t,
+    )
+    low = np.minimum(
+        np.minimum.accumulate(x - t, axis=0) + t,
+        np.minimum.accumulate((x + t)[::-1], axis=0)[::-1] - t,
+    )
+    return (low + high) * 0.5

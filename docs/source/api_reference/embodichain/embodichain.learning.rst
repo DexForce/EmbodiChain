@@ -6,13 +6,80 @@ embodichain.learning
 
    .. autosummary::
 
+      checkpoint
       il
       layers
+      optim
       models
       rl
       sl
       dynamics
       inference
+
+Coordinated learning checkpoints
+--------------------------------
+
+At an update boundary, collect each learner's state and serialize it before
+any tensors change. Validate every component and cross-check the update
+counters before loading weights. Restore the process RNGs and any named
+generators after loading the learners and before sampling the next batch.
+The caller owns the file format and the environment's reset policy.
+
+.. currentmodule:: embodichain.learning.checkpoint
+
+.. autosummary::
+
+   TrainingState
+   atomic_write
+   capture_rng
+   validate_rng
+   restore_rng
+
+.. automodule:: embodichain.learning.checkpoint
+   :members:
+
+Optimizer parameter groups
+--------------------------
+
+Call ``bind_parameters`` once after constructing the optimizer. It checks
+that every trainable parameter appears exactly once and records its name
+in update order. During recovery, ``validate_parameter_groups`` checks that
+order and the bound groups' static options. The schedule owns the current
+learning rate.
+
+.. currentmodule:: embodichain.learning.optim.parameter_groups
+
+.. autosummary::
+
+   bind_parameters
+   validate_parameter_groups
+
+.. automodule:: embodichain.learning.optim.parameter_groups
+   :members:
+
+Mixed optimizers and averaging
+------------------------------
+
+Choose matrices and projection hooks in the caller. ``HiddenMuon`` keeps the
+selected matrices disjoint from Adam. Average the projected actor only after
+a successful update.
+
+.. currentmodule:: embodichain.learning.optim
+
+.. autosummary::
+
+   bind_parameters
+   validate_parameter_groups
+   HiddenMuon
+   enable_muon_graph
+   build_ema
+   update_ema
+
+.. automodule:: embodichain.learning.optim.muon
+   :members:
+
+.. automodule:: embodichain.learning.optim.ema
+   :members:
 
 Interactive imitation learning
 ------------------------------
@@ -105,19 +172,10 @@ binds one environment and must be collected through its manual-reset wrapper.
 Reinforcement Learning
 ----------------------
 
-.. automodule:: embodichain.learning.rl
-   :members:
-   :undoc-members:
-   :show-inheritance:
+.. toctree::
+   :maxdepth: 1
 
-   .. autosummary::
-      :toctree: .
-
-      algo
-      buffer
-      collector
-      train
-      utils
+   embodichain.learning.rl
 
 Differentiable layers
 ---------------------
@@ -188,10 +246,12 @@ optimizer updates and committed-update recovery through ``learning.sl``.
 Online dynamics and policy learning
 -----------------------------------
 
-``OnlineModelBasedSchedule`` separates physical prefill, model-only warmup and
-fractional online update credit. Model callbacks finish before a policy callback
-collects and differentiates its trajectory. The schedule checkpoints counters;
-its caller checkpoints models, optimizers, random streams and sampling state.
+``OnlineModelBasedLoop`` binds collection, model and policy callbacks to an
+``OnlineModelBasedSchedule``. Call ``prepare`` with the number of missing replay
+rows to refill them and finish any remaining model-only warmup. Each ``step``
+then collects one vector step. The schedule tracks fractional update credit
+and runs the configured model updates before each policy update. It checkpoints
+progress independently of models, optimizers and replay.
 
 .. currentmodule:: embodichain.learning.dynamics
 
@@ -199,6 +259,31 @@ its caller checkpoints models, optimizers, random streams and sampling state.
 
    OnlineModelBasedScheduleCfg
    OnlineModelBasedSchedule
+   OnlineModelBasedLoop
+   TransitionReplay
+   ReplayWindowSampler
 
 .. automodule:: embodichain.learning.dynamics.schedule
+   :members:
+
+.. automodule:: embodichain.learning.dynamics.online
+   :members:
+
+Measured transition replay
+~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+``TransitionReplay`` stores a bounded ring of detached physical transitions.
+Append the measured successor before resetting an environment. Use
+``sample_windows`` for batches with a validity mask after terminal steps.
+For sampled starts, ``history_complete`` distinguishes valid padding at an
+episode start from missing history after a ring overwrite.
+
+Use ``ReplayWindowSampler`` when training requires intact windows. A task can
+name a boolean validity field, require consecutive indices and supply a
+preference mask indexed by each candidate's first step. Selection reads only
+the necessary metadata before gathering the requested fields. The
+:class:`RWM adapter <embodichain.extensions.models.dynamics.rwm.replay.TransitionReplay>`
+keeps its frame-based options and returns the fields used by the model objective.
+
+.. automodule:: embodichain.learning.dynamics.replay
    :members:

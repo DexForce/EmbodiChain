@@ -188,7 +188,7 @@ class _ManagerSensorServices:
 
     def _manager(self) -> SimulationManager:
         manager = self._manager_ref()
-        if manager is None or getattr(manager, "_is_pending_kill", False) is True:
+        if manager is None or getattr(manager, "_closed", False) is True:
             raise RuntimeError("The sensor's owning SimulationManager is unavailable.")
         return manager
 

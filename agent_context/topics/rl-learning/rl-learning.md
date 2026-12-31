@@ -3,7 +3,9 @@
 RL orchestration lives in `embodichain/learning/rl/`; shared MLPs, normalization
 and layers live in `learning/models` and `learning/layers`. Package exports stay
 lazy; simulator imports stay in native Gym construction and lifecycle paths so
-lightweight learning environments remain independent.
+lightweight learning environments remain independent. Runtime teardown calls
+the outer environment's `close()`. Gym handles recorder and simulation teardown,
+including partial construction. Training and evaluation share that boundary.
 
 ## Entry Points
 
@@ -66,7 +68,7 @@ on [Newton physics](../simulation-system/physics-configuration.md) with
 `requires_grad=True` and bind named physics parameters through
 `env.differentiation.params` (`embodichain.lab.differentiation.DiffPhysicsParamSpec`).
 Named overrides replace only their selected rows in DexSim's live trainable
-groups (8 keys). `GradAdvDRController` in `adversarial_dr.py` uses
+groups (nine keys including per-axis gravity). `GradAdvDRController` in `adversarial_dr.py` uses
 bounded per-world parameters.
 `trainer.bptt_options` is forwarded to the selected strategy. Independent
 model horizons require a compatible complete or checkpointed strategy.
@@ -78,6 +80,12 @@ native physics collection with world-model APG updates; they do not use the
 simulator's `DifferentiableEnv` or differentiate contact physics.
 Their READMEs own physical setup, resource profiles and checkpoint qualification;
 native physics differences preclude strict upstream parity claims.
+
+A registered policy family can supply a task-owned workflow with
+`embodichain/learning/rl/_workflows.py`. Only recipes with an explicit
+`workflow` or `trainer.workflow` block take this path before generic
+environment assembly. The same provider scores motion runs in `eval-policy`.
+See the [online motion workflow](../robot-world-model/robot-world-model.md#online-motion-learning).
 
 ## Rollout and Trainer Routing
 

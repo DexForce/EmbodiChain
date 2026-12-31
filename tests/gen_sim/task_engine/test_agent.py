@@ -103,13 +103,15 @@ def test_task_candidate_rejects_scene_constraints_not_derived_from_draft():
 
 @pytest.mark.parametrize("content_format", ["json", "fenced", "partial"])
 def test_default_instruction_transport_uses_supported_chat_parameters(
-    monkeypatch, content_format
+    monkeypatch, tmp_path, content_format
 ):
     import json
     from embodichain.gen_sim.services.adapters import chat
     from embodichain.gen_sim.services import legacy
     from embodichain.gen_sim.task_engine import interpretation
 
+    monkeypatch.delenv("EMBODICHAIN_MODEL_SERVICES_CONFIG", raising=False)
+    monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path))
     expected = {"steps": [_step()]}
     captured = {}
 

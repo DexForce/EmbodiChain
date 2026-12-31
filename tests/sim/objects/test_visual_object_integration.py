@@ -105,9 +105,8 @@ def test_render_only_object_native_lifecycle(physics):
         assert sim.get_asset("prop") is None
         assert not visual.is_spawn_bound
     finally:
-        sim.destroy(exit_process=False)
         del visual
-        SimulationManager.flush_cleanup_queue()
+        sim.close()
 
 
 @pytest.mark.parametrize("physics", ["default", "newton"])
@@ -236,10 +235,9 @@ def test_visual_mesh_sources_use_native_batch_pose(physics, tmp_path):
                 visual.get_local_pose(to_matrix=True), initial, atol=1e-5, rtol=1e-5
             )
     finally:
-        sim.destroy(exit_process=False)
         visuals.clear()
         visual = other = handle = rigid = None
-        SimulationManager.flush_cleanup_queue()
+        sim.close()
 
 
 def test_visual_native_cuda_pose_buffers():
@@ -273,9 +271,8 @@ def test_visual_native_cuda_pose_buffers():
         visual.reset(rows)
         torch.testing.assert_close(visual.get_local_pose(to_matrix=True), initial)
     finally:
-        sim.destroy(exit_process=False)
         visual = None
-        SimulationManager.flush_cleanup_queue()
+        sim.close()
 
 
 @pytest.mark.parametrize("physics", ["default", "newton"])
@@ -328,6 +325,5 @@ def test_usd_source_selects_articulation_root(physics, tmp_path):
         assert articulation.cfg.fpath is None
         assert articulation.cfg.source.source_prim_path == "/World/ArmB"
     finally:
-        sim.destroy(exit_process=False)
         articulation = None
-        SimulationManager.flush_cleanup_queue()
+        sim.close()

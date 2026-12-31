@@ -27,7 +27,7 @@ from embodichain.data import get_data_path
 from embodichain.lab.sim.cfg import RobotCfg
 from embodichain.lab.sim.objects import Robot
 from embodichain.lab.sim import SimulationManager, SimulationManagerCfg
-from embodichain.lab.sim.cfg import MarkerCfg
+from embodichain.lab.sim.cfg import MarkerCfg, NewtonPhysicsCfg
 from embodichain.lab.visualization import (
     VisualizationCfg,
     add_viser_args_to_parser,
@@ -46,13 +46,18 @@ def main(
     device = "cpu"
     num_envs = 9  # Number of parallel arenas/environments
     config = SimulationManagerCfg(
+        physics_cfg=NewtonPhysicsCfg(),
         headless=False,
         device=device,
         arena_space=1.5,
         num_envs=num_envs,
         visualization=visualization or VisualizationCfg(),
     )
-    sim = SimulationManager(config)
+    with SimulationManager(config) as sim:
+        _simulate(sim, visualize, num_envs)
+
+
+def _simulate(sim: SimulationManager, visualize: bool, num_envs: int) -> None:
 
     # Load robot URDF file
     urdf = get_data_path("Rokae/SR5/SR5.urdf")

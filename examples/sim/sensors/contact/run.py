@@ -181,10 +181,10 @@ def run_contact(
         DefaultPhysicsCfg(device=device)
         if backend == "default"
         else NewtonPhysicsCfg(
-            device=device, num_substeps=6, solver_cfg={"solver_type": "mujoco_warp"}
+            device=device, num_substeps=6, solver_cfg={"solver_type": "dexuni"}
         )
     )
-    sim = SimulationManager(
+    with SimulationManager(
         SimulationManagerCfg(
             headless=True,
             visualization=VisualizationCfg(backend="none"),
@@ -196,11 +196,10 @@ def run_contact(
             height=540,
             enable_ground_plane=False,
         )
-    )
-    times, poses, normal, friction, contact = [], [], [], [], []
-    grid_samples: list[GridSample] = []
-    quantity = ""
-    try:
+    ) as sim:
+        times, poses, normal, friction, contact = [], [], [], [], []
+        grid_samples: list[GridSample] = []
+        quantity = ""
         material = RigidBodyMaterialCfg(static_friction=0.55, dynamic_friction=0.45)
         sim.add_rigid_object(
             RigidObjectCfg(
@@ -301,10 +300,6 @@ def run_contact(
                     )
                 )
 
-    finally:
-        sim.destroy(exit_process=False)
-        SimulationManager.flush_cleanup_queue()
-
     active = np.flatnonzero(contact)
     if not len(active):
         raise RuntimeError("The cube did not reach the pad.")
@@ -377,15 +372,13 @@ def main() -> None:
     """Parse backend and headless export options."""
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--output", type=Path, required=True)
-    parser.add_argument("--backend", choices=("newton", "default"), default="default")
+    parser.add_argument("--backend", choices=("newton", "default"), default="newton")
     parser.add_argument("--device", default="cpu")
     parser.add_argument(
         "--grid", action="store_true", help="Plot pad contact and impulse maps."
     )
     parser.add_argument("--no-video", action="store_true")
     args = parser.parse_args()
-    if args.backend == "newton" and not args.device.startswith("cuda"):
-        parser.error("The Newton MuJoCo Warp example requires --device cuda:0.")
     run_contact(args.output, args.backend, args.device, not args.no_video, args.grid)
 
 

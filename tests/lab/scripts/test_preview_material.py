@@ -80,10 +80,8 @@ def test_list_source_filter_is_offline(capsys) -> None:
 
 @pytest.fixture
 def captures(monkeypatch):
-    from embodichain.lab.sim import SimulationManager
 
     calls = []
-    monkeypatch.setattr(SimulationManager, "flush_cleanup_queue", lambda: None)
 
     def render(args, configs, skipped):
         calls.append((args, configs, skipped))
@@ -216,18 +214,22 @@ def test_explicit_compatible_batch_reports_every_skipped_preset(
     assert all(f"Skipping {item['name']}:" in stderr for item in skipped)
 
 
-def test_render_failure_still_drains_native_cleanup(monkeypatch) -> None:
-    from embodichain.lab.sim import SimulationManager
+def test_render_failure_closes_owned_manager(monkeypatch, tmp_path) -> None:
+    from unittest.mock import MagicMock
+    from embodichain.lab import sim
 
-    flushed = []
+    owner = MagicMock()
+    monkeypatch.setattr(sim, "SimulationManager", lambda cfg: owner)
+    error = RuntimeError("capture failed")
 
-    def fail(*args):
-        raise RuntimeError("capture failed")
+    def fail(manager, *args):
+        assert manager is owner.__enter__.return_value
+        raise error
 
-    monkeypatch.setattr(preview_material, "_render_materials", fail)
-    monkeypatch.setattr(
-        SimulationManager, "flush_cleanup_queue", lambda: flushed.append(True)
-    )
+    monkeypatch.setattr(preview_material, "_capture_materials", fail)
     with pytest.raises(RuntimeError, match="capture failed"):
-        preview_material.cli(["--headless", "--material", "PlasticMatteBlue"])
-    assert flushed == [True]
+        preview_material.cli(
+            ["--headless", "--material", "PlasticMatteBlue", "--output", str(tmp_path)]
+        )
+    owner.__exit__.assert_called_once()
+    assert owner.__exit__.call_args.args[1] is error

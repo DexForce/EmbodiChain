@@ -439,8 +439,7 @@ def main() -> None:
         )
     finally:
         robot = garment = camera = particles = backend = model = None
-        sim.destroy(exit_process=False)
-        SimulationManager.flush_cleanup_queue()
+        sim.close()
 
 
 if __name__ == "__main__":

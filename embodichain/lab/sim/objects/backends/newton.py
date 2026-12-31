@@ -34,6 +34,30 @@ def is_newton_scene(scene: object) -> bool:
     return isinstance(scene, Scene) and scene.backend == "newton"
 
 
+def _requires_mujoco_reset(scene: Scene | None) -> bool:
+    """True when ordinary state writes would miss the solver's next input."""
+    if not is_newton_scene(scene):
+        return False
+    from dexsim.engine.newton_physics.backend_registry import get_newton_backend
+
+    backend = get_newton_backend(scene.world)
+    if (
+        backend is None
+        or backend.cfg.requires_grad
+        or (backend.model is not None and backend.model.requires_grad)
+    ):
+        return False
+    # Read the explicit options rather than Newton's deprecated solver property.
+    cfg = backend.cfg.solver_cfg
+    if backend.solver_type == "mujoco_warp":
+        interval = cfg.update_data_interval
+    elif backend.solver_type == "dexuni" and backend.mujoco_solver is not None:
+        interval = cfg.mujoco_options.get("update_data_interval")
+    else:
+        return False
+    return interval not in (None, 1)
+
+
 def _supports_newton_position_targets(scene: Scene) -> bool:
     """Query the finalized solver contract while preserving legacy SDK support."""
     query = getattr(scene, "dynamics_capabilities", None)

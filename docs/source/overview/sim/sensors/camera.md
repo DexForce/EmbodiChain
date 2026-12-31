@@ -20,6 +20,7 @@ The {class}`CameraCfg` class defines the configuration for camera sensors. It in
 | `enable_mask` | `bool` | `False` | Enable segmentation mask capture. |
 | `enable_normal` | `bool` | `False` | Enable surface normal capture. |
 | `enable_position` | `bool` | `False` | Enable 3D position map capture. |
+| `gaussian_sort_mode` | `str` | `"depth"` | Per-camera Gaussian splat ordering (`"depth"` or `"radial"`, `approach="splatting"` only). |
 
 ## Camera Extrinsics
 
@@ -67,8 +68,54 @@ Retrieve sensor data using camera.get_data(). The data is returned as a dictiona
 | :--- | :--- | :--- | :--- |
 | `color` | `torch.uint8` | `(B, H, W, 4)` | RGBA image data. |
 | `depth` | `torch.float32` | `(B, H, W)` | Depth map in meters. |
-| `mask` | `torch.int32` | `(B, H, W)` | Segmentation mask / Instance IDs. |
-| `normal` | `torch.float32` | `(B, H, W, 3)` | Surface normal vectors. |
+| `mask` | `torch.int32` | `(B, H, W)` | Segmentation mask / Instance IDs (includes 3DGS Entity IDs matching `get_render_ids()`). |
+| `normal` | `torch.float32` | `(B, H, W, 3)` | Surface normal vectors (includes 3DGS world-space normals). |
 | `position` | `torch.float32` | `(B, H, W, 3)` | 3D Position map (OpenGL coords). |
 
 *Note: `B` represents the number of environments (batch size).*
+
+## Highlight a selection in one view
+
+Use a unified Vulkan pipeline, for example `RenderCfg(renderer="fast-rt",
+pipeline_residency="lazy")`. For a preview camera set
+`CameraCfg(independent_selection=True, ...)` before creation. This allocates
+one framebuffer per view. Keep the default on training sensors to preserve
+batching. A pooled selection cannot address a subset of one shared target.
+
+For a multi-view preview, use `camera.group_ids` to render all views together.
+Switching the camera pipeline invalidates capture metadata for the affected
+groups. Gaussian capture requires one group per camera, so leave
+`independent_selection` off for multi-environment Gaussian scenes.
+
+Pass render IDs paired with mesh indices. Index
+`-1` selects every mesh. An empty selection clears the overlay.
+
+```python
+ids = block.get_render_ids(env_ids=[0])[0].tolist()
+preview.set_overlay_selection([(int(i), -1) for i in ids], env_ids=[0])
+preview.set_overlay_selection([], env_ids=[0])
+```
+
+For stereo cameras, set `eye="left"` or `eye="right"` to affect one view.
+To customize the overlay, provide `highlight_color`, `outline_color`
+(straight RGBA), `outline_width` (0–24 pixels) and `occluded_alpha_scale`
+(0–1) together. Custom selection changes the chosen RGB output even with
+helpers hidden. Keep training and recording cameras separate.
+
+## Gaussian & Render Pipeline Controls
+
+When rendering 3D Gaussian Splatting scenes:
+
+- **Per-camera sort mode** (`approach="splatting"` only): configure
+  `CameraCfg(gaussian_sort_mode="depth" | "radial")` or switch at runtime with
+  `camera.set_gaussian_sort_mode("radial", env_ids=...)` and inspect with
+  `camera.get_gaussian_sort_mode(env_ids=...)`. Calling `camera.reset()`
+  restores the configured default for the selected environments.
+- **Runtime pipeline switching**: call
+  `camera.set_render_pipeline(renderer, gaussians=True | False | None)` on a
+  multi-pipeline World to switch the camera group's native renderer and
+  optionally enable or disable Gaussian composition on that target; read back
+  the active state with `camera.get_render_pipeline_state()`.
+- **Capability inspection**: call `camera.get_gaussian_capabilities()` to query
+  supported outputs (such as `gaussian_normals` and `gaussian_instance_ids`)
+  and native capture limits for the prepared camera group.

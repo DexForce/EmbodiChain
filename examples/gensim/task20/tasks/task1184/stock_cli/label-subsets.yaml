@@ -1,0 +1,37 @@
+franka:
+  d60f5ca05d82ea02208b339b2c6461c7-ea9fabe543cd90dbd202b7fa0e24769a.pt:
+    source_pose_count: 2862
+    indices:
+    - 2645
+    - 2455
+    - 2446
+    - 2515
+    - 2651
+    - 2504
+    - 2440
+    selected_float32_sha256: 1715d2b3a14f56691e15ed9bd9e3da618921bc1f31c0bdd9dde9c76dd1a865a9
+ur10:
+  d60f5ca05d82ea02208b339b2c6461c7-24097a7be3a8b65309852c805c2552be.pt:
+    source_pose_count: 1986
+    indices:
+    - 1915
+    - 1936
+    - 1758
+    - 1879
+    - 1784
+    - 1959
+    - 1885
+    - 1803
+    - 1902
+    selected_float32_sha256: 70dcbeb875fa93299293c8c1fed553c0ece383944512cdaad05bc9eda49c0cf8
+tianji:
+  86c55e364a62503bb596091649a96627-3f297e9db5a3933f21a674155d528310.pt:
+    source_pose_count: 2353
+    indices:
+    - 1889
+    - 1879
+    - 2136
+    - 1917
+    - 1852
+    - 2148
+    selected_float32_sha256: 11e26716b7327fdccd8b171f3dacc052a4f99bcff2e92295bd8e0b41e6befe6c

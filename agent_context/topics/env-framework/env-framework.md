@@ -48,6 +48,13 @@ Reference-motion task state/snapshots live under
 `extensions/src/embodichain/extensions/tasks/locomotion/tracking/`, with model rollout boundaries in
 [robot world model](../robot-world-model/robot-world-model.md).
 
+## Example discovery
+
+`run-example --list` scans paths without importing scripts. Only
+`--list --featured` reads the ordered `examples/featured.yaml` subset.
+The selection never controls which scripts can launch. Tutorial scripts
+require a checkout, so installed examples must not import them.
+
 ## Launcher argument ownership
 
 `run-task` loads existing deployments; `gensim run` creates/binds a deployment
@@ -119,6 +126,10 @@ task extension so registration can use ordinary `EmbodiedEnv`.
 Construction seeds before scene setup, acquires enabled sensors, prepares
 simulation and initializes dependent managers. Robot joint selections are
 instance-owned and preserve control-part order across repeated setup.
+An opt-in [calibrated joint environment](../randomization/randomization.md#calibrated-joint-sampling)
+can declare a list under the embodiment's `simulation.robots` (resolved
+`robot.robots`). All roots are declared before the same prepare boundary.
+Its joint view exposes absolute encoder positions in profile order only.
 
 Policy steps validate/process/apply actions, advance physics and interval
 observers, capture objective/observations, evaluate rewards/termination, append
@@ -144,10 +155,14 @@ RL deployments set `episode_context_in_info: false` in their environment configs
 explicit `episode_context.snapshot()` remains available. Row UUIDs/segments remain
 independently owned; see [scene expansion](../scene-expansion/scene-expansion.md).
 
-Failed constructors defer native cleanup and preserve the original error.
-Finalize initialized dataset managers first, release scene locals/tracebacks,
-then drain the simulation cleanup queue. Never flush while a failed constructor's
-traceback can still retain unregistered native children.
+Use `with gym.make(...) as env:` or `env.close()`. BaseEnv owns synchronous
+shutdown, including constructor rollback after World creation. Its
+`_shutdown_steps` hook releases task resources while the simulator is alive.
+EmbodiedEnv discards uncommitted recordings, finalizes writers, and releases
+measurement and Task Program resources. The profiler reports before
+[simulator close](../simulation-system/lifecycle.md). Keep cleanup failures
+observable and preserve a primary body or constructor error. The caller owns
+process termination.
 
 ## Change sites and focused validation
 

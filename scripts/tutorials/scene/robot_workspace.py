@@ -88,7 +88,8 @@ def run_demo(
         "mode": mode,
         "view": view,
         "seed": seed,
-        "physics": "default",
+        "physics": "newton",
+        "solver": "dexuni",
         "device": "cpu",
         "accepted": False,
         "layout": {
@@ -102,7 +103,6 @@ def run_demo(
             "negative": NEGATIVE,
         },
     }
-    sim = None
     try:
         if mode == "task":
             from scripts.tutorials.scene._robot_workspace_task import _run_task
@@ -116,15 +116,18 @@ def run_demo(
                 _run_scene,
             )
 
-            sim = SimulationManager(display.config())
-            robot = sim.add_robot(cfg=_robot_cfg())
-            declare_fragment(sim, _fragment())
-            display.attach(sim)
-            sim.prepare()
-            display.start(sim)
-            report.update(
-                _run_scene(sim, robot, destination, seed, candidates, display)
-            )
+            with SimulationManager(display.config()) as sim:
+                try:
+                    robot = sim.add_robot(cfg=_robot_cfg())
+                    declare_fragment(sim, _fragment())
+                    display.attach(sim)
+                    sim.prepare()
+                    display.start(sim)
+                    report.update(
+                        _run_scene(sim, robot, destination, seed, candidates, display)
+                    )
+                finally:
+                    display.native_cloud = None
             imported_task = any(
                 name.startswith("embodichain.lab.task_program")
                 for name in set(sys.modules) - modules_before
@@ -168,14 +171,7 @@ def run_demo(
                 json.dumps(report, indent=2, allow_nan=False), encoding="utf-8"
             )
         finally:
-            try:
-                display.close()
-            finally:
-                try:
-                    if sim is not None:
-                        sim.destroy(exit_process=False)
-                finally:
-                    SimulationManager.flush_cleanup_queue()
+            display.close()
 
 
 def main(argv: Sequence[str] | None = None) -> None:

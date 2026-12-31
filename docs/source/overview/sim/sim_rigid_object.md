@@ -50,6 +50,7 @@ the initial scene, then call `prepare()` before reading or writing state.
 ```python
 from embodichain.lab.sim import SimulationManager, SimulationManagerCfg
 from embodichain.lab.sim.cfg import (
+    NewtonPhysicsCfg,
     MassPropertiesCfg,
     RenderCfg,
     RigidBodyPhysicsCfg,
@@ -57,15 +58,14 @@ from embodichain.lab.sim.cfg import (
 )
 from embodichain.lab.sim.shapes import CubeCfg
 
-sim = SimulationManager(
+with SimulationManager(
     SimulationManagerCfg(
         headless=True,
-        device="cpu",
+        physics_cfg=NewtonPhysicsCfg(device="cpu"),
         num_envs=2,
         render_cfg=RenderCfg(renderer="no-render"),
     )
-)
-try:
+) as sim:
     cube = sim.add_rigid_object(
         RigidObjectCfg(
             uid="cube",
@@ -80,9 +80,6 @@ try:
     selected_pose[:, 2] += 0.1
     cube.set_local_pose(selected_pose, env_ids=[0])
     sim.update(step=1, render_final_step=False)
-finally:
-    sim.destroy(exit_process=False)
-    SimulationManager.flush_cleanup_queue()
 ```
 
 ### USD Import
@@ -155,6 +152,15 @@ use three inertia values per selected body. `set_com_pose()` uses one local
 `xyz + xyzw` pose per selection. Runtime write support depends on the backend
 and the prepared object's topology.
 
+### Static Newton terrain
+
+For a single-valued terrain surface use a static `RigidObjectCfg` with
+`MeshCfg(collision=MeshCollisionCfg(approximation="heightfield",
+heightfield_resolution=0.05), ...)`. Resolution is positive XY spacing in
+metres. The height map cannot represent overhangs. After preparation,
+`terrain.get_collision_shapes()` returns the sampled contact grid as an
+actor-local triangle mesh, including the solver's cell diagonals.
+
 ### Geometry & Body Type
 
 Choose the actor type and geometry when declaring the asset. Actor type is
@@ -163,6 +169,64 @@ Explicit composed visuals retain their
 prepared scale. Use `get_vertices()` and `get_triangles()` for mesh queries,
 and `get_collision_shapes()` to inspect the resolved collision geometry.
 `is_static` and `is_non_dynamic` describe the body's runtime actor type.
+
+### Edit Newton contact material
+
+After `sim.prepare()`, call the manager between steps. Omit `link_name`
+for a rigid object. Supply the asset-defined collision link for a robot.
+
+```python
+sim.set_newton_contact_properties("block", env_ids=[0], dynamic_friction=0.25)
+sim.set_newton_contact_properties(
+    "press", link_name="finger", env_ids=[0], dynamic_friction=0.8
+)
+```
+
+Only explicitly supplied fields change. The edit applies to every collision
+shape of each selected body or link. Existing contacts respond on
+the next physics step. The method returns the number of updated replicas.
+The solver must support the requested material fields. A missing collider,
+a field controlled by a registered schedule, or an unsupported field fails
+before writes. Set `condim`, `priority`, `solref` and collision masks before
+building the scene. Explicit pair settings can override a shape value.
+
+For N selected environments and L links, supply a scalar, one value per
+environment `(N,)` or `(N, 1)`, a common set of link values `(1, L)`, or
+an `(N, L)` tensor. Append a final axis of length five for `solimp`.
+The row order follows `env_ids`. A rigid body has one column. A single
+shared body requires all environments and has just one physical row.
+
+```python
+import torch
+
+rows = torch.tensor([3, 0], device=sim.device)
+sim.set_newton_contact_properties(
+    "block", env_ids=rows, dynamic_friction=[0.25, 0.75]
+)
+out = torch.empty((2, 1), device=sim.device)
+sim.get_newton_contact_properties(
+    "block", env_ids=rows, out={"dynamic_friction": out}
+)
+```
+
+`get_newton_contact_properties` reads live values from the first collision
+shape of each body or link. Request fields by their setter names. With no
+`fields` or `out` argument it returns a dictionary containing `dynamic_friction`.
+Reuse contiguous output tensors to avoid allocating results in a loop.
+GPU writes synchronize the selected values for validation and retention
+across scene rebuilds. Pass the same row and link order to reuse the index map.
+
+For MuJoCo diagnostics, `sim.get_newton_solver_friction("block", env_ids=rows)`
+reads the primary geom directly from the active solver. The CPU float32
+snapshot has shape `(N, 1, 3)` in sliding, torsional and rolling order.
+It synchronizes CUDA and must run outside graph capture. Explicit contact
+pairs can override the geom values.
+
+Newton resets restore changed mass, inertia and local centre-of-mass
+properties only on the selected rows. In pure MuJoCo with sleeping enabled,
+edits to local shapes or inertial properties can wake every tree in the
+affected worlds. Shared shapes or edits with unknown ownership can wake
+all worlds.
 
 ### Collision & Filtering
 
@@ -186,7 +250,10 @@ share one assignment across the selection. See
 ### Utility & Identification
 
 `sim.get_rigid_object(uid)` retrieves the logical batch. `get_user_ids()`
-returns engine user IDs for its instances. `reset(env_ids=...)` restores the
+returns physical engine user IDs for its instances, while `get_render_ids()`
+returns per-environment render entity IDs matching camera `mask` outputs
+(including composed mesh/Gaussian companions and USD-native Gaussian visuals).
+`reset(env_ids=...)` restores the
 selected initial poses and captured mass properties and materials, then clears
 dynamics. Use `sim.remove_asset(uid)` or `sim.replace_rigid_object(cfg)` for
 topology changes supported by the current scene. Use the replacement's returned
@@ -215,6 +282,6 @@ linear_velocity = cube.body_data.lin_vel.clone()
 
 ## Related Topics
 
-- {doc}`Create Scene </tutorial/create_scene>` for a complete rendered setup.
+- {doc}`Record a scene video </tutorial/data/video>` for a complete rendered setup.
 - {doc}`sim_rigid_object_group` for batched collections with a member axis.
 - {doc}`sensors/contact_sensor` for selecting contact targets and observing forces.

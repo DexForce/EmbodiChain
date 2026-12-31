@@ -45,7 +45,7 @@ def _create_parser() -> argparse.ArgumentParser:
     add_sim_args_to_parser(parser)
     _add_closing_args(parser)
     parser.set_defaults(
-        physics=None,
+        physics="newton",
         num_envs=None,
         device=None,
         renderer=None,
@@ -79,7 +79,7 @@ def _create_parser() -> argparse.ArgumentParser:
     # The common parser owns --physics; this sample launcher selects it directly.
     for action in parser._actions:
         if action.dest == "physics":
-            action.help = "Physics backend. MoveJoints defaults to newton, other samples to default."
+            action.help = "Physics backend (default: newton with DexUni)."
         elif action.dest == "num_envs":
             action.help = (
                 "Compatibility check: must equal --variants; capacity is automatic."
@@ -133,10 +133,9 @@ def _create_parser() -> argparse.ArgumentParser:
 
 
 def _resolve_sample(args: argparse.Namespace) -> AtomicSkillRunCfg:
-    default_physics = "newton" if args.skill == "move_joint" else "default"
     cfg = _sample_defaults(
         args.skill,
-        physics=args.physics if args.physics is not None else default_physics,
+        physics=args.physics,
         robot=args.robot,
         planner=args.planner,
     )
@@ -196,9 +195,7 @@ def _resolve_sample(args: argparse.Namespace) -> AtomicSkillRunCfg:
 
 
 def _run_sample(cfg: AtomicSkillRunCfg, cli_args: argparse.Namespace, run: Any) -> None:
-    from embodichain.lab.sim import SimulationManager
     from embodichain.utils import set_seed
-    from examples.sim.atomic_skill.support import run_tutorial
 
     scene_args = _scene_args(cfg)
     scene_args.run = run
@@ -206,30 +203,9 @@ def _run_sample(cfg: AtomicSkillRunCfg, cli_args: argparse.Namespace, run: Any) 
         if key in {"viser", "web"} or key.startswith(("viser_", "web_")):
             setattr(scene_args, key, value)
     scene = importlib.import_module(f"examples.sim.atomic_skill.{cfg.skill}")
-    error = None
-
-    def run_scene() -> None:
-        nonlocal error
-        try:
-            set_seed(cfg.seed)
-            scene.run(scene_args)
-            run.validate_variants()
-            if cli_args.keep_alive:
-                sim = SimulationManager.get_instance()
-                try:
-                    while True:
-                        sim.update(step=1)
-                except KeyboardInterrupt:
-                    pass
-        except Exception as exc:
-            # Unwind native scene wrappers before run_tutorial destroys the world.
-            import traceback
-
-            error = traceback.format_exc()
-
-    run_tutorial(run_scene)
-    if error is not None:
-        raise RuntimeError(error)
+    scene_args.keep_alive = cli_args.keep_alive
+    set_seed(cfg.seed)
+    scene.run(scene_args)
 
 
 def cli(argv: Sequence[str] | None = None) -> None:

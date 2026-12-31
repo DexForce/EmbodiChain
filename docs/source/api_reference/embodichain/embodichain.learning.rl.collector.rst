@@ -15,6 +15,9 @@ assembling rollout data into a preallocated ``TensorDict`` layout.
 
    BaseCollector
    SyncCollector
+   DifferentiableCollector
+   DifferentiableRollout
+   DifferentiableTransition
 
 .. currentmodule:: embodichain.learning.rl.collector
 
@@ -31,3 +34,17 @@ SyncCollector
 .. autoclass:: SyncCollector
    :members:
    :show-inheritance:
+
+Differentiable rollouts
+-----------------------
+
+.. autoclass:: DifferentiableCollector
+   :members:
+
+.. autoclass:: DifferentiableRollout
+   :members:
+   :undoc-members:
+
+.. autoclass:: DifferentiableTransition
+   :members:
+   :undoc-members:

@@ -286,7 +286,7 @@ class DeformableObject(BatchEntity):
         super().__init__(cfg=cfg, entities=list(entities), device=self.device)
         if self.has_fixed_surface_topology:
             self._initialize_existing_visual_material()
-            self.reset()
+            self._restore_pose(self._all_indices)
         else:
             self._original_visual_material = [[] for _ in entities]
             self._original_visual_material_inst = [None] * len(entities)
@@ -573,10 +573,28 @@ class DeformableObject(BatchEntity):
         index = torch.as_tensor(ids, dtype=torch.long, device=self.device)
         return self._surface_triangles.index_select(0, index).clone()
 
-    def reset(self, env_ids: Sequence[int] | None = None) -> None:
-        """Restore the configured pose, zero velocity, and source materials."""
-        local_env_ids = self._resolve_env_ids(env_ids)
-        self.restore_visual_material(env_ids=local_env_ids)
+    @property
+    def has_plasticity(self) -> bool:
+        """Whether the model declares per-element plastic history."""
+        model = getattr(self.cfg, "model", None) or self.cfg
+        return getattr(getattr(model, "attrs", None), "plasticity", None) is not None
+
+    def reset(self, env_ids: Sequence[int] | torch.Tensor | None = None) -> None:
+        """Restore selected replicas, including their material history."""
+        from ...common import _validated_env_ids
+
+        self._require_data()
+        ids = _validated_env_ids(env_ids, self.num_instances)
+        if not ids:
+            return
+        if self.has_plasticity:
+            self.data.batch.reset(rows=None if env_ids is None else ids)
+        else:
+            self._restore_pose(ids)
+        self.restore_visual_material(env_ids=ids)
+
+    def _restore_pose(self, local_env_ids: Sequence[int]) -> None:
+        """Place newly bound nodes without invoking a solver reset."""
         initial_pose = self._configured_initial_pose()
         pose = initial_pose.unsqueeze(0).repeat(len(local_env_ids), 1, 1)
         self.set_local_pose(pose, env_ids=local_env_ids)

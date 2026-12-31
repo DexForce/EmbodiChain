@@ -1,5 +1,10 @@
 schema_version: 1
 id: rp1_loaded_step_up
+robot_id: RoboPartyRP1
+variants: [28dof, hand, hand_fixed]
+family: onnx_controller
+execution_mode: episodic
+default_duration_s: 8.0
 description: RP1 humanoid carries a 1.5 kg crate welded to both wrists onto a 0.48 m step (PartyMimic policy).
 prepare: ../prepare/rp1_loaded_step_up.py
 entrypoint: embodichain.lab.sim.dexsim_session.rp1:RP1ClipAdapter

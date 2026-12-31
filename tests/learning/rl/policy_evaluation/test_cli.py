@@ -265,7 +265,6 @@ def test_bounded_web_viewer_writes_evaluation_report(tmp_path, monkeypatch):
     monkeypatch.setattr(module, "discover_task_packages", lambda: None)
     monkeypatch.setattr(module, "execute_init_hooks", lambda: None)
     monkeypatch.setattr(module, "_build_native_runtime", lambda *a, **kw: native)
-    monkeypatch.setattr(module, "_flush_simulator", lambda *args: None)
 
     def evaluate(actual_runtime, **kwargs):
         assert actual_runtime is runtime
@@ -319,7 +318,6 @@ def test_headless_cli_passes_balanced_episode_allocation(tmp_path, monkeypatch):
     monkeypatch.setattr(
         module, "evaluate_episodes", lambda **kwargs: captures.append(kwargs) or {}
     )
-    monkeypatch.setattr(module, "_flush_simulator", lambda *args: None)
     monkeypatch.setattr(module, "_output_parent", lambda *args: tmp_path)
     monkeypatch.setattr(module, "_headless_report", lambda *args: {"inputs": {}})
     monkeypatch.setattr(

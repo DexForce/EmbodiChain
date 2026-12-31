@@ -232,7 +232,7 @@ by migration or clear failure behavior appropriate to the project.
 
 ### Resources, concurrency, and performance
 
-Check simulator and renderer lifecycle, cleanup queues, GPU/VRAM ownership,
+Check simulator and renderer ownership, synchronous shutdown, GPU/VRAM ownership,
 device initialization, asynchronous writers, process boundaries, cancellation,
 safe stop behavior, locks, deterministic seeding, and error cleanup. Flag
 performance only when the diff introduces a material algorithmic, allocation,

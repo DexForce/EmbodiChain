@@ -26,12 +26,12 @@ from pathlib import Path
 from huggingface_hub import HfApi, hf_hub_download
 from requests.exceptions import RequestException
 
-__all__ = ["download_pretrained_policy"]
+__all__ = ["download_pretrained_policy", "get_pretrained_policy_cache_path"]
 
 _REPO_ID = "DexForceAI/embodichain_model"
 # Redirecting mirrors may omit the commit and ETag metadata required by the Hub.
 _HF_ENDPOINT = "https://huggingface.co"
-_DEFAULT_REVISION = "8ffe514999cc7d86a894f921af71d74b2117ae7b"
+_DEFAULT_REVISION = "91fc38ab46030238eeb8762d38b3f3aac618ae18"
 _BUNDLE_FILES = (
     "run-manifest.json",
     "checkpoint.pt",
@@ -39,6 +39,46 @@ _BUNDLE_FILES = (
     "configs/env.yaml",
     "evaluation.json",
 )
+
+
+def get_pretrained_policy_cache_path(
+    model_id: str,
+    *,
+    revision: str | None = None,
+    cache_dir: str | Path | None = None,
+) -> Path | None:
+    """Return the local bundle directory if already materialized without network I/O.
+
+    Args:
+        model_id: Model directory name from the official repository's index.
+        revision: Optional 40-character commit SHA; defaults to the pinned commit.
+            Non-SHA named revisions return ``None`` without network resolution.
+        cache_dir: Model cache root; defaults to ``~/.cache/embodichain/policies``.
+
+    Returns:
+        Path to the local RUN directory when all required bundle files exist,
+        otherwise ``None``.
+    """
+    if re.fullmatch(r"[a-z0-9]+(?:-[a-z0-9]+)*", model_id) is None:
+        return None
+    selected_revision = revision if revision is not None else _DEFAULT_REVISION
+    if re.fullmatch(r"[0-9a-f]{40}", selected_revision) is None:
+        return None
+    cache_root = (
+        Path(cache_dir).expanduser()
+        if cache_dir is not None
+        else Path.home() / ".cache" / "embodichain" / "policies"
+    )
+    bundle_dir = (
+        cache_root.resolve()
+        / _REPO_ID.replace("/", "--")
+        / selected_revision
+        / "policies"
+        / model_id
+    )
+    if all((bundle_dir / filename).is_file() for filename in _BUNDLE_FILES):
+        return bundle_dir
+    return None
 
 
 def download_pretrained_policy(

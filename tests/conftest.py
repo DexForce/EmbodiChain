@@ -16,19 +16,16 @@
 
 from __future__ import annotations
 
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
 from functools import lru_cache
 
 import hashlib
 import inspect
 import json
-import os
 import re
 from pathlib import Path
 import sys
 import pytest
-
-os.environ.setdefault("EMBODICHAIN_SIM_EXIT_PROCESS", "0")
 
 
 @pytest.fixture
@@ -43,6 +40,45 @@ def native_grasp_probe(
         return [sys.executable, str(runner), str(cache), probe, *args]
 
     return command
+
+
+@pytest.fixture
+def h1_motion_asset(
+    request: pytest.FixtureRequest, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Run motion tests with a prepared H1 or its offline physics reference."""
+    from embodichain.data import constants
+
+    root = Path(constants.EMBODICHAIN_DEFAULT_DATA_ROOT)
+    asset = Path("DexforceH1/h1.urdf")
+    if (root / asset).is_file() or (root / "extract" / asset).is_file():
+        return
+
+    from tempfile import TemporaryDirectory
+    import xml.etree.ElementTree as ET
+
+    import trimesh
+
+    # The default asset host does not publish the H1 GLBs yet. Exercise the
+    # mesh importer on the same links so visual-only collision leaks still fail.
+    reference = Path(__file__).parent / "fixtures/kinematics/dexforce_h1.urdf"
+    model = ET.parse(reference)
+    # DexSim uses fixed-size names derived from the full mesh path. Keep the
+    # temporary root short even for parametrized tests and hashed pad caches.
+    scratch = TemporaryDirectory(prefix="h1-")
+    request.addfinalizer(scratch.cleanup)
+    urdf = Path(scratch.name) / asset
+    meshes = urdf.parent / "glb"
+    meshes.mkdir(parents=True)
+    trimesh.creation.box(extents=[0.03] * 3).export(meshes / "visual.glb")
+    for link in model.findall("link[inertial]"):
+        visual = ET.SubElement(link, "visual")
+        ET.SubElement(
+            ET.SubElement(visual, "geometry"), "mesh", filename="glb/visual.glb"
+        )
+    model.write(urdf, encoding="utf-8", xml_declaration=True)
+    monkeypatch.setattr(constants, "EMBODICHAIN_DEFAULT_DATA_ROOT", scratch.name)
+    monkeypatch.setenv("EMBODICHAIN_DATA_ROOT", scratch.name)
 
 
 @pytest.fixture
@@ -337,26 +373,14 @@ def _clear_test_exception() -> None:
         sys.last_exc = None
 
 
-@pytest.hookimpl(tryfirst=True)
-def pytest_runtest_teardown(item: pytest.Item) -> None:
-    """Do not let a prior failure pin native owners through user cleanup."""
-    if _requires_real_sim(item) or item.get_closest_marker("gpu") is not None:
+@pytest.hookimpl(wrapper=True, tryfirst=True)
+def pytest_runtest_teardown(item: pytest.Item) -> Iterator[None]:
+    """Release traceback references before and after test-owned finalizers."""
+    native = _requires_real_sim(item) or item.get_closest_marker("gpu") is not None
+    if native:
         _clear_test_exception()
-
-
-@pytest.fixture(autouse=True, scope="function")
-def wait_scene_destruction_after_test(request):
-    """Ensure C++ engine scenes are fully destructed globally after each test exits."""
-    if not _requires_real_sim(request.node):
+    try:
         yield
-        return
-
-    yield
-
-    # Also release exceptions recorded by an earlier teardown callback.
-    _clear_test_exception()
-
-    # [Core fix]: drain the cleanup queue to consume SimManager and related objects
-    from embodichain.lab.sim.sim_manager import SimulationManager
-
-    SimulationManager.flush_cleanup_queue()
+    finally:
+        if native:
+            _clear_test_exception()

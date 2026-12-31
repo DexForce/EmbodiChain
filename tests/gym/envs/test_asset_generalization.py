@@ -132,8 +132,7 @@ class _Env:
         if prepare is not None:
             prepare()
 
-    def close(self, *, exit_process):
-        assert exit_process is False
+    def close(self):
         self.events.append(("close", self.name))
         if self.close_error:
             raise self.close_error
@@ -200,7 +199,6 @@ def ports(monkeypatch):
     monkeypatch.setattr(module, "EventManager", ReplacementEvents)
     monkeypatch.setattr(module, "SimulationSceneExpansionHost", Host)
     monkeypatch.setattr(module, "execute_scene_variants", execute)
-    monkeypatch.setattr(module, "_flush_cleanup", lambda: events.append(("flush",)))
     return SimpleNamespace(events=events, envs=envs, factory=factory)
 
 
@@ -227,7 +225,7 @@ def test_batches_share_one_environment_and_finalize_once(tmp_path, ports):
         "reset",
         "execute",
         "reset",
-    ] * 2 + ["close", "flush"]
+    ] * 2 + ["close"]
     assert len(ports.envs) == 1
     assert [event[2] for event in ports.events if event[0] == "replace"] == [17, 18]
     saved = [
@@ -324,7 +322,6 @@ def test_execution_error_remains_primary_when_close_also_fails(
         )
     assert caught.value is failure
     assert any("close failed" in note for note in caught.value.__notes__)
-    assert ("flush",) not in ports.events
     report = json.loads((tmp_path / "report.json").read_text())
     assert report["batches"][0]["close_error"]["detail"] == "close failed"
 
@@ -352,7 +349,6 @@ def test_reset_submission_failure_does_not_become_persistence_success(tmp_path, 
     assert episode["accepted"] is True
     assert episode["reset_submitted"] is False
     assert report["batches"][0]["close_finalized"] is True
-    assert ("flush",) not in ports.events
 
 
 def test_final_close_failure_propagates_after_shared_batches(tmp_path, ports):
@@ -373,7 +369,6 @@ def test_final_close_failure_propagates_after_shared_batches(tmp_path, ports):
         )
     assert caught.value is failure
     assert len(ports.envs) == 1
-    assert ("flush",) not in ports.events
 
 
 def test_reporting_failure_does_not_replace_original_error(
@@ -621,7 +616,10 @@ def test_default_factory_applies_recording_flag_after_production_config_loading(
     import yaml
 
     from embodichain.lab.gym.utils import registration
-    from embodichain.utils.config_paths import resolve_config_path
+    from embodichain.utils.config_paths import (
+        resolve_component_path,
+        resolve_config_path,
+    )
 
     repository = Path(__file__).resolve().parents[3]
     source = (
@@ -632,14 +630,32 @@ def test_default_factory_applies_recording_flag_after_production_config_loading(
     config["id"] = "AssetFactoryRecordingFlagTest-v0"
     config.pop("expansion", None)
     config["environment"] = {"component": config["environment"]["default"]}
-    for key in ("environment", "embodiment"):
-        config[key]["component"] = str(
-            resolve_config_path(config[key]["component"], base_dir=source.parent)
+    config["environment"]["component"] = str(
+        resolve_config_path(config["environment"]["component"], base_dir=source.parent)
+    )
+    embodiment = config["embodiment"]
+    if isinstance(embodiment, str):
+        config["embodiment"] = str(
+            resolve_component_path(
+                embodiment, category="embodiments", base_dir=source.parent
+            )
+        )
+    else:
+        embodiment["component"] = str(
+            resolve_component_path(
+                embodiment["component"], category="embodiments", base_dir=source.parent
+            )
         )
     for key in ("program", "integration", "execution_policy"):
-        config["task_program"][key] = str(
-            resolve_config_path(config["task_program"][key], base_dir=source.parent)
+        selected = config["task_program"][key]
+        resolved = (
+            resolve_component_path(
+                selected, category="execution_policies", base_dir=source.parent
+            )
+            if key == "execution_policy"
+            else resolve_config_path(selected, base_dir=source.parent)
         )
+        config["task_program"][key] = str(resolved)
     deployment = _artifact(tmp_path, "batch")
     deployment.deployment_path.write_text(yaml.safe_dump(config))
     constructed = []

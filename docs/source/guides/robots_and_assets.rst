@@ -9,6 +9,7 @@ materials.
    :maxdepth: 1
 
    robot_catalog
+   policy_playground
    preview_robot
    dual_arm
    locomotion

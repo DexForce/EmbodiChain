@@ -219,6 +219,88 @@ class VisualObject(BatchEntity):
         self._require_bound()
         return self._pose_view.user_ids.clone()
 
+    def get_user_ids(
+        self, env_ids: Sequence[int] | torch.Tensor | None = None
+    ) -> torch.Tensor:
+        """Return native render-actor IDs for selected environments.
+
+        Args:
+            env_ids: Environment indices, or None for all environments.
+
+        Returns:
+            Int32 tensor of shape ``(B,)``.
+        """
+        ids = self._indices(env_ids)
+        return self.user_ids[ids]
+
+    def get_render_ids(
+        self, env_ids: Sequence[int] | torch.Tensor | None = None
+    ) -> torch.Tensor:
+        """Return render instance IDs belonging to this visual object.
+
+        Includes the owning render actor ID in column zero plus any explicit
+        mesh/Gaussian companion or USD-native Gaussian Entity IDs so camera
+        segmentation masks match all visual elements of this object.
+
+        Args:
+            env_ids: Environment indices, or None for all environments.
+
+        Returns:
+            Int32 IDs of shape ``(B, K)``, with the owner actor ID in column zero.
+        """
+
+        def _handle_user_id(handle: Any) -> int | None:
+            getter = getattr(handle, "get_user_id", None)
+            if callable(getter):
+                return int(getter())
+            native = getattr(handle, "native", None)
+            native_getter = getattr(native, "get_user_id", None)
+            if callable(native_getter):
+                return int(native_getter())
+            return None
+
+        ids = self._indices(env_ids)
+        owner_ids = self.user_ids[ids].unsqueeze(1)
+        binding = getattr(self, "_visual_binding", None)
+        if binding is not None:
+            companion_groups = [
+                handles
+                for handles in binding.handles
+                if handles and _handle_user_id(handles[0]) is not None
+            ]
+            if not companion_groups:
+                return owner_ids
+            companion_ids = torch.tensor(
+                [
+                    [_handle_user_id(handles[i]) for handles in companion_groups]
+                    for i in ids
+                ],
+                dtype=owner_ids.dtype,
+                device=self.device,
+            ).reshape(len(ids), len(companion_groups))
+            return torch.cat((owner_ids, companion_ids), dim=1)
+
+        if not self._entities:
+            return owner_ids
+        first_visuals = getattr(self._entities[0], "_gaussian_visuals", ()) or ()
+        if not first_visuals or not callable(
+            getattr(first_visuals[0], "get_user_id", None)
+        ):
+            return owner_ids
+        num_visuals = len(first_visuals)
+        gaussian_ids = torch.tensor(
+            [
+                [
+                    int(visual.get_user_id())
+                    for visual in getattr(self._entities[i], "_gaussian_visuals", ())
+                ]
+                for i in ids
+            ],
+            dtype=owner_ids.dtype,
+            device=self.device,
+        ).reshape(len(ids), num_visuals)
+        return torch.cat((owner_ids, gaussian_ids), dim=1)
+
     def _pose_rows(self, env_ids: Sequence[int] | torch.Tensor | None) -> torch.Tensor:
         self._require_bound()
         if env_ids is None:

@@ -101,6 +101,11 @@ Concrete robot configurations, exposed lazily from the bundled robot package.
    the robot-specific differentiable kinematic chains. Generic runtime
    fields and backend selection follow ``RobotCfg``.
 
+   .. py:classmethod:: left_arm_policy_bindings()
+
+      Return fresh scene bindings for both stock arms to share a left-arm
+      policy using ``base_link``, ``left_ee`` and J1–J7 in model order.
+
 .. py:class:: embodichain.extensions.robots.DexforceH1Cfg
 
    Configure the 31-joint H1 with native joint control and numerical wrist FK/IK.
@@ -265,6 +270,8 @@ embodichain.extensions.robots.dexforce.h1
 
    Resolve the H1 URDF and its GLB dependencies through the registered asset cache.
    Set ``data_root`` to place the download and extracted files in a custom cache.
+
+.. autofunction:: embodichain.extensions.robots.dexforce.h1.motion.h1_motion_robot_cfg
 
 
 embodichain.extensions.robots.dexforce.w1
@@ -432,6 +439,8 @@ Concrete robot configurations, exposed lazily from the bundled robot package.
    Construct with ``from_dict()``; ``build_pk_serial_chain()`` provides
    the robot-specific differentiable kinematic chains. Generic runtime
    fields and backend selection follow ``RobotCfg``.
+
+.. autofunction:: embodichain.extensions.robots.franka.panda.create_franka_native_hand_cfg
 
 
 embodichain.extensions.robots.the_robot_studio.so101.cfg

@@ -109,15 +109,14 @@ def main() -> None:
     parser.add_argument("--device", type=str, default="cpu")
     args = parser.parse_args()
 
-    sim = SimulationManager(
+    with SimulationManager(
         SimulationManagerCfg(
             physics_cfg=NewtonPhysicsCfg(),
             headless=True,
             sim_device=args.device,
             visualization=VisualizationCfg(),
         )
-    )
-    try:
+    ) as sim:
         rows = []
         targets = seed_q = None
         for label, robot in _prepare_variant_robots(sim):
@@ -168,9 +167,6 @@ def main() -> None:
         for label, _, mean_w, _, _, _ in rows[1:]:
             gain = (mean_w / base[2] - 1.0) * 100.0
             print(f"\n{label}: mean manipulability {gain:+.1f}% vs nearest baseline")
-    finally:
-        sim.destroy(exit_process=False)
-        SimulationManager.flush_cleanup_queue()
 
 
 if __name__ == "__main__":

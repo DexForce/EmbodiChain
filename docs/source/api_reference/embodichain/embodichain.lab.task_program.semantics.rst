@@ -1,7 +1,8 @@
 embodichain.lab.task_program.semantics
-===================================
+======================================
 
 .. automodule:: embodichain.lab.task_program.semantics
+   :no-autosummary:
    :members:
    :undoc-members:
    :exclude-members: SemanticCallSpec, SemanticPose, Pick, Place, HandOver,

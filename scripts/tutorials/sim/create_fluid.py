@@ -73,7 +73,7 @@ def main(args: argparse.Namespace | None = None) -> None:
     from embodichain.lab.visualization import visualization_cfg_from_args
 
     spacing = 0.01
-    sim = SimulationManager(
+    with SimulationManager(
         SimulationManagerCfg(
             device=args.device,
             num_envs=args.num_envs,
@@ -95,9 +95,7 @@ def main(args: argparse.Namespace | None = None) -> None:
             ),
             visualization=visualization_cfg_from_args(args),
         )
-    )
-    fluid = None
-    try:
+    ) as sim:
         # DexUni's DFSPH component queries texture SDFs; render boxes alone are not fluid boundaries.
         for uid, position, size in (
             ("floor", (0, 0, 0), (0.32, 0.32, 0.02)),
@@ -150,10 +148,6 @@ def main(args: argparse.Namespace | None = None) -> None:
         fluid.reset()
         torch.testing.assert_close(fluid.data.particle_state_w, initial)
         print("Restored the initial fluid state without advancing physics.")
-    finally:
-        fluid = None
-        sim.destroy(exit_process=False)
-        SimulationManager.flush_cleanup_queue()
 
 
 if __name__ == "__main__":

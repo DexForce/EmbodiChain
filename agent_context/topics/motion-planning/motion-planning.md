@@ -17,9 +17,9 @@ collection belong to their hosts.
 | Sampled Cartesian geometry → timing → robot IK | `embodichain/lab/sim/motion/planners/_cartesian_profiles.py` (internal adapter) |
 | Collision planning and scene conversion | `embodichain/lab/sim/motion/planners/curobo/` |
 | Neural provider scene routing and retiming | `embodichain/lab/sim/motion/planners/neural_planner.py` |
-| Provider contracts and registration | `embodichain/planning/_neural.py`, `embodichain/planning/_registry.py` |
+| Provider contracts and registration | `embodichain/learning/inference/neural_planning.py`, `embodichain/planner_registry.py` |
 | Generic ONNX/PT2 graph execution | `embodichain/learning/inference/`; [inference contract](../learning-inference/learning-inference.md) |
-| Installable evaluation suites and external planner adapters | `extensions/src/embodichain/extensions/benchmarks/motion_generation/api.py`, `planners/base.py` in that package |
+| Installable evaluation suites and external planner adapters | `extensions/src/embodichain/extensions/benchmarks/motion_generation/runner.py`, `planners/base.py` in that package |
 | Pure interpolation, resampling and retiming | `embodichain/compute/trajectory/` |
 | Contact-qualified paired grasp sampling and explicit URDF surfaces | `embodichain/toolkits/graspkit/pg_grasp/coordinated.py`, `urdf_surfaces.py` in that directory |
 | Bounded interaction pose refinement before expansion | `embodichain/lab/sim/motion/refinement.py`, with numeric fitting in `compute/trajectory/refinement.py`; [Real2Sim boundary](../data-pipeline/real2sim.md) |
@@ -127,15 +127,13 @@ owns layout proposals and host integration. [Real2Sim](../data-pipeline/real2sim
 owns protected source mapping and retiming.
 
 The installed benchmark host is `embodichain.extensions.benchmarks.motion_generation`.
-It owns scene lifetime, frozen cases, evaluation and artifacts. Cases that
-freeze only the grasp TCP validate with the suite's fixed hand commands.
-Adapters return `PlanResult` and expose `MotionGenerator` for Atomic evaluation.
-Configuration preflight and runtime capability declarations remain separate. Frozen inputs do
-not guarantee identical stochastic outcomes across schedules. Parallel quality
-work uses spawned processes; performance replay stays serial and excludes
-contended timing. Population, masked-constraint, contact-scoring and uncertainty
-rules live in the [benchmark README](../../../extensions/src/embodichain/extensions/benchmarks/motion_generation/README.md)
-and [design contract](../../../extensions/src/embodichain/extensions/benchmarks/motion_generation/BENCHMARK_DESIGN.md).
+It evaluates shared motion generation across two execution modes (`OfflinePlanner`
+full-trajectory planning and `OnlineController` closed-loop reactive stepping) on
+frozen `.safetensors` corpora (`smoke` / `standard` / `full`) with zero-simulator
+analytical Rodrigues FK, swept MorphIt self-collision and `SceneSpec` obstacle SDF
+audits, and float64 divided-difference kinodynamic verification. Architecture,
+workload tiers, and metric contracts live in the
+[benchmark README](../../../extensions/src/embodichain/extensions/benchmarks/motion_generation/README.md).
 
 ## Focused validation
 
@@ -144,7 +142,7 @@ and [design contract](../../../extensions/src/embodichain/extensions/benchmarks/
 | Imports, facade and result normalization | `tests/sim/motion/test_motion_imports.py`, `test_motion_generator.py`, `test_motion_generator_batched.py` |
 | Planner behavior and pure timing | `tests/sim/motion/planners/`, `tests/compute/test_trajectory.py`, `test_trajectory_timing.py` |
 | Playback and expansion | `tests/sim/motion/test_execution.py`, `tests/sim/motion/expansion/` |
-| Benchmark protocols and installed resources | `tests/benchmark/motion_generation/`, `tests/test_benchmark_package.py` |
+| Benchmark protocols and installed resources | `tests/benchmark/motion_generation/test_motion_generation_benchmark.py` |
 
 For stale obstacles inspect identity/capabilities; for duration or acceleration
 changes inspect normalization and the destination clock before tuning limits.

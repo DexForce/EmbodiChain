@@ -20,9 +20,11 @@ Usage examples::
 
     embodichain benchmark rl --tasks push_cube --algorithms ppo --suite default
     embodichain benchmark rl --rebuild-report-only
+    embodichain benchmark model-based-rl validate --suite dynamics_standard
+    embodichain benchmark model-based-rl run --suite dynamics_smoke
     embodichain benchmark robotics-kinematic-solver -s pytorch
-    embodichain benchmark motion-generation --suite motion_panda_free_space_smoke
-    embodichain benchmark motion-generation --suite atomic_franka_robotiq_smoke
+    embodichain benchmark motion-generation --suite franka_smoke
+    embodichain benchmark motion-generation --suite franka_standard
     embodichain benchmark atomic-skill-profile --smoke
     embodichain benchmark grasp-pose-generator --device cuda
     embodichain benchmark workspace-analyzer
@@ -178,6 +180,23 @@ def _run_rl_cli(_: argparse.Namespace) -> None:
     rl_main()
 
 
+def _run_model_based_rl_cli(_: argparse.Namespace) -> None:
+    """Run the standardized Model-Based RL benchmark CLI."""
+    try:
+        from embodichain.extensions.benchmarks.model_based_rl.cli import (
+            main as mbrl_main,
+        )
+    except ModuleNotFoundError as error:
+        if error.name != "embodichain.extensions":
+            raise
+        raise SystemExit(
+            "Install the official extensions with "
+            "'python -m pip install -e . -e ./extensions' from the repository root."
+        ) from None
+
+    raise SystemExit(mbrl_main())
+
+
 def _run_motion_generation_cli(args: argparse.Namespace) -> None:
     """Run the shared Motion Planning and Atomic Skills benchmark."""
     from embodichain.extensions.benchmarks.motion_generation.cli import run_from_args
@@ -201,7 +220,8 @@ def _run_grasp_pose_generator_cli(_: argparse.Namespace) -> None:
             if error.name != "embodichain.extensions":
                 raise
             raise SystemExit(
-                "Install the official extensions with pip install 'embodichain[extensions]'."
+                "Install the official extensions with "
+                "'python -m pip install -e . -e ./extensions' from the repository root."
             ) from None
     else:
         from scripts.benchmark.grasp_pose_generator.run_benchmark import main
@@ -242,6 +262,14 @@ def main(argv: Sequence[str] | None = None) -> None:
     )
     rl_parser.set_defaults(func=_run_rl_cli)
 
+    # -- model-based-rl ------------------------------------------------------
+    mbrl_parser = subparsers.add_parser(
+        "model-based-rl",
+        add_help=False,
+        help="Run standardized Model-Based RL benchmarks (dynamics, ndm, kinematics).",
+    )
+    mbrl_parser.set_defaults(func=_run_model_based_rl_cli)
+
     # -- robotics-kinematic-solver -------------------------------------------
     robotics_ks_parser = subparsers.add_parser(
         "robotics-kinematic-solver",
@@ -253,9 +281,9 @@ def main(argv: Sequence[str] | None = None) -> None:
     # -- motion-generation ---------------------------------------------------
     motion_generation_parser = subparsers.add_parser(
         "motion-generation",
-        help="Compare planners with Motion Planning or Atomic Skills suites.",
+        help="Compare Offline Planners and Online Reactive Controllers on Motion Generation suites.",
         description=(
-            "Compare planners with Motion Planning or Atomic Skills suites. "
+            "Compare Offline Planners and Online Reactive Controllers on Motion Generation suites. "
             "Use --suite to select the cases and robot."
         ),
     )
@@ -268,7 +296,8 @@ def main(argv: Sequence[str] | None = None) -> None:
             if error.name != "embodichain.extensions":
                 raise
             motion_generation_parser.error(
-                "Install the official extensions with pip install 'embodichain[extensions]'."
+                "Install the official extensions with "
+                "'python -m pip install -e . -e ./extensions' from the repository root."
             )
 
         add_parser_arguments(motion_generation_parser)
@@ -316,6 +345,7 @@ def main(argv: Sequence[str] | None = None) -> None:
     # that each sub-command's entry point can call ``parse_args()`` normally.
     delegated_commands = {
         "rl",
+        "model-based-rl",
         "atomic-skill-profile",
         "atomic-action-profile",
         "grasp-pose-generator",

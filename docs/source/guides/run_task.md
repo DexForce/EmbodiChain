@@ -139,7 +139,7 @@ batch, a commit reset finalizes selected rows, and a discard reset clears a
 failed attempt. None of these reset boundaries adds an episode.
 
 The runnable config, or its selected environment component, must declare
-`physics: default` or `physics: newton`. With an `environment.default/newton`
+`physics: newton` or `physics: default`. With an `environment.default/newton`
 mapping, the requested variant is expanded before this check. See
 {doc}`configuration` for paired backend configuration fragments. That backend is
 file-owned: `--physics` selects a named variant when the task declares an
@@ -390,7 +390,7 @@ Dataset video is still structured training data; it is not interchangeable
 with a replay trajectory. Conversely, `--record_trajectory` does not configure
 a LeRobot dataset or export an MP4.
 
-For structured datasets, see {doc}`/tutorial/data_expansion` and
+For structured datasets, see {doc}`/guides/data_expansion` and
 {doc}`/overview/gym/dataset_functors`. For human-viewable video, see
 {doc}`/overview/gym/event_functors`.
 

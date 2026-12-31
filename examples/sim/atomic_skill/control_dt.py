@@ -28,6 +28,7 @@ if str(_REPO_ROOT) not in sys.path:
 
 import torch
 
+from embodichain.lab.sim import SimulationManager
 from embodichain.lab.sim.atomic_skills import (
     AtomicSkillEngine,
     JointPositionGoal,
@@ -41,7 +42,6 @@ from examples.sim.atomic_skill.support import (
     create_tutorial_simulation,
     prepare_tutorial_scene,
     replay_trajectory,
-    run_tutorial,
 )
 
 # At 20 ms, 100 samples leave 1.98 s for the 0.30 rad move, sufficient for
@@ -65,7 +65,11 @@ def parse_arguments() -> argparse.Namespace:
 def main() -> None:
     """Replay the same geometric path with fast and slow waypoint timing."""
     args = parse_arguments()
-    sim = create_tutorial_simulation(args)
+    with create_tutorial_simulation(args) as sim:
+        _simulate(sim, args)
+
+
+def _simulate(sim: SimulationManager, args: argparse.Namespace) -> None:
     robot = add_tutorial_robot(sim, args.robot)
     sim.prepare()
     engine = AtomicSkillEngine(
@@ -172,4 +176,4 @@ def main() -> None:
 
 
 if __name__ == "__main__":
-    run_tutorial(main)
+    main()

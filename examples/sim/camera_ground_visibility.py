@@ -53,7 +53,7 @@ def main() -> None:
     )
     args = parser.parse_args()
     args.output.mkdir(parents=True, exist_ok=True)
-    sim = SimulationManager(
+    with SimulationManager(
         SimulationManagerCfg(
             headless=True,
             device="cpu",
@@ -62,9 +62,8 @@ def main() -> None:
             render_cfg=RenderCfg(renderer=args.renderer),
             visualization=visualization_cfg_from_args(args),
         )
-    )
-    records = []
-    try:
+    ) as sim:
+        records = []
         sim.add_visual_object(
             VisualObjectCfg(
                 uid="below_floor",
@@ -137,9 +136,6 @@ def main() -> None:
         print(
             f"Saved RGB mosaics, depth and capture metadata to {args.output.resolve()}"
         )
-    finally:
-        sim.destroy()
-        SimulationManager.flush_cleanup_queue()
 
 
 if __name__ == "__main__":

@@ -16,7 +16,7 @@
 
 """Scene-object classes spawned into the ``SimulationManager``.
 
-Covers lights, render-only objects, rigid bodies (and groups), articulations, robots, deformables (soft/cloth), gizmos, and rigid constraints; every object derives from ``BatchEntity``.
+Covers lights, render-only objects, rigid bodies (and groups), articulations, robots, deformables (soft/cloth), gizmos, and scene-owned rigid constraints.
 """
 
 from __future__ import annotations
@@ -57,7 +57,7 @@ from .articulation import (
 from .robot import Robot, RobotCfg, RobotWorkspaceCfg
 from .light import Light, LightCfg
 from .gizmo import Gizmo, GizmoCfg, create_robot_ik_gizmo_controller
-from .constraint import RigidConstraint
+from .constraint import RigidConstraint, RigidConstraintData
 
 
 from dexsim.engine import RenderBody

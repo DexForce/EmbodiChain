@@ -138,13 +138,15 @@ class ObservationCfg(FunctorCfg):
     name: str = MISSING
     """The name of the observation.
 
-    The name can be a new key to observation space, eg:
-        - `object_position`: shape of (num_envs, 3)
-        - `robot/eef_pose`: shape of (num_envs, 7) or (num_envs, 4, 4)
-        - `sensor/cam_high/mask`: shape of (num_envs, H, W)
-    or a existing key to modify, eg:
-        - `robot/qpos`: shape of (num_envs, num_dofs)
-    `/` is used to separate different levels of hierarchy in the observation dictionary.
+    Use ``/`` to separate levels in the observation dictionary. New keys can
+    include the following entries.
+
+    - ``object_position`` with shape ``(num_envs, 3)``
+    - ``robot/eef_pose`` with shape ``(num_envs, 7)`` or ``(num_envs, 4, 4)``
+    - ``sensor/cam_high/mask`` with shape ``(num_envs, H, W)``
+
+    To modify an existing observation, use its key, for example ``robot/qpos``
+    with shape ``(num_envs, num_dofs)``.
     """
 
     consumers: tuple[Literal["policy", "recording"], ...] = ("policy",)

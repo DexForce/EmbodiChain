@@ -2,9 +2,9 @@
 
 DexSim's unified renderer lets a native window and offscreen camera groups
 use FastRT, OfflineRT, or Raster independently. Set `RenderCfg.renderer` to
-`"fast-rt"` or `"rt"` for the initial pass of both targets, then choose
-`pipeline_residency` before creating `SimulationManager`. DexSim builds
-without the unified API use the equivalent legacy renderer.
+`"fast-rt"` or `"rt"` for the window. Cameras inherit it unless you set
+`offscreen_renderer`. Choose `pipeline_residency` before creating
+`SimulationManager`.
 
 | `pipeline_residency` | Startup and runtime behavior |
 | :--- | :--- |
@@ -23,6 +23,14 @@ across Worlds in the process. `renderer="auto"` normally reuses the initialized
 native startup renderer. Use a fresh process to change the process policy.
 For the pass running now, read `get_render_pipeline_state()` on the target.
 The World renderer identifies the process backend.
+
+## Start the window and cameras with different passes
+
+Configure `RenderCfg(renderer="fast-rt", offscreen_renderer="rt",
+pipeline_residency="lazy", offline_lobe_sampling="energy")` on the first
+World. Mixed startup uses lazy residency by default. Prewarming also
+supports it. Fixed residency requires identical passes. Keep the startup
+layout consistent across Worlds in the same process.
 
 ## Fixed OfflineRT for task cameras
 
@@ -47,11 +55,12 @@ and surface rendering and Viser point clouds.
 ## Switch a native target
 
 For interactive work, start with `"lazy"` or `"prewarm"`. On the application
-thread, call `set_render_pipeline()` on the native window or a DexSim
-`SpawnedCameraGroup`. The switch waits for the first frame in the requested
-pass and returns whether it succeeded. A camera group switch applies to all
-views on its shared framebuffer. To retrieve a group created through the
-DexSim Scene API, use `Scene.get_camera_group(path)`.
+thread, call `set_render_pipeline()` on the native window, a managed
+{class}`~embodichain.lab.sim.sensors.Camera` (with optional `gaussians=True|False`
+toggle), or a DexSim `SpawnedCameraGroup`. The switch waits for the first frame
+in the requested pass and returns whether it succeeded. A camera group switch
+applies to all views on its shared framebuffer. To retrieve a group created
+through the DexSim Scene API, use `Scene.get_camera_group(path)`.
 
 The window example requires a display that supports Vulkan presentation from
 the selected render GPU.
@@ -60,10 +69,11 @@ the selected render GPU.
 from dexsim.types import Renderer
 
 from embodichain.lab.sim import SimulationManager, SimulationManagerCfg
-from embodichain.lab.sim.cfg import DenoisingCfg, RenderCfg
+from embodichain.lab.sim.cfg import NewtonPhysicsCfg, DenoisingCfg, RenderCfg
 
-sim = SimulationManager(
+with SimulationManager(
     SimulationManagerCfg(
+        physics_cfg=NewtonPhysicsCfg(),
         headless=True,
         render_cfg=RenderCfg(
             renderer="fast-rt",
@@ -71,8 +81,7 @@ sim = SimulationManager(
             denoising=DenoisingCfg(window="optix", offscreen="optix"),
         ),
     )
-)
-try:
+) as sim:
     sim.prepare()
     if not sim.open_window():
         raise RuntimeError("The native window could not open.")
@@ -80,9 +89,6 @@ try:
     if not window.set_render_pipeline(Renderer.OFFLINERT):
         raise RuntimeError("The window could not switch to OfflineRT.")
     print(window.get_render_pipeline_state()["mode"])
-finally:
-    sim.destroy(exit_process=False)
-    SimulationManager.flush_cleanup_queue()
 ```
 
 Use `Renderer.FASTRT`, `Renderer.OFFLINERT`, or `Renderer.RASTER` with this

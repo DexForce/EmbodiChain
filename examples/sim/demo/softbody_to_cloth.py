@@ -14,7 +14,7 @@
 # limitations under the License.
 # ----------------------------------------------------------------------------
 
-"""Drop a volumetric soft body onto a cloth sheet with Newton VBD."""
+"""Drop a volumetric soft body onto a cloth sheet with Newton DexUni."""
 
 from __future__ import annotations
 
@@ -104,7 +104,7 @@ SOFT_BODY_POSITION = (0.0, 0.0, 2.0)
 
 
 def initialize_simulation(args: argparse.Namespace) -> SimulationManager:
-    """Create the Newton VBD simulation manager.
+    """Create the Newton DexUni simulation manager.
 
     Args:
         args: Parsed command-line arguments.
@@ -127,33 +127,25 @@ def initialize_simulation(args: argparse.Namespace) -> SimulationManager:
             physics_dt=1.0 / FPS,
             device=args.device,
             num_substeps=NUM_SUBSTEPS,
+            collision_cfg=None,
             solver_cfg={
-                "solver_type": "vbd",
-                "iterations": SOLVER_ITERATIONS,
-                "particle_enable_self_contact": True,
-                "particle_self_contact_radius": 0.01,
-                "particle_self_contact_margin": 0.02,
-                "particle_topological_contact_filter_threshold": 3,
-                "particle_rest_shape_contact_exclusion_radius": 0.05,
-                "particle_enable_tile_solve": True,
-                "soft_contact_ke": 1.0e5,
-                "soft_contact_kd": 1.0e-5,
-                "soft_contact_mu": 1.0,
+                "solver_type": "dexuni",
+                "contact_mode": "soft",
+                "vbd_options": {
+                    "iterations": SOLVER_ITERATIONS,
+                    "particle_enable_self_contact": True,
+                    "particle_self_contact_radius": 0.01,
+                    "particle_self_contact_margin": 0.02,
+                    "particle_topological_contact_filter_threshold": 3,
+                    "particle_rest_shape_contact_exclusion_radius": 0.05,
+                    "particle_enable_tile_solve": True,
+                    "rigid_contact_k_start": 1.0e5,
+                },
             },
         ),
         visualization=visualization_cfg_from_args(args),
     )
-    sim = SimulationManager(cfg)
-    sim.set_emission_light(color=(0.5, 0.5, 0.5), intensity=90.0)
-    sim.add_light(
-        LightCfg(
-            uid="main_light",
-            intensity=100.0,
-            radius=10.0,
-            init_pos=(-4.0, 3.0, 4.5),
-        )
-    )
-    return sim
+    return SimulationManager(cfg)
 
 
 def create_box_surface_mesh(
@@ -416,7 +408,20 @@ def run_simulation(
 def main(args: argparse.Namespace | None = None) -> None:
     """Build and run the coupled soft-body/cloth scene."""
     args = parse_arguments() if args is None else args
-    sim = initialize_simulation(args)
+    with initialize_simulation(args) as sim:
+        _simulate(sim, args)
+
+
+def _simulate(sim: SimulationManager, args: argparse.Namespace) -> None:
+    sim.set_emission_light(color=(0.5, 0.5, 0.5), intensity=90.0)
+    sim.add_light(
+        LightCfg(
+            uid="main_light",
+            intensity=100.0,
+            radius=10.0,
+            init_pos=(-4.0, 3.0, 4.5),
+        )
+    )
 
     try:
         soft_body = create_soft_body(sim)
@@ -428,8 +433,6 @@ def main(args: argparse.Namespace | None = None) -> None:
         run_simulation(sim, soft_body, cloth, args.iterations)
     except KeyboardInterrupt:
         logger.log_info("\nExit")
-    finally:
-        sim.destroy()
 
 
 if __name__ == "__main__":

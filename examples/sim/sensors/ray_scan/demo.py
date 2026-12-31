@@ -33,7 +33,7 @@ from matplotlib.axes import Axes
 from matplotlib.figure import Figure
 
 from embodichain.lab.sim import SimulationManager, SimulationManagerCfg
-from embodichain.lab.sim.cfg import DefaultPhysicsCfg, RigidObjectCfg
+from embodichain.lab.sim.cfg import NewtonPhysicsCfg, RigidObjectCfg
 from embodichain.lab.sim.objects import RigidObject
 from embodichain.lab.sim.sensors import BaseSensor, SensorCfg
 from embodichain.lab.sim.shapes import CubeCfg
@@ -499,7 +499,7 @@ def main() -> None:
     if args.video and not animation.writers.is_available("ffmpeg"):
         parser.error("--video requires ffmpeg on PATH")
 
-    sim = SimulationManager(
+    with SimulationManager(
         SimulationManagerCfg(
             headless=True,
             visualization=VisualizationCfg(backend="none"),
@@ -508,19 +508,15 @@ def main() -> None:
             enable_entity_gizmo=False,
             width=720,
             height=540,
-            physics_cfg=DefaultPhysicsCfg(device="cpu"),
+            physics_cfg=NewtonPhysicsCfg(device="cpu"),
         )
-    )
-    try:
+    ) as sim:
         if args.mode == "terrain":
             samples = record_terrain(sim, args.frames)
         elif args.mode == "dynamic":
             samples = record_dynamic(sim, args.frames, args.geometry)
         else:
             samples = record_vlp16(sim, args.frames)
-    finally:
-        sim.destroy(exit_process=False)
-        SimulationManager.flush_cleanup_queue()
     export(samples, args)
 
 

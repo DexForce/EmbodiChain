@@ -2,12 +2,16 @@ embodichain.lab.task_program
 ==============================
 
 .. automodule:: embodichain.lab.task_program
+   :no-autosummary:
    :members:
    :undoc-members:
    :exclude-members: TaskProgramCfg, TaskProgramIntegrationCfg, PoseCfg, TargetRefCfg,
       CyclicPoseTargetCfg, PickCfg, PlaceCfg, HandOverCfg, RegisteredSemanticCallCfg,
       PoseTargetCfg, SceneRelativePoseTargetCfg, MoveHeldObjectCfg, HoldPostCfg,
-      NormalizedTaskProgram, normalize_task_program,
+      NormalizedTaskProgram, REGISTERED_CALL_SHORTHANDS, SCHEMA_KINDS,
+      build_task_program_json_schema, dump_concise_yaml,
+      migrate_deployment_dict, migrate_integration_dict, migrate_program_dict,
+      normalize_task_program,
       InvokeCfg, SequenceCfg, RepeatCfg, SegmentCfg, ParallelCfg, BarrierCfg,
       WaitStablePostCfg, ObjectNearTargetValidatorCfg,
       ObjectNearRelativeTargetValidatorCfg, ObjectLiftedValidatorCfg,
@@ -17,7 +21,7 @@ embodichain.lab.task_program
       render_config_path, ConfigPath, ConfigPathPart, SceneReferenceRole,
       TaskProgramValidationContext, TaskProgramConfigError, TaskProgramDecodeError,
       TaskProgramValidationError, TaskProgramCompiler, CompiledTaskProgram,
-      TaskProgramCompileError
+      TaskProgramCompileError, SegmentContractCfg, SegmentEvidenceCfg
 
    .. autosummary::
 
@@ -31,6 +35,13 @@ embodichain.lab.task_program
       MoveHeldObjectCfg
       HoldPostCfg
       NormalizedTaskProgram
+      REGISTERED_CALL_SHORTHANDS
+      SCHEMA_KINDS
+      build_task_program_json_schema
+      dump_concise_yaml
+      migrate_deployment_dict
+      migrate_integration_dict
+      migrate_program_dict
       normalize_task_program
       PickCfg
       PlaceCfg
@@ -265,6 +276,20 @@ Loading and validation
 
 .. autofunction:: render_config_path
 
+.. autofunction:: build_task_program_json_schema
+
+.. autofunction:: dump_concise_yaml
+
+.. autofunction:: migrate_deployment_dict
+
+.. autofunction:: migrate_integration_dict
+
+.. autofunction:: migrate_program_dict
+
+.. autodata:: SCHEMA_KINDS
+
+.. autodata:: REGISTERED_CALL_SHORTHANDS
+
 .. autodata:: ConfigPath
 
 .. autodata:: ConfigPathPart
@@ -445,8 +470,12 @@ Segment acceptance contracts
 
 .. autoclass:: SegmentContractCfg
    :members:
+   :undoc-members:
 
 .. autoclass:: SegmentEvidenceCfg
+   :members:
+   :undoc-members:
+
 Shared targets and duration policies
 ------------------------------------
 

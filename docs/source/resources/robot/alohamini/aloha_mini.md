@@ -52,6 +52,6 @@ python -m embodichain.extensions.robots.alohamini.aloha_mini.cfg --headless --de
 ```
 
 Omit `--headless` for the interactive simulation window. Select the physics
-backend with `--physics default` or `--physics newton`.
+backend with `--physics newton` for DexUni or `--physics default` for Constraint Dynamics.
 
 See the {doc}`API reference </api_reference/aloha_mini>`.

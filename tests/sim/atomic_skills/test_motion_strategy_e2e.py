@@ -62,10 +62,7 @@ class TestMotionStrategyReachEquivalence:
         return sim, robot, engine
 
     def _teardown(self, sim):
-        sim.destroy()
-        import embodichain.lab.sim as om
-
-        om.SimulationManager.flush_cleanup_queue()
+        sim.close()
 
     def _reachable_target(self, robot):
         """Return the current EE pose shifted 5 cm upward and the arm joint ids."""

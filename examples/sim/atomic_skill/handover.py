@@ -50,7 +50,7 @@ from examples.sim.atomic_skill.support import (
     create_toppra_motion_generator,
     create_tutorial_argument_parser,
     create_tutorial_rigid_body_physics,
-    create_tutorial_simulation,
+    sample_simulation,
     get_hand_open_close_qpos,
     log_affordance_branch_diagnostics,
     parse_affordance_sampling_arguments,
@@ -58,7 +58,6 @@ from examples.sim.atomic_skill.support import (
     publish_tutorial_scene,
     replay_trajectory,
     _compile_demo,
-    run_tutorial,
     serve_tutorial_scene,
 )
 
@@ -132,7 +131,15 @@ def parse_arguments() -> argparse.Namespace:
         action="store_true",
         help="Hand over a horizontal stick with PGC-140-50 grippers.",
     )
-    return parse_affordance_sampling_arguments(parser)
+    full_budget = parser.get_default("n_sample")
+    parser.set_defaults(n_sample=None)
+    args = parse_affordance_sampling_arguments(parser)
+    if args.n_sample is None:
+        # Default needs the full search to cover both ends of the resting stick.
+        args.n_sample = (
+            full_budget if args.is_horizontal and args.physics == "default" else 256
+        )
+    return args
 
 
 def create_dual_robot(
@@ -153,6 +160,7 @@ def create_dual_robot(
         hand_stiffness=1e3,
         hand_damping=1e2,
         hand_max_effort=1e4,
+        newton_mimic_stabilizer=True if sim.is_newton_backend else None,
     )
 
 
@@ -285,10 +293,12 @@ def run_handover_demo(
         sim.update(step=10)
     final_pose = torch.eye(4, dtype=torch.float32)
     final_pose[:3, 3] = torch.as_tensor(FINAL_OBJECT_XYZ)
-    if is_horizontal:
-        # Release close to the table to limit rolling as the fingers open.
+    if is_horizontal or sim.is_newton_backend:
+        # Release close to the support to avoid bouncing off the table.
         settled_z = obj.get_local_pose(to_matrix=True)[0, 2, 3].item()
-        final_pose[2, 3] = settled_z + HORIZONTAL_RELEASE_CLEARANCE
+        final_pose[2, 3] = settled_z + (
+            HORIZONTAL_RELEASE_CLEARANCE if is_horizontal else 0.004
+        )
     compiled = _compile_demo(
         engine,
         args,
@@ -352,10 +362,14 @@ def run(args: argparse.Namespace) -> None:
     Args:
         args: Resolved standalone or configured host arguments.
     """
-    sim = create_tutorial_simulation(
+    with sample_simulation(
         args,
         arena_space=3.0,
-    )
+    ) as sim:
+        _simulate(sim, args)
+
+
+def _simulate(sim: SimulationManager, args: argparse.Namespace) -> None:
     robot = create_dual_robot(
         sim, args.robot, is_horizontal=bool(getattr(args, "is_horizontal", False))
     )
@@ -369,7 +383,7 @@ def main() -> None:
 
 
 if __name__ == "__main__":
-    run_tutorial(main)
+    main()
 
 
 __all__: list[str] = []

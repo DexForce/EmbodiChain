@@ -26,7 +26,7 @@ import shutil
 import sys
 from collections.abc import Callable, Iterator
 from pathlib import Path
-from types import ModuleType, SimpleNamespace
+from types import ModuleType
 
 import numpy as np
 import pytest
@@ -189,9 +189,6 @@ def _prepared(root: Path) -> Path:
 def _screen(screen: ModuleType, monkeypatch, assets: Path, output: Path) -> None:
     monkeypatch.setattr(screen, "_WujiPhysics", _ScreeningPhysics)
     monkeypatch.setattr(screen, "_GraspSettler", _Feedback)
-    monkeypatch.setattr(
-        screen, "SimulationManager", SimpleNamespace(flush_cleanup_queue=lambda: None)
-    )
     argv = ["screen.py", "--assets", str(assets), "--output", str(output)]
     monkeypatch.setattr(sys, "argv", [*argv, "--steps", "2", "--adapt-steps", "2"])
     screen.main()

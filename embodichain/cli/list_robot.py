@@ -27,6 +27,7 @@ from typing import Any
 
 from prettytable import PrettyTable, TableStyle
 
+from embodichain.policy_registry import robot_policy_index
 from embodichain.robot_registry import _robot_specs
 
 
@@ -92,13 +93,27 @@ def _format_control_parts(spec: Mapping[str, Any]) -> str:
     return "\n".join(lines) or "-"
 
 
+def _format_policy_count(
+    robot_id: str, policy_index: Mapping[str, Sequence[Any]] | None
+) -> str:
+    """Summarize registered runnable policies for one robot family."""
+    if not policy_index:
+        return "-"
+    policies = policy_index.get(robot_id)
+    if not policies:
+        return "-"
+    has_default = any(getattr(spec, "default_for_robot", False) for spec in policies)
+    return f"{len(policies)}*" if has_default else str(len(policies))
+
+
 def _format_robot_entries(
     entries: Mapping[str, Mapping[str, Any]],
     *,
     color: bool | None = None,
     width: int | None = None,
+    policy_index: Mapping[str, Sequence[Any]] | None = None,
 ) -> str:
-    """Format robot families, model-specific DOFs, control groups, and mimics."""
+    """Format robot families, model-specific DOFs, control groups, mimics, and policies."""
     if color is None:
         color = "NO_COLOR" not in os.environ and sys.stdout.isatty()
     width = max(80, min(width or shutil.get_terminal_size((120, 24)).columns, 120))
@@ -121,34 +136,43 @@ def _format_robot_entries(
         "Control\nParts",
         "Mimic\nJoints",
         "Class",
+        "Policies",
     ]
     table.align = "l"
-    available_width = width - 19
+    available_width = width - 22
     robot_id_width = max(
-        12, min(20, int(available_width * 0.22), max(map(len, families), default=12))
+        12, min(18, int(available_width * 0.21), max(map(len, families), default=12))
     )
-    classification_width = max(12, int(available_width * 0.21))
-    parts_width = max(12, int(available_width * 0.20))
-    variants_width = max(8, int(available_width * 0.15))
-    dof_width = 7 if width < 100 else 11
+    variants_width = max(8, int(available_width * 0.14))
+    dof_width = 7 if width < 100 else 9
+    parts_width = max(9, int(available_width * 0.16))
+    classification_width = max(8, int(available_width * 0.15))
+    policies_width = 8
+    mimic_width = max(
+        6,
+        available_width
+        - robot_id_width
+        - variants_width
+        - dof_width
+        - parts_width
+        - classification_width
+        - policies_width,
+    )
     table.max_width = {
         "Robot ID": robot_id_width,
-        "Class": classification_width,
         "Variants": variants_width,
         "Control\nDOF": dof_width,
         "Control\nParts": parts_width,
-        "Mimic\nJoints": available_width
-        - robot_id_width
-        - classification_width
-        - dof_width
-        - parts_width
-        - variants_width,
+        "Mimic\nJoints": mimic_width,
+        "Class": classification_width,
+        "Policies": policies_width,
     }
     # PrettyTable's header renderer truncates multiline labels. Data rows wrap
     # correctly, preserving every heading at both supported terminal widths.
     table.header = False
     table.add_row(table.field_names, divider=True)
     for index, robot_id in enumerate(sorted(families, key=str.casefold)):
+        policy_summary = _format_policy_count(robot_id, policy_index)
         for profile_index, (variants, profile) in enumerate(
             _variant_profiles(entries[robot_id])
         ):
@@ -174,6 +198,7 @@ def _format_robot_entries(
                     _format_control_parts(profile),
                     mimic_text,
                     classification_text,
+                    policy_summary if profile_index == 0 else "",
                 ]
             )
         if index < len(families) - 1:
@@ -185,7 +210,7 @@ def _format_robot_entries(
     if color:
         for index, line in enumerate(lines):
             cells = line.split("│")
-            if len(cells) == 8:
+            if len(cells) == 9:
                 for column, code in (
                     (1, "1;36"),
                     (2, "1;32"),
@@ -193,6 +218,7 @@ def _format_robot_entries(
                     (4, "1;32"),
                     (5, "1;33"),
                     (6, "1;33"),
+                    (7, "1;36"),
                 ):
                     if cells[column].strip():
                         cells[column] = f"\033[{code}m{cells[column]}\033[0m"
@@ -220,12 +246,20 @@ def main(argv: Sequence[str] | None = None) -> None:
             "select base_robot; URRobot variants select robot_type. W1 variants "
             "combine body version with left/right hand_types; hand releases "
             "use v021 independently of the body version. bare sets "
-            "with_default_eef=False."
+            "with_default_eef=False. Policies lists registered runnable "
+            "policies (* marks a default policy); run "
+            "'embodichain playground list --robot <ID>' to inspect or launch."
         ),
     )
-    parser.parse_args(argv)
+    parser.add_argument(
+        "--with-policies",
+        action="store_true",
+        help="Only show robots that have at least one registered runnable policy.",
+    )
+    args = parser.parse_args(argv)
     try:
         entries = _robot_specs()
+        policy_index = robot_policy_index()
     except (ValueError, TypeError, OSError) as error:
         parser.error(str(error))
     if not entries:
@@ -234,13 +268,23 @@ def main(argv: Sequence[str] | None = None) -> None:
     if "DualArmRobot" in entries and not entries["DualArmRobot"].get("variants"):
         print(
             "DualArmRobot is a composition template. Supply a registered base_robot "
-            "or install official presets with pip install 'embodichain[extensions]'."
+            "or install official presets with "
+            "'python -m pip install -e . -e ./extensions' from the repository root."
         )
         entries = {
             name: spec for name, spec in entries.items() if name != "DualArmRobot"
         }
+    if args.with_policies:
+        entries = {
+            name: spec
+            for name, spec in entries.items()
+            if name in policy_index or spec.get("variant_of") in policy_index
+        }
+        if not entries:
+            print("No robots with registered policies found.")
+            return
     if entries:
-        print(_format_robot_entries(entries))
+        print(_format_robot_entries(entries, policy_index=policy_index))
 
 
 if __name__ == "__main__":

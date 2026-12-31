@@ -12,7 +12,7 @@ Read this when the request needs these details. [Topic overview](sim-visualizati
 | `capture_visualization(force=False)` | Refreshes dirty topology, then captures a due frame |
 | `capture_visualization_safely()` | Protects simulation progress from visualization errors and logs the first failure |
 | `stop_visualization()` | Stops the worker/backend and releases the server port |
-| `destroy()` | Stops visualization before queuing deferred simulation cleanup |
+| `close()` or context exit | Stops visualization before instance teardown. |
 
 During explicit `SimulationManager.update()`, each physics step increments the
 visualization step/time counters and refreshes marker attachments after the

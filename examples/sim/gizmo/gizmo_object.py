@@ -75,7 +75,11 @@ def main(args: argparse.Namespace | None = None) -> None:
     )
 
     # Create the simulation instance
-    sim = SimulationManager(sim_cfg)
+    with SimulationManager(sim_cfg) as sim:
+        _simulate(sim, args)
+
+
+def _simulate(sim: SimulationManager, args: argparse.Namespace) -> None:
 
     # Add two cubes to the scene
     cube1: RigidObject = sim.add_rigid_object(
@@ -194,9 +198,6 @@ def run_simulation(sim: SimulationManager):
             time.sleep(max(0.0, sim.sim_config.physics_dt - elapsed))
     except KeyboardInterrupt:
         logger.log_info("\nStopping simulation...")
-    finally:
-        sim.destroy()
-        logger.log_info("Simulation terminated successfully")
 
 
 if __name__ == "__main__":

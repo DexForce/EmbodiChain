@@ -1,0 +1,197 @@
+program_id: robosyn_mixer_operating
+instruction: Place the beaker on the mixer, actuate and release its physical switch, and return both arms.
+program:
+- segment: pick_beaker
+  instruction: Pick beaker.
+  steps:
+    pick:
+      object: beaker
+      resources:
+        primary: right
+  contract:
+    outcomes:
+    - kind: call_effect
+      ref: 0
+      assurance: verified
+    - kind: validator
+      ref: 0
+  validators:
+  - object_lifted:
+      object: beaker
+      minimum_lift: 0.07
+- segment: place_on_mixer
+  instruction: Place on mixer.
+  steps:
+    place:
+      object: beaker
+      'on': on__mixer__beaker
+      resources:
+        primary: right
+  contract:
+    prerequisites:
+    - kind: held
+      ref: beaker
+    outcomes:
+    - kind: call_effect
+      ref: 0
+      assurance: verified
+    - kind: post_policy
+      ref: 0
+    - kind: validator
+      ref: 0
+    - kind: validator
+      ref: 1
+  post:
+  - wait_stable:
+      entity: beaker
+      preset: beaker_still
+  validators:
+  - condition:
+      ref: beaker_centered
+  - condition:
+      ref: beaker_upright
+- segment: park_right_before_switch
+  instruction: Park right before switch.
+  steps:
+    park:
+      resources:
+        primary: right
+  contract:
+    outcomes:
+    - kind: call_effect
+      ref: 0
+      assurance: projected
+- segment: close_pressing_hand
+  instruction: Close the free left hand for the physical toggle.
+  steps:
+    park:
+      resources:
+        primary: switch_jaw_close
+  contract:
+    outcomes:
+    - kind: call_effect
+      ref: 0
+      assurance: projected
+- segment: approach_toggle
+  instruction: Approach the calibrated switch contact.
+  steps:
+    move_end_effector:
+      target: switch_approach
+      resources:
+        primary: left
+  contract:
+    outcomes:
+    - kind: call_effect
+      ref: 0
+      assurance: projected
+- segment: reach_toggle
+  instruction: Reach the archived standoff position.
+  steps:
+    move_end_effector:
+      target: switch_reach
+      resources:
+        primary: left
+  contract:
+    outcomes:
+    - kind: call_effect
+      ref: 0
+      assurance: projected
+- segment: contact_toggle_zone
+  instruction: Depress the movable cap through its physical travel.
+  steps:
+    move_end_effector:
+      target: switch_press
+      resources:
+        primary: left
+  contract:
+    outcomes:
+    - kind: call_effect
+      ref: 0
+      assurance: projected
+    - kind: validator
+      ref: 0
+  validators:
+  - articulation_joint_position:
+      articulation: mixer_toggle
+      joint: toggle_press
+      minimum_position: -0.00451
+      maximum_position: -0.0036
+- segment: withdraw_toggle
+  instruction: Withdraw the hand and wait for the spring release.
+  steps:
+    move_end_effector:
+      target: switch_withdraw
+      resources:
+        primary: left
+  contract:
+    outcomes:
+    - kind: call_effect
+      ref: 0
+      assurance: projected
+    - kind: validator
+      ref: 0
+    - kind: validator
+      ref: 1
+    - kind: validator
+      ref: 2
+    - kind: post_policy
+      ref: 0
+  post:
+  - wait_stable:
+      entity: mixer_toggle
+      preset: switch_released
+  validators:
+  - condition:
+      ref: beaker_centered
+  - condition:
+      ref: beaker_upright
+  - condition:
+      ref: switch_released
+- segment: return_left
+  instruction: Return the left arm to its initial posture.
+  steps:
+    park:
+      resources:
+        primary: left
+  contract:
+    outcomes:
+    - kind: call_effect
+      ref: 0
+      assurance: projected
+    - kind: validator
+      ref: 0
+    - kind: validator
+      ref: 1
+    - kind: validator
+      ref: 2
+  validators:
+  - condition:
+      ref: beaker_centered
+  - condition:
+      ref: beaker_upright
+  - condition:
+      ref: switch_released
+- segment: return_right
+  instruction: Confirm both arms returned and the beaker remains on the plate.
+  steps:
+    park:
+      resources:
+        primary: right
+  contract:
+    outcomes:
+    - kind: call_effect
+      ref: 0
+      assurance: projected
+    - kind: validator
+      ref: 0
+    - kind: validator
+      ref: 1
+    - kind: validator
+      ref: 2
+  validators:
+  - condition:
+      ref: beaker_centered
+  - condition:
+      ref: beaker_upright
+  - condition:
+      ref: switch_released

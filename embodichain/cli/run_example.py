@@ -90,6 +90,29 @@ def _example_names(root: Path) -> list[str]:
     return sorted(names)
 
 
+def _featured_examples(root: Path) -> list[dict]:
+    """Read the ordered gallery without executing any example."""
+    import yaml
+
+    path = root / "featured.yaml"
+    try:
+        data = yaml.safe_load(path.read_text(encoding="utf-8"))
+    except (OSError, UnicodeError, yaml.YAMLError) as error:
+        raise ValueError(f"Cannot read {path}: {error}") from error
+    records = data.get("examples") if isinstance(data, dict) else None
+    if not isinstance(records, list) or not records:
+        raise ValueError(f"Expected a nonempty examples list in {path}")
+    # Use the same selectors as --list, including the directory form of
+    # __main__.py. A gallery can only narrow discovery, never extend it.
+    available = set(_example_names(root))
+    for record in records:
+        name = record.get("entry") if isinstance(record, dict) else None
+        if not isinstance(name, str) or name not in available:
+            raise ValueError(f"Unknown or repeated entry {name!r} in {path}")
+        available.remove(name)
+    return records
+
+
 def main(argv: Sequence[str] | None = None) -> None:
     """List example paths or replace this process with the selected script.
 
@@ -103,12 +126,19 @@ def main(argv: Sequence[str] | None = None) -> None:
         "--list", action="store_true", help="List example script paths."
     )
     parser.add_argument(
+        "--featured",
+        action="store_true",
+        help="With --list, show gallery entries in presentation order.",
+    )
+    parser.add_argument(
         "example", nargs="?", help="Path below examples/; .py may be omitted."
     )
     parser.add_argument(
         "arguments", nargs=argparse.REMAINDER, help="Example arguments."
     )
     args = parser.parse_args(argv)
+    if args.featured and not args.list:
+        parser.error("--featured requires --list")
     if args.example is None and not args.list:
         parser.print_help()
         return
@@ -121,10 +151,19 @@ def main(argv: Sequence[str] | None = None) -> None:
 
         if find_spec("embodichain.extensions") is None:
             print(
-                "Some examples need official extensions. Run pip install 'embodichain[extensions]'.",
+                "Some examples need official extensions. From the repository root, run "
+                "'python -m pip install -e . -e ./extensions'.",
                 file=sys.stderr,
             )
-        for name in _example_names(root):
+        try:
+            names = (
+                [item["entry"] for item in _featured_examples(root)]
+                if args.featured
+                else _example_names(root)
+            )
+        except ValueError as error:
+            parser.error(str(error))
+        for name in names:
             print(name)
         return
     try:

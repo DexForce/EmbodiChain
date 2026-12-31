@@ -135,10 +135,10 @@ def test_snapshot_serializes_native_simulation_enums() -> None:
     from embodichain.lab.scripts.evaluate_task_objective import _json_value
 
     cfg = SimulationManagerCfg()
-    assert _json_value(cfg.thread_mode) == {
-        "enum": "dexsim.cuda.pybind.types:ThreadMode",
-        "name": "RENDER_SHARE_ENGINE",
-        "value": 0,
+    assert _json_value(cfg.window_capture.hotkey) == {
+        "enum": "dexsim.cuda.pybind.types:InputKey",
+        "name": "SCANCODE_C",
+        "value": 6,
     }
 
 
@@ -148,7 +148,6 @@ def runner_case(monkeypatch, tmp_path):
     import gymnasium as gym
     from types import SimpleNamespace
     from embodichain.lab.gym.utils import gym_utils, registration
-    from embodichain.lab.sim import SimulationManager
     from embodichain.lab.scripts import evaluate_task_objective as runner
     from embodichain.utils import configclass
 
@@ -169,9 +168,6 @@ def runner_case(monkeypatch, tmp_path):
         "build_env_cfg_from_args",
         lambda *a, **k: (cfg, {"id": "Fixture-v0"}, {"max_episode_steps": 8}),
     )
-    monkeypatch.setattr(
-        SimulationManager, "flush_cleanup_queue", lambda: events.append("drain")
-    )
     args = argparse.Namespace(
         num_envs=1,
         initial_position_jitter=0.0,
@@ -189,12 +185,9 @@ def runner_case(monkeypatch, tmp_path):
     )
 
 
-def test_constructor_traceback_resources_released_before_drain(
-    runner_case, monkeypatch
-):
+def test_constructor_failure_releases_traceback_resources(runner_case, monkeypatch):
     import json
     import weakref
-    from embodichain.lab.sim import SimulationManager
 
     case = runner_case
     resources = []
@@ -207,23 +200,17 @@ def test_constructor_traceback_resources_released_before_drain(
         resources.append(weakref.ref(resource))
         raise ValueError("constructor failed")
 
-    def drain():
-        assert resources[0]() is None, "constructor traceback still owns resource"
-        case.events.append("drain")
-
     monkeypatch.setattr(case.gym, "make", fail_constructor)
-    monkeypatch.setattr(SimulationManager, "flush_cleanup_queue", drain)
     with pytest.raises(ValueError, match="constructor failed"):
         case.runner._run(case.args)
-    assert case.events == ["drain"]
+    assert resources[0]() is None
+    assert case.events == []
     report = json.loads(case.report.read_text())
     assert report["error"]["type"] == "ValueError"
     assert "fail_constructor" in report["error"]["traceback"]
 
 
-def test_close_failure_still_drains_and_preserves_original_error(
-    runner_case, monkeypatch
-):
+def test_close_failure_preserves_original_error(runner_case, monkeypatch):
     import json
     from types import SimpleNamespace
 
@@ -240,7 +227,7 @@ def test_close_failure_still_drains_and_preserves_original_error(
     monkeypatch.setattr(case.gym, "make", lambda **k: SimpleNamespace(unwrapped=env))
     with pytest.raises(ValueError, match="reset failed"):
         case.runner._run(case.args)
-    assert case.events == ["close", "drain"]
+    assert case.events == ["close"]
     report = json.loads(case.report.read_text())
     assert report["error"]["message"] == "reset failed"
     assert report["cleanup_errors"][0]["message"] == "close failed"
@@ -502,7 +489,7 @@ def test_report_refreshes_effective_seed_and_reuses_it_for_replay(completed_runn
 
 
 @pytest.mark.parametrize("stage", ["constructor", "close"])
-def test_system_exit_preserves_exit_code_and_drains(runner_case, monkeypatch, stage):
+def test_system_exit_preserves_exit_code(runner_case, monkeypatch, stage):
     from types import SimpleNamespace
 
     case = runner_case
@@ -520,7 +507,7 @@ def test_system_exit_preserves_exit_code_and_drains(runner_case, monkeypatch, st
     with pytest.raises(SystemExit) as raised:
         case.runner._run(case.args)
     assert raised.value.code == 7
-    assert case.events == ["drain"]
+    assert case.events == []
 
 
 def test_tail_failure_restores_demo_recording_guards(completed_runner, monkeypatch):
@@ -538,12 +525,10 @@ def test_tail_failure_restores_demo_recording_guards(completed_runner, monkeypat
     assert case.env._demo_active_mask.tolist() == [False]
     assert case.env._demo_no_auto_reset is False
     assert case.env.rollout_steps.tolist() == [1]
-    assert case.events == ["close", "drain"]
+    assert case.events == ["close"]
 
 
-def test_close_failure_after_completed_run_is_reported_and_drained(
-    completed_runner, monkeypatch
-):
+def test_close_failure_after_completed_run_is_reported(completed_runner, monkeypatch):
     import json
 
     case = completed_runner
@@ -558,4 +543,4 @@ def test_close_failure_after_completed_run_is_reported_and_drained(
     report = json.loads(case.report.read_text())
     assert report["status"] == "error"
     assert report["cleanup_errors"][0]["message"] == "close failed"
-    assert case.events == ["close", "drain"]
+    assert case.events == ["close"]

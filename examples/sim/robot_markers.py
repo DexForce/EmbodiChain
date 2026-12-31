@@ -194,7 +194,7 @@ def main(args: argparse.Namespace | None = None) -> None:
         from embodichain.data import get_data_path
 
         args.asset = Path(get_data_path("Franka/Panda/Panda.urdf"))
-    sim = SimulationManager(
+    with SimulationManager(
         SimulationManagerCfg(
             headless=args.headless,
             **_demo_device_kwargs(args),
@@ -211,17 +211,13 @@ def main(args: argparse.Namespace | None = None) -> None:
             physics_cfg=physics_cfg_for_backend(args.physics),
             visualization=visualization_cfg_from_args(args),
         )
-    )
-    try:
+    ) as sim:
         result = _run(sim, args)
         if args.output_dir is not None:
             (args.output_dir / "measurements.json").write_text(
                 json.dumps(result, indent=2) + "\n"
             )
         print(json.dumps(result, indent=2))
-    finally:
-        sim.destroy(exit_process=False)
-        SimulationManager.flush_cleanup_queue()
 
 
 if __name__ == "__main__":

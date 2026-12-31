@@ -41,8 +41,8 @@ flowchart TD
 | Transition (`mode`) | How the next state is computed | Examples |
 | --- | --- | --- |
 | `kinematics` | The task computes updated coordinates and velocities (owned Newton FK tensors or analytic equations). | DifferentiableHover FK, PointMass, legacy Franka Warp callbacks |
-| `dynamics` | A differentiable physics solver integrates controls, collisions, and contact response. First supported provider: CUDA DexUni `pure_mujoco` analytic adjoint. | DifferentiableHover Dynamics, ForceSlide-v1, DiffQuadrupedTrack-v1 |
-| `ndm` | A learned neural dynamics model predicts the successor from state, control, context, and optional history. | G1 / DexForce H1 RWM (`MotionModelEnv`), standalone NeRD, Scene-hosted NeRD |
+| `dynamics` | A differentiable physics solver integrates controls, collisions, and contact response. First supported provider: CUDA DexUni `pure_mujoco` analytic adjoint. | DifferentiableHover Dynamics, ForceSlide-v1, DiffQuadrupedTrack-v1, DiffPegInsert-v1, DiffDexInHandCube-v1, DiffBimanualFlip-v1, DiffCartPole-v1, DiffOpenArmDrawer-v1 |
+| `ndm` | A learned neural dynamics model predicts the successor from state, control, context, and optional history. | G1 and DexForce H1 motion tracking, standalone NeRD, Scene-hosted NeRD |
 
 ### Unified model-based & differentiable RL capability matrix
 
@@ -54,10 +54,10 @@ algorithm layer (`APG`, `APGActorCritic`), BPTT strategy abstraction
 
 | Stack / Domain | Host & Transition | Analytic Gradients | Key Acceleration & Robustness | Official Entry Points |
 | --- | --- | --- | --- | --- |
-| **Humanoid Online RWM** (Unitree G1, DexForce H1) | `learning_env` (`MotionModelEnv`, `ndm`, `fixed_horizon`) | Through frozen learned world model | Online replay + `wm_cuda_graph` world-model fitting | Motion tracking recipes (`model_based_full`) |
+| **Humanoid Online RWM** (Unitree G1, DexForce H1) | `gym_config` and a tracking `workflow` | Through frozen learned world model | Measured replay and supervised fitting | SuperMimic, H1 RWM, BlinkMimic, XMimic v2 |
 | **Neural Rigid Dynamics (NeRD)** (CartPole, Ant) | `learning_env` or Gym `DifferentiableEnv` (`ndm`, `same_step`) | Through exported neural dynamics model | Checkpointed BPTT; matched analytical benchmark | `learning/nerd train-policy`, `scripts/benchmark/rl/nerd_policy.py` |
 | **Differentiable Kinematics** (Hover FK, PointMass, Franka) | Gym `DifferentiableEnv` (`kinematics`) or `learning_env` | Through Newton Warp FK or analytic equations | Fast prototyping & exact gradient verification | `differentiable_hover/agents/apg.fk.yaml`, PointMass recipes |
-| **Differentiable Rigid-Body Physics** (`ForceSlide-v1`, `DiffQuadrupedTrack-v1`, `DifferentiableHover-v0`) | Gym `DifferentiableEnv` (`dynamics`, `same_step`, CUDA DexUni `pure_mujoco` adjoint) | Through articulated joint drives, frictional contact forces, and physics parameters | `TruncatedBPTTStrategy(use_cuda_graph=True)` (~2.4x–2.5x speedup), AHAC contact cutting, `Grad-AdvDR` minimax physics DR, paired `PPO` baselines | `embodichain train-rl`, `scripts/benchmark/rl/differentiable_rl.py` |
+| **Differentiable Rigid-Body Physics** (`ForceSlide-v1`, `DiffQuadrupedTrack-v1`, `DiffPegInsert-v1`, `DiffDexInHandCube-v1`, `DiffBimanualFlip-v1`, `DiffCartPole-v1`, `DiffOpenArmDrawer-v1`, `DifferentiableHover-v0`) | Gym `DifferentiableEnv` (`dynamics`, `same_step`, CUDA DexUni `pure_mujoco` adjoint) | Through articulated joint drives, frictional contact forces, and physics parameters | `TruncatedBPTTStrategy(use_cuda_graph=True)` (~2.4x–2.5x speedup), AHAC contact cutting, `Grad-AdvDR` minimax physics DR, paired `PPO` baselines | `embodichain train-rl`, `embodichain benchmark model-based-rl` |
 
 For reusable differentiable FK, IK, and trajectory retiming layers, see
 {doc}`/overview/learning/differentiable_kinematics`. For Newton solver and
@@ -67,6 +67,243 @@ For aligning and fitting dynamics models from offline or replay transitions,
 see {ref}`learning-dynamics-models`.
 
 (rl-apg-variants)=
+## Online motion tracking
+
+The [training CLI](../../guides/cli.md#motion-tracking-workflows) resolves a
+tracking workflow before constructing a generic Gym or learning environment.
+G1, H1 and RP1 use the same `OnlineModelBasedSchedule`, measured transition replay,
+supervised world-model fitting and `DifferentiableTrainer.update_once()`.
+The world model stays frozen while policy gradients pass through imagined states.
+Every robot defaults to Newton with MuJoCo Warp and can select Newton with DexUni.
+Choose the physical deployment through `trainer.gym_config` or bind an
+unassigned agent template with `train-rl --gym-config`. Each collection
+advances all physical environments by 20 ms. Gym records terminal successors
+before resetting completed rows. The same observation-noise setting applies
+to measured and imagined histories.
+
+| Preset | Collections | Policy updates | World-model updates | Imagined starts |
+|---|---:|---:|---:|---:|
+| SuperMimic | 60,000 | 24,000 | 240,000 | 4,096 |
+| BlinkMimic | 60,000 | 24,000 | 120,000 | 2,048 |
+| XMimic v2 | 60,000 | 18,000 | 90,000 | 2,048 |
+
+The presets use a constant fitting budget. For a custom Python workflow,
+bind collection, model and policy callbacks to `OnlineModelBasedLoop`.
+The default metric namespaces are `model/` and `policy/`. Tracking sets
+`metric_names=("wm", "apg")` on its scheduler to preserve existing logs.
+
+In `OnlineModelBasedScheduleCfg`, `model_only_cycles` continues collecting
+fresh data while postponing policy updates. Set `later_model_updates`
+with `switch_cycle`, `switch_seconds`, or both to change the number of fits
+per cycle at the first threshold reached. For timed schedules pass cumulative
+training time to `loop.step(elapsed_seconds=...)` and persist that clock across
+resumes. Prefill leaves fractional credit intact. When staging work, publish
+one transition row after its readers finish and return each completed fit
+through the step callback exactly once. These are SDK options for custom
+loops. The tracking preset YAML files retain their original budgets.
+
+The presets use 4,096 physical environments. `workflow.learning_batch`
+counts starts sampled from measured replay. `--num-envs` caps this batch.
+The optional `action_adjoint_max_norm` sets a per-environment bound on
+the action gradient. Zero disables the bound in all three presets.
+`--updates` counts optimizer updates of the policy. The run records physical
+collections separately, with prefill excluded from the collection target.
+Use the same deployment, dataset and scoring protocol for comparisons.
+
+(motion-recipe-components)=
+### Motion recipe components
+
+`train-rl` resolves the shared defaults, `workflow.preset`, YAML overrides
+and supported CLI overrides in that order. The resolved recipe in
+`configs/train.json` and each checkpoint replaces the selector with
+`workflow.source_preset`. This label records provenance. Reloading the
+expanded recipe uses its saved values. Explicit deployment settings
+take precedence over `workflow.task_options`. Keep the robot's joint order,
+signed reflection and calibration in its profile.
+
+`policy.cfg` owns actor and critic networks. `algorithm.cfg.optimizer` and
+`algorithm.cfg.critic_optimizer` own their base updates. Keep collection,
+replay size, horizon and update budgets under `workflow`. Override these
+components under `workflow.method`.
+
+| Block | Settings and effect |
+| --- | --- |
+| `world_model` | `kind` selects `kinematic` or `structured`. Set `hidden_dims`, `amp_bfloat16`, input `normalization_epsilon` and `norm_update_every`. Structured models use `hidden_norm: layer` or `rms`. Set `optimizer.learning_rate` and `optimizer.kwargs.betas` independently of the actor. |
+| `muon` | `actor_encoder`, `actor_decoder` and `world_model` select interior linear weights. Each selected network needs at least two hidden layers and Adam as its base optimizer. The first and last linear weights, biases and normalization parameters keep Adam. Unselected networks can use Adam or AdamW. |
+| `sampling` | `kind: uniform` clears priority options. For `tilted_reference`, `priority_fraction` reserves slots for frames with reference rotation entry Rzz below `tilt_threshold` within `lookahead` frames, including the current frame and stopping at clip end. |
+| `augmentation` | `mirror_fraction` reflects complete measured windows, including controls and context, before updating model normalization. |
+| `symmetry` | `tie_actor` projects gradients before the optimizer step and weights after it, and pools mirrored observation statistics. Tying needs even hidden and latent widths. Mirroring or tying requires compatible profile reflection data. |
+| `ema` | `enabled` turns on averaging after successful projected actor updates. `decay` controls smoothing. `use_buffers: true` averages buffers and `false` copies them on each successful update. `evaluation` defaults to `ema` when enabled and can be set to `live`. Collection always uses the live actor. |
+| `lr_schedule` | Set `counter` to `collections` or `policy_updates`. Cosine decay reaches `final_fraction` at `decay_steps`. The optional linear `actor_multiplier` uses `start`, `length` and its own `final_fraction` on the same counter. A final multiplier of 1 leaves the cosine unchanged. |
+
+See the {ref}`runnable ablations <tracking-ablations>`. For example,
+`workflow.method.sampling: {kind: uniform}` removes XMimic v2's priority
+sampling while preserving augmentation, actor symmetry and learning rates.
+Positive priority and mirror fractions must each round to at least one
+window at the selected `workflow.wm_batch`.
+
+The {ref}`tracking dataset workflow <tracking-mixed-corpus>` controls physical reset sampling
+through `workflow.task_options.sampler`. It leaves the preset replay sampler intact.
+
+For paired experiments, set `workflow.paired_ablation: true` and the same
+`workflow.seed` on both sides. The policy initializes independently of
+world-model construction. Policy starts and exploration noise use separate
+random generators. These draws match for identical inputs and replay data.
+Differences in learned actions can change subsequent trajectories.
+The default is false to preserve the official presets' random draw order.
+Keep the pairing setting fixed when resuming a run.
+
+(rl-motion-preview)=
+### Reference preview and body velocity rewards
+
+For G1, H1 and RP1, edit a copy of the Gym YAML selected by the recipe. Set
+these options under `env.extensions.motion_tracking.task`. Each is independent.
+The packaged defaults use offsets 1 through 10 (20–200 ms at 50 Hz) and
+`align_body_velocity_heading: false`. The following optional settings
+include the current frame and extend the preview to 900 ms.
+
+```yaml
+future_offsets: [0, 5, 10, 15, 20, 25, 30, 35, 40, 45]
+align_body_velocity_heading: true
+```
+
+Use strictly increasing nonnegative integer offsets. Each clip holds its
+last frame when an offset extends past the end. The number of offsets determines the preview width. Control still targets the next frame.
+Explicit deployment fields take precedence over `workflow.task_options`
+at each level, including nested task and sampler settings. Set training
+compilation under `workflow.execution.compile_mode`. A deployment can set
+its own `env.extensions.motion_tracking.compile_mode` for collection.
+The trainer saves the resolved configuration and observation settings.
+
+Heading alignment rotates reference body linear and angular velocities by
+the difference between the robot and reference headings before computing
+the tracking reward. It leaves the world-space root errors and actor inputs
+unchanged. The common score follows the configured reward.
+The optional contact diagnostic uses world-space velocity terms. Evaluation restores the checkpoint's preview and reward
+frame. Keep these settings unchanged when resuming training. The packaged PPO recipe uses reference displacements.
+
+(tracking-control-score)=
+### Selecting the control targets and score
+
+The actor adds a scaled action to the next reference angle.
+Joints in the robot profile's `absolute_joints` start from their rest angle
+instead. Set `env.extensions.motion_tracking.full_reference_residual` to
+`true` for all-reference control. Resets and rewards use the unmodified motion.
+
+Each clip contributes its realized task reward divided by the maximum
+reward over the entire reference. The macro mean (`metrics.reward`) is
+the score used for the 0.82 threshold. Checkpoints rank by completed
+clips, then coverage, then this score. If a solver overflows or an active
+contact is nonfinite on any substep, that transition is unusable. A report
+with `metrics.invalid > 0` remains available for diagnosis and cannot
+select `best.pt`. PPO and model-based evaluation
+disable training noise, domain randomization and random starts before
+constructing the simulator. Every clip begins at its first frame.
+
+Set `env.extensions.motion_evaluation` to a contact protocol file to
+add diagnostics. The H1 example uses `protocol: contact` with calibrated
+head and foot geometry. Its `min_contact_return` applies only to
+`contact_return` and the optional qualification gate. The YAML also
+specifies the expected clips and turns, error limits and anchor file.
+Adapt these to the reference library. A capped rollout cannot qualify.
+
+Reference `evaluation.h1.yaml` to share one protocol across both H1 deployments.
+Resolve a relative scoring file beside the deployment or environment
+component that supplies `env`. Resolve a relative anchor path beside the
+file declaring the anchor, including a separate scoring file. Each JSON entry
+maps a clip name to its integer frame count (`length`) and zero-based
+`frames`. For a clip of length N, use integer frame indices from 95 through
+N − 101 inclusive. The nine trials start 25 to 95 frames before the anchor
+and end 100 frames after it. At least eight successful trials solve an
+anchor. The evaluator reports solved anchors separately.
+
+The curve scorer checks the saved physical collection count against each
+filename and requires matching motion content, control calibration, clip
+order and score protocol across the whole grid.
+
+### Measuring drift
+
+RWM evaluations report world-space errors in metres, including for actors
+that do not observe measured XYZ. Compare the same clips and sampling times.
+
+| Per-clip field | Meaning | Aggregate over available clips |
+|---|---|---|
+| `root_xy_rmse_m`, `root_z_rmse_m` | Horizontal and vertical root RMSE | Mean |
+| `xy_drift_30s_m`, `xy_drift_60s_m`, `xy_drift_120s_m` | Horizontal distance from the reference at that instant | Median |
+| `xy_disp_rmse_500ms_m`, `xy_disp_rmse_2s_m`, `xy_disp_rmse_5s_m` | RMSE of actual minus reference horizontal displacement over each sliding window | Mean |
+
+G1, H1 and RP1 use the same tracking metrics. Pose RMSE covers usable
+successors including the terminal frame. Replay and drift windows start
+at frame zero. An early termination never counts as completion. Missing measurements are `null`. Each aggregate has a `_count` suffix
+on a companion field reporting its sample count. Always inspect the count
+and coverage, since early failure can hide late drift.
+`complete_under_50cm` counts complete clips with 3D root RMSE at most 0.50 m.
+For repeated evaluation, run `evaluate.py` in separate directories or
+use the example `score_checkpoints.py` for a full compact training run.
+Its `--protocol` flag selects a comparison YAML. The default `score_lafan1.yaml`
+specifies 57 checkpoints, the repetitions, clip and frame counts and the 0.82 target.
+The resolved challenge set forms part of the resume identity.
+
+### CUDA Graph replay for online world-model fitting
+
+Under `workflow.execution`, `compile_mode` selects the PyTorch compilation
+mode or `null`. BlinkMimic and XMimic v2 enable `fit_cuda_graph`,
+`replay_cuda_graph` and `optimizer_cuda_graph` independently. SuperMimic
+leaves all three off. Fitting graphs bypass compilation of the model loss.
+Replay graphs cover selection, gather and any reflection. Optimizer graphs
+require hidden Muon with fused Adam and complete gradients. The actor
+projection hooks and EMA update stay outside the captured optimizer work.
+The `execution` report in `result.json` and checkpoints shows the actual
+path per stage, including unavailable or warming-up graphs. A stage that
+has not run in this process reports `not_run`, including model fitting
+and window sampling during fixed-model training. For uncaptured fitting,
+`torch.compile requested` records compiler intent. A globally disabled
+compiler reports `eager (torch.compile disabled)`.
+
+The first two world-model updates warm up the model. The third captures
+and replays the forward loss and parameter gradients for complete windows
+of fixed batch size and horizon. Each call still advances the optimizer
+once. Sampling, normalization, gradient clipping, finite checks and Adam
+run outside the graph. Policy updates still differentiate through the
+frozen model. CPU fitting and incomplete windows use the ordinary path.
+
+Execution settings can change on resume. A checkpoint stores model parameters,
+normalization statistics and optimizer state. The next training process
+warms up and captures its own graph. When comparing throughput, exclude
+the initial warmup and capture after each launch or resume.
+
+G1, H1 and RP1 save `latest.pt` and the run manifest before evaluating an online
+update, even when periodic saves are disabled. If evaluation fails, the
+error propagates and the previous best policy stays available. To continue
+training, resume from `latest.pt` with a higher target. Recovery discards an
+incomplete final metrics record before appending new events.
+
+Training and evaluation use schema 8 checkpoints with a resolved deployment,
+learning components and ordered parameter groups. Changing the optimizer
+layout, static optimizer hyperparameters or LR counter requires a fresh run. Use the producing revision for
+schema 7 policies and training checkpoints. Their implicit component
+settings cannot validate an ablation resume. A curve must use one run ID,
+training seed and recipe digest. The digest normalizes Adam beta values and
+ignores the timing of an inactive actor multiplier. Resume keeps the original
+preset label. Both evaluators validate the recorded learning identity and
+load the selected policy with its buffers. Physical scoring uses FP32.
+Frozen prediction uses checkpoint precision and a fresh buffer sized by
+`--collect-steps`, independent of the training sampler and fit horizon. A rejected
+actor update never advances EMA. The CLI stops on unhealthy updates and
+retains the most recent healthy training checkpoint.
+All deployments check the ordered joint targets, scales, drives
+and link calibration before restoring training or replaying local policies.
+Changing the robot profile under the same name can invalidate a checkpoint. Use `latest.pt` to resume, including the live actor, optimizers
+and sampler state. The evaluator uses the selected actor and its normalization
+buffers. It falls back to the live actor until the first successful update.
+Numbered snapshots and `last.pt` contain the same evaluation weights. The trainer restores random streams and refills measured replay.
+
+The two solver configurations use `update_data_interval: 1`. Use the same interval
+on resume. Set it under
+`physics_config.solver_cfg` for MuJoCo Warp or
+`physics_config.solver_cfg.mujoco_options` for DexUni. Interval zero requires
+[complete-world resets](../sim/sim_articulation.md#newton-articulation-resets).
+
 ## APG algorithms and BPTT strategies
 
 Algorithms own the return objective and value estimation; temporal strategies
@@ -217,6 +454,9 @@ Supported physics parameter groups
 
 - **Scalar per entity (1D):** `body_mass`, `dof_damping`, `actuator_kp`,
   `actuator_kv`, `geom_friction`.
+- **Gravity per axis:** use `DiffPhysicsParamSpec("gravity", "z", bounds=(-12.0, -6.0))`
+  for a per-world vertical acceleration in m/s². Select axes by `x`, `y`, `z`
+  or indices 0, 1, 2. Use `batched=False` for a shared scalar.
 - **2-element per entity (2D):** `pair_friction`, `pair_solref`, `geom_solref`.
 
 Key runtime contracts:
@@ -233,9 +473,10 @@ Key runtime contracts:
 - Enabled adjoints automatically align `mujoco_options["njmax"]` up to a
   multiple of 16 so dense constraint arrays share a uniform per-world stride,
   and disable Newton step CUDA Graph capture (`use_cuda_graph=False`) while
-  letting the analytic adjoint own its forward graph. Size `njmax` explicitly
-  for complex scenes exceeding the default budget of 64 contacts and 128
-  additional constraint rows per world.
+  letting the analytic adjoint own its forward graph. Omit `njmax` to let
+  DexSim size the constraint budget from scene topology, contact dimensions
+  and the friction cone. Check for overflow before setting explicit limits.
+  See {ref}`DexUni adjoint capacity settings <dexuni-mujoco-adjoint>`.
 - **Validity diagnostics & zero-seed safety.** `FunctionalSolverState.history`
   exposes substep-aggregated `"adjoint_valid"` (`bool[num_envs]`) and
   `"adjoint_invalid_reason"` (`int32[num_envs]` bitmask, decoded via
@@ -308,13 +549,17 @@ functional tensors:
 | `_evaluate_transition(previous, action, successor, task)` | Return `(reward, terminated, truncated, next_task_state, info)` with device-local float rewards and boolean flags of shape `[num_envs]`. |
 | `_differentiation_signals()` | Optional hook returning extra per-transition `info` signal names exposed on `DifferentiationSpec.signals` (defaults to `{"contact_impulse"}` for `dynamics` with `num_substeps=1`). |
 
-Minimal managed task skeleton (see
+Minimal managed task skeleton (see official demonstration tasks
 [differentiable_hover.py](https://github.com/DexForce/EmbodiChain/blob/main/extensions/src/embodichain/extensions/tasks/classic_control/differentiable_hover.py),
 [force_slide.py](https://github.com/DexForce/EmbodiChain/blob/main/extensions/src/embodichain/extensions/tasks/manipulation/force_slide.py), and
-[diff_quadruped.py](https://github.com/DexForce/EmbodiChain/blob/main/extensions/src/embodichain/extensions/tasks/locomotion/velocity/diff_quadruped.py)
-for complete FK, differentiable-contact manipulation, and 18-DOF locomotion
-references with paired `shac` (`use_cuda_graph: true` by default), `ahac`,
-`ppo`, and `grad_advdr` configs runnable through `embodichain train-rl`):
+[diff_quadruped.py](https://github.com/DexForce/EmbodiChain/blob/main/extensions/src/embodichain/extensions/tasks/locomotion/velocity/diff_quadruped.py),
+plus the benchmark-owned `dynamics` suite under
+`extensions/src/embodichain/extensions/benchmarks/model_based_rl/tasks/`
+(`diff_peg_insert.py`, `diff_inhand_cube.py`, `diff_bimanual_flip.py`,
+`diff_cartpole.py`, `diff_openarm_drawer.py`), all providing paired `shac`
+(`use_cuda_graph: true` by default), `ahac`, and `ppo` configs — with
+`grad_advdr.yaml` additionally provided on `ForceSlide-v1` — runnable through
+`embodichain train-rl` and `embodichain benchmark model-based-rl`):
 
 ```python
 import gymnasium as gym
@@ -353,7 +598,7 @@ class MyDiffTaskEnv(DifferentiableEnv):
 
 Mode-specific input contracts:
 
-- **`kinematics`**: Requires `solver_type: semi_implicit`. `_map_action`
+- **`kinematics`**: Works with the default or any non-CHA Newton solver (without an enabled DexUni adjoint). `_map_action`
   returns flattened Newton `{"joint_q": ..., "joint_qd": ...}`; FK runs once
   per control via the owned Warp bridge without stepping dynamics.
 - **`dynamics`**: Requires CUDA DexUni with an enabled `adjoint`.
@@ -425,16 +670,9 @@ Mode-specific input contracts:
   Scene-hosted NeRD and the native CUDA DexUni `pure_mujoco` analytic adjoint
   (`composed` kernel; DexUniCHA requires gradients disabled). Run
   `python -m scripts.ci.check_mujoco_adjoint` to verify the adjoint locally
-  (skipped cases fail this check). The current adjoint covers dense rigid
-  scenes (`nv <= 60`), native MuJoCo contacts (`update_data_interval=1`),
-  `newton` + `implicitfast` + `pyramidal` cone, `condim` in `{1, 3}`, 11
-  primitive collider pairs plus 6 convex mesh pairs (default
-  `mesh_contact_mode="manifold"`; enable `enable_multiccd=True` for non-plane
-  mesh pairs), and 8 trainable physics parameter groups. It rejects fixed-root
-  articulations lowered to mocap bodies (`nmocap > 0`), equalities (including
-  mimic constraints), tendons, `dof_frictionloss`, passive springs, `gravcomp`,
-  elliptic cones, `condim` in `{4, 6}`, and sparse `nv > 60` models; the
-  free-body `DifferentiableHover` example validates the free-body path only.
+  (skipped cases fail this check). The adjoint supports dense and sparse rigid
+  solves with native MuJoCo contacts and nine named parameter groups.
+  Each task exercises only a subset of native solver capabilities.
   See {ref}`dexuni-mujoco-adjoint` for complete parameter and coverage details.
 
 (rl-diff-mujoco-benchmark)=
@@ -464,7 +702,7 @@ python -m scripts.benchmark.rl.differentiable_rl \
 ```
 
 Reference measurements on an NVIDIA GeForce RTX 5090 (CUDA 13.0, PyTorch 2.11,
-DexSim `0.7.0`, `num_envs=64`, `249,856` environment steps, 32 deterministic
+`num_envs=64`, `249,856` environment steps, 32 deterministic
 evaluation episodes at `eval_seed=777`, `seed=0`):
 
 | Task | Algorithm | Wall (s) | SPS | CG Speedup | Nominal Return (`latest` / `best`) | Nominal Success (`latest` / `best`) | Peak VRAM (MB) |
@@ -502,12 +740,18 @@ return, `3.1%` success).
 
 | Example | Host & transition | What to run |
 | --- | --- | --- |
-| **ForceSlide-v1** | Gym `DifferentiableEnv` (`dynamics`, differentiable contact force + `Grad-AdvDR`). | `embodichain train-rl --config .../manipulation/force_slide/agents/{shac,ahac,grad_advdr,ppo}.yaml` or `scripts/benchmark/rl/differentiable_rl.py --tasks force_slide --eval-ood-corners`. |
-| **DiffQuadrupedTrack-v1** | Gym `DifferentiableEnv` (`dynamics`, 18-DOF articulated quadruped via `controlled_joints`). | `embodichain train-rl --config .../locomotion/velocity/diff_quadruped/agents/{shac,ahac,ppo}.yaml` or `scripts/benchmark/rl/differentiable_rl.py --tasks diff_quadruped`. |
+| **Model-Based RL Suite (`dynamics` track)** | Gym `DifferentiableEnv` (`dynamics` DexUni analytic adjoint): official demos `ForceSlide-v1`, `DiffQuadrupedTrack-v1` plus benchmark tasks `DiffPegInsert-v1`, `DiffDexInHandCube-v1`, `DiffBimanualFlip-v1`, `DiffCartPole-v1`, `DiffOpenArmDrawer-v1`. | Launch shared `agents/{shac,ahac,ppo}.yaml` (plus `agents/grad_advdr.yaml` on `ForceSlide-v1`) via `embodichain train-rl --config ...`, or run `embodichain benchmark model-based-rl run --suite dynamics_standard` (legacy shim: `scripts/benchmark/rl/differentiable_rl.py`). |
 | **DifferentiableHover** | Gym `DifferentiableEnv` (`kinematics` FK velocity and `dynamics` DexUni force + Grad-AdvDR). | Launch `apg.fk.yaml` or `apg.yaml` in {ref}`Differentiable Gym launch <rl-training-launch>`. No extra robot assets required. |
 | **PointMass** | Lightweight `learning_env` (analytic equations). | Compare `apg.yaml`, `apg_actor_critic.yaml`, and `ppo.yaml` on the same dynamics in {ref}`PointMass recipes <rl-training-launch>`. |
 | **NeRD CartPole** | Lightweight `learning_env` or Scene `ndm` provider (`NeRDTransition`). | Set the recipe checkpoint to a matching export and run `learning/nerd train-policy` as shown in the {doc}`NeRD guide </resources/models/neural_dynamics/nerd>`. |
-| **G1 / H1 + RWM** | Lightweight `learning_env` (`MotionModelEnv` + online RWM, `fixed_horizon`). | [SuperMimic on Unitree G1 / DexForce H1](https://github.com/DexForce/EmbodiChain/blob/main/examples/learning/motion_tracking/README.md) walks through replay collection, world-model fitting, APG Actor-Critic updates, and physical evaluation. |
+| **G1 / H1 + RWM** | Measured simulation with a frozen model during each policy rollout. | [Motion tracking on Unitree G1 and DexForce H1](https://github.com/DexForce/EmbodiChain/blob/main/examples/learning/motion_tracking/README.md) walks through replay collection, world-model fitting, APG Actor-Critic updates, and physical evaluation. |
+
+The G1 and H1 tracking presets enable
+`env.extensions.motion_tracking.reference_displacement`. Physical and
+predicted rollouts both express future reference positions in the current
+reference frame for the actor. The critic uses the robot frame. Orientation
+targets remain relative to the robot in both paths. Set the option to
+`false` for the original actor input that requires robot XYZ. Evaluation uses the observation settings in the checkpoint. Resume checks these settings against the selected deployment.
 
 (rl-apg-evaluation)=
 
@@ -521,7 +765,7 @@ return, `3.1%` success).
   evaluated in their corresponding physical task rather than an episode-count
   evaluator.
 
-The G1 recipe provides `evaluate_world_model.py` for model prediction and
-`evaluate_online.py` for closed-loop policy evaluation. The
+Use `evaluate_world_model.py` for G1 model prediction and
+`evaluate.py` for closed-loop evaluation on either robot. The
 [NeRD policy benchmark](https://github.com/DexForce/EmbodiChain/blob/main/scripts/benchmark/rl/nerd_policy.md)
 also evaluates trained policies against matched analytical physics.

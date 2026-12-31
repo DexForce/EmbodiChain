@@ -1,7 +1,7 @@
 embodichain.learning.rl.algo
 ============================
 
-.. automodule:: embodichain.learning.rl.algo
+.. currentmodule:: embodichain.learning.rl.algo
 
 Overview
 --------

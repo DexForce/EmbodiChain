@@ -23,7 +23,6 @@ import json
 
 import numpy as np
 
-from embodichain.lab.sim import SimulationManager
 from embodichain.lab.visualization import (
     add_viser_args_to_parser,
     visualization_cfg_from_args,
@@ -55,8 +54,7 @@ def main() -> None:
     friction = scene.material["friction"] if args.friction is None else args.friction
     visualization = visualization_cfg_from_args(args)
     headless = args.headless or visualization.backend != "none"
-    sim = scene.create_simulation(headless=headless, visualization=visualization)
-    try:
+    with scene.create_simulation(headless=headless, visualization=visualization) as sim:
         scene.add_environment(sim)
         sand = scene.add_material(sim, friction=friction)
         sim.prepare()
@@ -83,9 +81,6 @@ def main() -> None:
         )
         if not (height < initial[0] and width > initial[1] and speed < 0.05):
             raise RuntimeError("Expected a settled, shorter and wider column.")
-    finally:
-        sim.destroy(exit_process=False)
-        SimulationManager.flush_cleanup_queue()
 
 
 if __name__ == "__main__":

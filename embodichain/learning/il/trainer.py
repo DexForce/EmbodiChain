@@ -18,20 +18,23 @@
 
 from __future__ import annotations
 
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Iterator, Mapping
 import copy
-from contextlib import suppress
+from contextlib import contextmanager
 from dataclasses import asdict
 import json
 from pathlib import Path
-import random
 from typing import Any
 import uuid
-import numpy as np
 import torch
 from torch import nn
 
-from embodichain.data_pipeline.datasets.tensor_shards import _atomic_write
+from embodichain.learning.checkpoint import (
+    atomic_write,
+    capture_rng,
+    restore_rng,
+    validate_rng,
+)
 from embodichain.learning.sl import SupervisedLearner
 from embodichain.learning.sl.types import SupervisedTrainingState
 from .dataset import DaggerDataset
@@ -48,23 +51,25 @@ from .types import (
 __all__ = ["DaggerTrainer"]
 
 
-def _rng_state() -> dict[str, Any]:
-    numpy = np.random.get_state()
-    return dict(
-        python=random.getstate(),
-        numpy=(numpy[0], numpy[1].tolist(), *numpy[2:]),
-        torch=torch.get_rng_state(),
-        cuda=torch.cuda.get_rng_state_all() if torch.cuda.is_initialized() else [],
-    )
-
-
-def _restore_rng(state: Mapping[str, Any]) -> None:
-    random.setstate(state["python"])
-    numpy = state["numpy"]
-    np.random.set_state((numpy[0], np.asarray(numpy[1], dtype=np.uint32), *numpy[2:]))
-    torch.set_rng_state(state["torch"])
-    if state["cuda"]:
-        torch.cuda.set_rng_state_all(state["cuda"])
+@contextmanager
+def _collector_lifetime(collector: Any) -> Iterator[None]:
+    """Close a producer even on setup failure, preserving the trainer's error."""
+    close = getattr(collector, "close", None)
+    try:
+        yield
+    except BaseException as failure:
+        if close is not None:
+            try:
+                close()
+            except BaseException as cleanup_error:
+                if cleanup_error is not failure:
+                    failure.add_note(
+                        f"Collector cleanup also failed: {cleanup_error!r}"
+                    )
+        raise
+    else:
+        if close is not None:
+            close()
 
 
 def _training_states(
@@ -302,6 +307,10 @@ class DaggerTrainer:
         Returns:
             Committed round, update count, data size and round history.
         """
+        with _collector_lifetime(self.collector):
+            return self._run_rounds(stop_after)
+
+    def _run_rounds(self, stop_after: int | None) -> dict[str, Any]:
         if self._failed:
             raise RuntimeError(
                 "Restore the last committed checkpoint after a failed round"
@@ -338,13 +347,13 @@ class DaggerTrainer:
                 if self.phase_controller is not None:
                     self.phase_controller.record_policy_version(request.policy_version)
                 # Acquisition must not perturb learner dropout or evaluation randomness.
-                rng = _rng_state()
+                rng = capture_rng()
                 try:
                     self.collector.collect_into(
                         self._snapshot(), self.expert, request, self.dataset
                     )
                 finally:
-                    _restore_rng(rng)
+                    restore_rng(rng)
                 view = self.dataset.view()
                 if not view.size:
                     raise ValueError("Collection returned no expert labels")
@@ -371,12 +380,12 @@ class DaggerTrainer:
                     torch.cuda.synchronize(device)
                 evaluation = {}
                 if self.evaluate:
-                    rng = _rng_state()
+                    rng = capture_rng()
                     try:
                         evaluation = dict(self.evaluate(self._snapshot()))
                         json.dumps(evaluation, allow_nan=False)
                     finally:
-                        _restore_rng(rng)
+                        restore_rng(rng)
                 self.round_index = index + 1
                 row = dict(
                     round=self.round_index,
@@ -392,14 +401,7 @@ class DaggerTrainer:
                 self.save(last)
             except BaseException:
                 self._failed, self._boundary = True, False
-                close = getattr(self.collector, "close", None)
-                if close:
-                    with suppress(Exception):
-                        close()
                 raise
-        close = getattr(self.collector, "close", None)
-        if close:
-            close()
         return dict(
             round=self.round_index,
             updates=self.learner.num_updates,
@@ -435,7 +437,7 @@ class DaggerTrainer:
             learner=self.learner.state_dict(),
             manifest=manifest,
             sampler=self.sampler.get_state(),
-            rng=_rng_state(),
+            rng=capture_rng(),
             history=self.history,
         )
         if self.training_states:
@@ -443,7 +445,7 @@ class DaggerTrainer:
                 name: component.state_dict()
                 for name, component in self.training_states.items()
             }
-        _atomic_write(Path(path), lambda f: torch.save(state, f))
+        atomic_write(Path(path), lambda f: torch.save(state, f))
 
     def resume(self, path: str | Path) -> None:
         """Restore a validated committed boundary, leaving orphan shards untouched.
@@ -476,7 +478,7 @@ class DaggerTrainer:
         ):
             raise ValueError("Checkpoint update count differs from its round boundary")
         self.dataset.validate_manifest(state["manifest"])
-        self.learner._validate_state_dict(state["learner"])
+        self.learner.validate_state_dict(state["learner"])
         _validate_training_states(self.training_states, state)
         if self.phase_controller is not None and (
             state["training_states"]["dagger_phase"]["successful_updates"]
@@ -485,11 +487,7 @@ class DaggerTrainer:
             raise ValueError("Phase checkpoint differs from the learner update count")
         probe = torch.Generator(device="cpu")
         probe.set_state(state["sampler"])
-        if (
-            state["rng"]["cuda"]
-            and len(state["rng"]["cuda"]) != torch.cuda.device_count()
-        ):
-            raise ValueError("CUDA RNG layout differs from the checkpoint")
+        validate_rng(state["rng"])
         self.learner.load_state_dict(state["learner"])
         for name, component in self.training_states.items():
             component.load_state_dict(state["training_states"][name])
@@ -498,5 +496,5 @@ class DaggerTrainer:
         self.round_index, self.history = index, copy.deepcopy(state["history"])
         self._initial_updates = initial_updates
         self._run_id = state["run_id"]
-        _restore_rng(state["rng"])
+        restore_rng(state["rng"])
         self._failed, self._boundary = False, True

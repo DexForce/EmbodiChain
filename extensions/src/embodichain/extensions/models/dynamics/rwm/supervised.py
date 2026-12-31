@@ -228,6 +228,8 @@ class RobotWorldModelObjective:
         actions: torch.Tensor,
         contexts: torch.Tensor | None,
         target: torch.Tensor,
+        *,
+        weights: torch.Tensor | None = None,
     ) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor, torch.Tensor]:
         """Compile the full autoregression and backward without masked indexing."""
         predictions = []
@@ -250,7 +252,10 @@ class RobotWorldModelObjective:
             if self.error_weights:
                 if len(self.error_weights) != error.shape[-1]:
                     raise ValueError("Error weights must match the increment width")
-                weighted = (per_feature * error.new_tensor(self.error_weights)).mean(-1)
+                # Capture callers stage these constants on the device before recording.
+                if weights is None:
+                    weights = error.new_tensor(self.error_weights)
+                weighted = (per_feature * weights).mean(-1)
             else:
                 weighted = squared
             count = actions.shape[0] * (

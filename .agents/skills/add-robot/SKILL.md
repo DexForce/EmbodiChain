@@ -187,6 +187,12 @@ component selects the robot, declares additional independent sensors, and maps s
 logical resources/endpoints/capabilities/commands into `skill_profile`.
 Do not copy those semantic declarations into the robot class.
 
+If the user also wants to register a runnable policy for the robot in
+`embodichain list-robot`, `embodichain playground`, or DexPilot MCP, keep
+`RobotCfg` untouched and add a pure-metadata entry pointing `robot.robot_id` to
+the robot's catalog ID in `extensions/src/embodichain/extensions/models/policy/_catalog.py`
+(see `docs/source/guides/policy_playground.md#register-robot-policy`).
+
 ## Common Mistakes
 
 | Mistake | Fix |

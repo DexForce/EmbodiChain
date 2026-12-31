@@ -22,34 +22,28 @@ from embodichain.lab.sim.cfg import DefaultPhysicsCfg, RigidObjectCfg
 from embodichain.lab.sim.shapes import CubeCfg
 
 
-def run() -> None:
-    sim = SimulationManager(
-        SimulationManagerCfg(
-            headless=True,
-            physics_cfg=DefaultPhysicsCfg(device="cpu", physics_dt=0.01),
+def drop_cube(sim: SimulationManager) -> float:
+    cube = sim.add_rigid_object(
+        RigidObjectCfg(
+            uid="cube",
+            shape=CubeCfg(size=[0.1, 0.1, 0.1]),
+            body_type="dynamic",
+            init_pos=(0.0, 0.0, 0.5),
         )
     )
-    try:
-        cube = sim.add_rigid_object(
-            RigidObjectCfg(
-                uid="cube",
-                shape=CubeCfg(size=[0.1, 0.1, 0.1]),
-                body_type="dynamic",
-                init_pos=(0.0, 0.0, 0.5),
-            )
-        )
-        sim.prepare()
-        for _ in range(100):
-            sim.update(step=1)
-    finally:
-        sim.destroy(exit_process=False)
+    sim.prepare()
+    for _ in range(100):
+        sim.update(step=1)
+    return cube.get_local_pose()[0, 2].item()
 
 
-try:
-    run()
-finally:
-    # Flush after run() releases its local scene/object references.
-    SimulationManager.flush_cleanup_queue()
+cfg = SimulationManagerCfg(
+    headless=True,
+    physics_cfg=DefaultPhysicsCfg(device="cpu", physics_dt=0.01),
+)
+with SimulationManager(cfg) as sim:
+    height = drop_cube(sim)
+print(f"Final cube height = {height:.3f} m")
 ```
 
 To run this same scene with Newton, import `NewtonPhysicsCfg` and replace the

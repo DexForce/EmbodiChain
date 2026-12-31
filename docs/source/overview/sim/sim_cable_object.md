@@ -46,7 +46,7 @@ in environment zero for one outer update.
 from embodichain.lab.sim import SimulationManager, SimulationManagerCfg
 from embodichain.lab.sim.cfg import CableObjectCfg, NewtonPhysicsCfg, RenderCfg
 
-sim = SimulationManager(
+with SimulationManager(
     SimulationManagerCfg(
         headless=True,
         num_envs=2,
@@ -58,8 +58,7 @@ sim = SimulationManager(
         ),
         render_cfg=RenderCfg(renderer="no-render"),
     )
-)
-try:
+) as sim:
     cable = sim.add_cable_object(
         CableObjectCfg(
             uid="wire",
@@ -73,9 +72,6 @@ try:
     cable.set_force([0.0, 0.1, 0.0], segment_index=-1, env_ids=[0])
     sim.update(step=1, render_final_step=False)
     sim.reset_objects_state(env_ids=[0])
-finally:
-    sim.destroy(exit_process=False)
-    SimulationManager.flush_cleanup_queue()
 ```
 
 ## Segment state and loads
@@ -98,6 +94,21 @@ per selected environment. Negative segment indices count from the tip.
 Loads clear automatically after the next outer update. Call
 `clear_wrenches(env_ids=...)` to discard pending loads before that update.
 
+## Permanent bending
+
+For composed DexUni, set `CablePhysicsCfg.plasticity` to
+`CablePlasticityCfg(dahl_eps_max=0.18, dahl_tau=0.025)`. The first value
+sets the angular hysteresis envelope. The second is a positive strain scale.
+An explicit zero envelope keeps that cable elastic even when the scene
+enables Dahl history. Omitting the block inherits the solver settings.
+The same fields may be provided in a sparse USD cable override.
+
+Run `python -m examples.sim.plasticity.wire_bending` to compare two clamped
+cables after the same torque pulse. The reported displacement is the lateral
+motion of the last segment's center. Add `--video output/wire.mp4` to record
+the native camera view, `--headless` for measurements only, or `--no-graph`
+to step directly.
+
 ## State writes and reset
 
 To initialize a perturbed cable after a scene reset, edit the selected
@@ -112,7 +123,15 @@ are preserved. Contact measurements become current after another physics
 update.
 
 `cable.reset(env_ids=...)` restores that cable's creation state and clears
-its loads. For an episode reset including attached robots, other physical
+its loads and Dahl history while leaving other cables intact. Each welded
+endpoint must still match its original fixed frame. If the parent moved,
+restore the attachment first or reset the entire environment. A conflicting
+attachment rejects the selection before the first state change.
+Pass unique row indices as a one-dimensional integer tensor or sequence.
+For example, `cable.reset(env_ids=[3, 0])` reuses the bound cable batch.
+An empty selection leaves all replicas untouched.
+
+For an episode reset including attached robots, other physical
 assets, targets, and supported controls, call
 `sim.reset_objects_state(env_ids=...)`. This path resets all physical
 assets in the selected environments together. Runtime material changes are

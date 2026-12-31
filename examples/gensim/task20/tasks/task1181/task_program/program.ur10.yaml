@@ -1,0 +1,298 @@
+program_id: gensim_task1181_ur10
+instruction: Place the empty brown paper cup on the larger light blue rectangular serving mat on the left; this serving mat is distinct from the bottle mat and the utensil mat. Then use the right arm to hand the blue bottle to the left arm, and use the left arm to place and release it on the bottle mat beside the cup. Next,
+  use the right arm to hand the wooden spoon to the left arm, and use the left arm to place and release it on the utensil mat.
+targets:
+  step_02__call_02__staging_target:
+    values:
+    - position: [-0.01, 0.15, 0.834304576716]
+      quaternion_xyzw: [0.0, 0.0, -0.7071067811865475, 0.7071067811865476]
+  step_04__call_02__staging_target:
+    values:
+    - position: [0.09, 0.285, 0.834304576716]
+      quaternion_xyzw: [0.0, 0.0, -0.1305261922200516, 0.9914448613738104]
+  spoon_settle_heading:
+    values:
+    - position: [0.32, -0.045, 1.06]
+      quaternion_xyzw: [0.0, 0.0, -0.7071067811865475, 0.7071067811865476]
+  spoon_pad_final:
+    entity: utensil_pad_001
+    frame: world_axes
+    position: [0.0, 0.0, 0.055]
+    quaternion_xyzw: [0.0, 0.0, -0.7071067811865475, 0.7071067811865476]
+program:
+- segment: step_01__call_01
+  instruction: Pick up cup_001.
+  steps:
+    pick:
+      object: cup_001
+      resources:
+        primary: left
+      grasp: cup_001_grasp
+  contract:
+    outcomes:
+    - kind: call_effect
+      ref: 0
+      assurance: verified
+- segment: step_01__call_02
+  instruction: Place cup_001.
+  steps:
+    place_relative:
+      object: cup_001
+      reference: mat_001
+      relation: 'on'
+      resources:
+        primary: left
+  contract:
+    outcomes:
+    - kind: call_effect
+      ref: 0
+      assurance: verified
+    - kind: validator
+      ref: 0
+  validators:
+  - object_near_relative_target:
+      object: cup_001
+      reference: mat_001
+      displacement: [0.0, 0.0, 0.011727850758470599]
+      position_tolerance: 0.1
+- segment: step_01__call_03
+  instruction: Park left.
+  steps:
+    park:
+      resources:
+        primary: left
+  contract:
+    outcomes:
+    - kind: call_effect
+      ref: 0
+      assurance: projected
+    - kind: validator
+      ref: 0
+    - kind: post_policy
+      ref: 0
+  post:
+  - wait_stable:
+      entity: cup_001
+      preset: gen_sim.step_01__call_02.stable.park
+  validators:
+  - object_near_relative_target:
+      object: cup_001
+      reference: mat_001
+      displacement: [0.0, 0.0, 0.011727850758470599]
+      position_tolerance: 0.1
+- segment: step_02__call_01
+  instruction: Pick up bottle_001.
+  steps:
+    axis_align:
+      object: bottle_001
+      resources:
+        primary: right
+  contract:
+    outcomes:
+    - kind: call_effect
+      ref: 0
+      assurance: verified
+- segment: step_02__call_02__staging
+  instruction: Move the held bottle_001.
+  steps:
+    registered:
+      call_id: simulation.move_held_object
+      arguments:
+        object: bottle_001
+        target: step_02__call_02__staging_target
+      resources:
+        primary: right
+  contract:
+    outcomes:
+    - kind: call_effect
+      ref: 0
+      assurance: verified
+- segment: step_02__call_02
+  instruction: Hand over bottle_001.
+  steps:
+    hand_over:
+      object: bottle_001
+      resources:
+        source: right
+        destination: left
+  contract:
+    outcomes:
+    - kind: call_effect
+      ref: 0
+      assurance: verified
+- segment: step_02__right_park
+  instruction: Park right.
+  steps:
+    park:
+      resources:
+        primary: right
+  contract:
+    outcomes:
+    - kind: call_effect
+      ref: 0
+      assurance: projected
+- segment: step_03__call_01
+  instruction: Place bottle_001.
+  steps:
+    place_relative:
+      object: bottle_001
+      reference: bottle_pad_001
+      relation: 'on'
+      resources:
+        primary: left
+  contract:
+    outcomes:
+    - kind: call_effect
+      ref: 0
+      assurance: verified
+    - kind: validator
+      ref: 0
+  validators:
+  - object_near_relative_target:
+      object: bottle_001
+      reference: bottle_pad_001
+      displacement: [0.0, 0.0, 0.01152566737961024]
+      position_tolerance: 0.1
+- segment: step_03__call_02
+  instruction: Park left.
+  steps:
+    park:
+      resources:
+        primary: left
+  contract:
+    outcomes:
+    - kind: call_effect
+      ref: 0
+      assurance: projected
+    - kind: post_policy
+      ref: 0
+  post:
+  - wait_stable:
+      entity: bottle_001
+      preset: gen_sim.step_03__call_01.stable.park
+- segment: step_04__call_01
+  instruction: Pick up spoon_001.
+  steps:
+    axis_align:
+      object: spoon_001
+      resources:
+        primary: right
+  contract:
+    outcomes:
+    - kind: call_effect
+      ref: 0
+      assurance: verified
+- segment: step_04__call_02__staging
+  instruction: Move the held spoon_001.
+  steps:
+    registered:
+      call_id: simulation.move_held_object
+      arguments:
+        object: spoon_001
+        target: step_04__call_02__staging_target
+      resources:
+        primary: right
+  contract:
+    outcomes:
+    - kind: call_effect
+      ref: 0
+      assurance: verified
+- segment: step_04__call_02
+  instruction: Hand over spoon_001.
+  steps:
+    hand_over:
+      object: spoon_001
+      resources:
+        source: right
+        destination: left
+  contract:
+    outcomes:
+    - kind: call_effect
+      ref: 0
+      assurance: verified
+- segment: step_04__right_park
+  instruction: Park right.
+  steps:
+    park:
+      resources:
+        primary: right
+  contract:
+    outcomes:
+    - kind: call_effect
+      ref: 0
+      assurance: projected
+- segment: step_04__left_align
+  instruction: Turn the held spoon to its requested heading before the hold.
+  steps:
+    registered:
+      call_id: simulation.move_held_object
+      arguments:
+        object: spoon_001
+        target: spoon_settle_heading
+      resources:
+        primary: left
+  contract:
+    outcomes:
+    - kind: call_effect
+      ref: 0
+      assurance: verified
+    - kind: post_policy
+      ref: 0
+  post:
+  - wait_stable:
+      entity: spoon_001
+      preset: gen_sim.step_04__call_02.stable
+- segment: step_05__call_01
+  instruction: Place spoon_001.
+  steps:
+    place:
+      object: spoon_001
+      at: spoon_pad_final
+      resources:
+        primary: left
+  contract:
+    outcomes:
+    - kind: call_effect
+      ref: 0
+      assurance: verified
+    - kind: validator
+      ref: 0
+  validators:
+  - object_near_relative_target:
+      object: spoon_001
+      reference: utensil_pad_001
+      displacement: [0.0, 0.0, 0.011525667379610255]
+      position_tolerance: 0.1
+- segment: step_05__call_02
+  instruction: Park left.
+  steps:
+    park:
+      resources:
+        primary: left
+  contract:
+    outcomes:
+    - kind: call_effect
+      ref: 0
+      assurance: projected
+    - kind: post_policy
+      ref: 0
+    - kind: post_policy
+      ref: 1
+    - kind: post_policy
+      ref: 2
+    - kind: unsupported
+      ref: shared_native_support_window
+      required: false
+    - kind: unsupported
+      ref: original_full_task_native_acceptance
+      required: false
+  post:
+  - wait_stable:
+      entity: cup_001
+      preset: gen_sim.step_01__call_02.stable
+  - wait_stable:
+      entity: bottle_001
+      preset: gen_sim.step_03__call_01.stable
+  - wait_stable:
+      entity: spoon_001
+      preset: gen_sim.step_05__call_01.stable

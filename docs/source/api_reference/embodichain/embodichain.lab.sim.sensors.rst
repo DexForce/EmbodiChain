@@ -52,7 +52,7 @@ Camera
     :members:
     :inherited-members:
     :show-inheritance:
-    :exclude-members: __init__, copy, replace, to_dict, validate
+    :exclude-members: __init__, copy, replace, to_dict, validate, OffsetCfg
 
 Camera and stereo captures exclude native markers by default. Set
 ``include_visual_overlays=True`` on an explicit preview camera to include
@@ -88,7 +88,7 @@ Stereo Camera
     :members:
     :inherited-members:
     :show-inheritance:
-    :exclude-members: __init__, copy, replace, to_dict, validate
+    :exclude-members: __init__, copy, replace, to_dict, validate, OffsetCfg, ExtrinsicsCfg
 
 Contact Sensor
 --------------
@@ -101,7 +101,7 @@ Contact Sensor
     :members:
     :inherited-members:
     :show-inheritance:
-    :exclude-members: __init__, copy, replace, to_dict, validate
+    :exclude-members: __init__, copy, replace, to_dict, validate, OffsetCfg
 
 .. autoclass:: ArticulationContactFilterCfg
     :members:
@@ -204,6 +204,7 @@ interpretation belongs to ``atomic_skills.grip_evidence``, not the sensor layer.
    ContactHistory
    JointContactObservation
    JointContactObserver
+
 Use the public ``sensors.contact`` entry point for joint/contact windows.
 ``capture`` appends without publishing internal storage; ``snapshot(start=0)``
 returns owned full or incremental history. Callers retain the window generation

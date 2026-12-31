@@ -24,7 +24,8 @@ from typing import TYPE_CHECKING, Any
 import torch
 
 from embodichain.lab.differentiation import DifferentiationCfg
-from embodichain.lab._mujoco_parameters import DiffMuJoCoParamBinding
+
+from ._mujoco_parameters import DiffMuJoCoParamBinding
 from ._newton_fk import _newton_fk
 from .dynamics_view import DifferentiableDynamicsView
 
@@ -122,10 +123,6 @@ class _SceneTransition:
                 "Differentiable Gym transitions currently require rigid scenes."
             )
         if cfg.mode == "kinematics":
-            if meta["solver_type"] != "semi_implicit":
-                raise ValueError(
-                    "Functional kinematics requires the semi_implicit solver."
-                )
             self.model = sim.differentiable_runtime.model
             snapshot = scene.dynamics_snapshot()
             self.initial = self._fk(

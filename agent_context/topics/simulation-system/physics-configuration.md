@@ -16,6 +16,11 @@ config device. Omission preserves the backend default. Environment tensors
 use `sim.device`; `gpu_id` selects the render GPU and fills an unindexed CUDA
 device, not a separate environment tensor device.
 
+Native threading is internal to the manager. When converting to
+`dexsim.WorldConfig`, retain DexSim's default thread mode and set
+`cpu_num=1` for both backends. The native zero value selects an automatic
+CPU budget. These settings do not configure Newton solver parallelism.
+
 `DefaultPhysicsCfg.cache_material` controls native material reuse.
 `DefaultPhysicsCfg.num_substeps` divides each manager physics interval into
 native integration steps (default one). Manager time, control/observer intervals
@@ -56,15 +61,20 @@ there is no separate DFSPH solver family. Composed robot presets select
 `newton_dexunicha` before the portable Newton and default presets. Gradient mode
 requires an explicit `semi_implicit` solver, composed DexUni with an enabled MuJoCo
 adjoint, or a direct/named provider supporting the requested gradient mode.
+Sleeping remains opt-in. Forward DexUni accepts `mujoco_options.enable_sleeping`
+and optional `nvmax_buckets`. Articulation `root_props.newton_sleep_policy`
+sets per-tree eligibility without enabling the solver feature. Preserve the
+source policy when omitted. Pure MuJoCo contact and inertia writes wake
+affected worlds when their ownership is known.
 For CUDA `pure_mujoco`, pair `requires_grad=True` with a
 native `MuJoCoAdjointCfg` or its field mapping under `solver_cfg.adjoint`
 (defaulting to `mesh_contact_mode="manifold"` and
 `unsupported_pair_policy="warn"`; set `mujoco_options.enable_multiccd=True`
 for non-plane convex mesh pairs, and keep native MuJoCo contacts,
-`update_data_interval=1`, and dense `nv <= 60`).
-`NewtonPhysicsCfg` aligns `mujoco_options.njmax` to 16 rows so the dense
-constraint arrays share a stride across worlds. Size it explicitly for large
-scenes. The analytic path keeps Warp model gradients off and owns its forward
+`update_data_interval=1`, and dense or CSR sparse constraints).
+DexSim sizes omitted `njmax` from topology, contact dimensions, cone and
+adjoint contact slots. Explicit budgets retain 16-row alignment.
+The analytic path keeps Warp model gradients off and owns its forward
 CUDA graph independently of Newton step capture.
 
 Functional Scene calls additionally require the provider's
@@ -119,7 +129,29 @@ settings; see [articulation adapters](articulation-adapters.md).
 diagnostics (graph status, effective VBD options, contact capacity) are read
 from `sim.spawn_result.get_solver_diagnostics()` after `prepare()`.
 
-Default owns native rigid constraints, and Newton owns deformables. The manager
+`add_rigid_constraint()` returns a stable scene-owned batch across any two
+distinct owners (rigid-to-rigid, articulation-to-rigid, or
+articulation-to-articulation). The shared
+`objects/constraint.py` facade owns activation masks, initial and live frames
+and selected reset. `attach()` captures `inv(T_B) @ T_A @ frame_A`, while
+`enable()` restores the declared target. Legacy create activates selected rows
+and preserves the first configuration's reset default. Only fully released
+on-demand pairs can reuse a name for different endpoints or Newton solver
+parameters. `destroy()` unregisters
+through the manager. Both backends restore configured activation (default off)
+when either endpoint resets.
+`objects/backends/constraint/` owns native view writes. Default manages arena
+joints and ignores `newton_solref`/`newton_solimp`. Composed non-gradient
+DexUni requires both endpoints in the dynamic MuJoCo partition and forwards
+optional `newton_solref`/`newton_solimp` to `add_equality_weld()`.
+`spawn/constraints.py` reserves template rows before
+replication, verifies the solver projection and coalesces notifications before
+stepping. A new pair after prepare requires a mutable model rebuild. Rebind
+replays live frames and configured `solref`/`solimp`. A failed weld mapping
+invalidates the views until the
+next successful bind. Generic USD `ConstraintDesc` remains Default-only.
+
+The manager
 rechecks contact support after Newton solver resolution. DexUni requires
 per-row `ContactBuffer` quantity validity. DexUni MJMPM uses particle contact
 impulses as its contact interface. SDK builds with CPU MuJoCo contact reporting
@@ -170,6 +202,11 @@ capture must preserve replication collision filters while filling mass/COM.
 COM adapters follow the [quaternion boundary](simulation-system.md#quaternion-and-pose-convention).
 
 ## Geometry and contact policy
+
+Static Newton terrain uses `MeshCollisionCfg(approximation="heightfield",
+heightfield_resolution=...)`. The collision adapter must fetch the cooked
+height grid and native cell diagonals. Source triangles and render geometry
+cannot stand in for that surface.
 
 `MeshCfg.collision` owns collision approximation and cooking, including Newton
 SDF/hydroelastic settings. The strategy is explicit, not inferred from numeric

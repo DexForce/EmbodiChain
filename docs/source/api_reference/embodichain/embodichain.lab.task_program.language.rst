@@ -2,8 +2,10 @@ embodichain.lab.task_program.language
 =====================================
 
 .. automodule:: embodichain.lab.task_program.language
+   :no-autosummary:
    :members:
    :undoc-members:
+   :exclude-members: SegmentContractCfg, SegmentEvidenceCfg, ConditionValidatorCfg
 
    Task Program source is represented by executable-free schema values. The
    same package owns strict JSON/YAML decoding, reference validation, bounded
@@ -21,6 +23,13 @@ embodichain.lab.task_program.language
       MoveHeldObjectCfg
       HoldPostCfg
       NormalizedTaskProgram
+      REGISTERED_CALL_SHORTHANDS
+      SCHEMA_KINDS
+      build_task_program_json_schema
+      dump_concise_yaml
+      migrate_deployment_dict
+      migrate_integration_dict
+      migrate_program_dict
       normalize_task_program
       HandOverCfg
       InvokeCfg
@@ -34,6 +43,7 @@ embodichain.lab.task_program.language
       RepeatCfg
       SceneReferenceRole
       SegmentCfg
+      ConditionValidatorCfg
       SegmentContractCfg
       SegmentEvidenceCfg
       SequenceCfg
@@ -66,13 +76,21 @@ These exported values describe configuration paths and reference categories.
 .. autodata:: SceneReferenceRole
 
 Authoring and effective call contracts
--------------------------------------
+--------------------------------------
 
 The normalizer expands shorthand into the same strict AST and retains original
 source locations. Deployment catalogs supply Demo Skill aliases and effective
 argument contracts; normalization never constructs a simulator.
 
 .. automodule:: embodichain.lab.task_program.language.authoring
+   :members:
+   :no-index:
+
+.. automodule:: embodichain.lab.task_program.language.json_schema
+   :members:
+   :no-index:
+
+.. automodule:: embodichain.lab.task_program.language.migrate
    :members:
    :no-index:
 

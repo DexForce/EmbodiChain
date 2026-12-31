@@ -330,12 +330,12 @@ def main() -> None:
                 "Online Sim pouring failed physical qualification; inspect validation.json."
             )
     finally:
-        for writer in writers:
-            writer.close()
-        robot = cup = camera = engine = measurement_env = None
-        sim.destroy(exit_process=False)
-        del sim
-        SimulationManager.flush_cleanup_queue()
+        try:
+            for writer in writers:
+                writer.close()
+            robot = cup = camera = engine = measurement_env = None
+        finally:
+            sim.close()
 
 
 if __name__ == "__main__":

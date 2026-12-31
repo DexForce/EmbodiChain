@@ -193,6 +193,170 @@ def test_optimizer_incompatibility_rejected_before_model_mutation():
             )
 
 
+@pytest.mark.parametrize(
+    "optimizer_type,kwargs",
+    [
+        (torch.optim.AdamW, {"amsgrad": True}),
+        (torch.optim.RMSprop, {"momentum": 0.5, "centered": True}),
+    ],
+)
+def test_checkpoint_allows_lazy_parameters_but_checks_initialized_slots(
+    optimizer_type, kwargs
+):
+    model = torch.nn.Linear(2, 1)
+    optimizer = optimizer_type(model.parameters(), **kwargs)
+    learner = SupervisedLearner(model, Regression(), optimizer)
+    model.weight.grad = torch.ones_like(model.weight)
+    optimizer.step()
+    saved = copy.deepcopy(learner.state_dict())
+    # The bias has no gradients yet. Older Adam checkpoints store a numeric step.
+    weight, bias = saved["optimizer"]["param_groups"][0]["params"]
+    slots = saved["optimizer"]["state"][weight]
+    assert bias not in saved["optimizer"]["state"]
+    slots["step"] = 1
+    learner.validate_state_dict(saved)
+    for key in tuple(slots):
+        item = slots.pop(key)
+        with pytest.raises(ValueError, match=key):
+            learner.validate_state_dict(saved)
+        slots[key] = item
+    saved["model"]["weight"].add_(1)
+    before = copy.deepcopy(learner.state_dict())
+    for bad in (
+        None,
+        torch.tensor([1.0]),
+        torch.tensor(float("nan")),
+        float("inf"),
+        -1,
+        0.5,
+    ):
+        slots["step"] = bad
+        with pytest.raises(ValueError, match="step"):
+            learner.load_state_dict(saved)
+        torch.testing.assert_close(model.state_dict(), before["model"])
+        torch.testing.assert_close(optimizer.state_dict(), before["optimizer"])
+
+
+@pytest.mark.skipif(not hasattr(torch.optim, "Muon"), reason="Requires Muon")
+def test_named_optimizer_migration_preserves_legacy_layout_and_rejects_drift():
+    from embodichain.learning.optim import HiddenMuon, bind_parameters
+
+    def learner(*, bind_first=False):
+        model = torch.nn.Sequential(*(torch.nn.Linear(2, 2) for _ in range(3)))
+        adam = torch.optim.Adam(model.parameters())
+        if bind_first:
+            bind_parameters(model, adam)
+        optimizer = HiddenMuon([model], adam)
+        if not bind_first:
+            bind_parameters(model, optimizer)
+        return SupervisedLearner(model, Regression(), optimizer)
+
+    source = learner(bind_first=True)
+    source.update(SupervisedBatch(torch.ones(2, 2), torch.zeros(2, 2)))
+    state = source.state_dict()
+    assert state["optimizer_type"] == (
+        "embodichain.extensions.tasks.locomotion.tracking._training.learning.optimizers.HiddenMuon"
+    )
+    target = learner()
+    before = copy.deepcopy(target.state_dict())
+    target.validate_state_dict(state)
+    for field in ("params", "param_names", "betas"):
+        bad = copy.deepcopy(state)
+        group = bad["optimizer"]["param_groups"][1]
+        group[field] = group[field][::-1]
+        with pytest.raises(ValueError, match="optimizer"):
+            target.load_state_dict(bad)
+    bad = copy.deepcopy(state)
+    index = bad["optimizer"]["param_groups"][1]["params"][0]
+    del bad["optimizer"]["state"][index]["exp_avg_sq"]
+    with pytest.raises(ValueError, match="exp_avg_sq"):
+        target.load_state_dict(bad)
+    legacy = copy.deepcopy(state)
+    slots = legacy["optimizer"]["state"][index]
+    slots["step"] = -1
+    with pytest.raises(ValueError, match="step"):
+        target.load_state_dict(legacy)
+    torch.testing.assert_close(target.model.state_dict(), before["model"])
+    assert target.num_updates == 0 and not target.optimizer.state
+    slots["step"] = 1
+    target.load_state_dict(legacy)
+    torch.testing.assert_close(target.model.state_dict(), state["model"])
+    torch.testing.assert_close(
+        target.optimizer.state_dict()["state"], state["optimizer"]["state"]
+    )
+    assert target.num_updates == 1
+    target.validate_state_dict(
+        dict(state, optimizer_type="embodichain.learning.optim.muon.HiddenMuon")
+    )
+    with pytest.raises(ValueError, match="optimizer type"):
+        target.validate_state_dict(dict(state, optimizer_type="other.HiddenMuon"))
+
+
+@pytest.mark.skipif(not hasattr(torch.optim, "Muon"), reason="Requires Muon")
+def test_named_fused_adam_preserves_order_and_stays_eager_on_cpu():
+    from embodichain.learning.optim import HiddenMuon, enable_muon_graph
+
+    model = torch.nn.Sequential(*(torch.nn.Linear(2, 2) for _ in range(4)))
+    adam = torch.optim.Adam(reversed(list(model.named_parameters())), fused=True)
+    original = copy.deepcopy(adam.state_dict())
+    optimizer = HiddenMuon([model], adam)
+    muon, other = optimizer.param_groups
+    assert muon["param_names"] == ["1.weight", "2.weight"]
+    names = dict(model.named_parameters())
+    assert other["param_names"] == [
+        n for n in reversed(names) if n not in muon["param_names"]
+    ]
+    for group in optimizer.param_groups:
+        assert all(
+            names[n] is p
+            for n, p in zip(group["param_names"], group["params"], strict=True)
+        )
+    enable_muon_graph(optimizer)
+    for _ in range(2):
+        for param in model.parameters():
+            param.grad = torch.ones_like(param)
+        optimizer.step()
+    assert optimizer.graph_status.startswith("eager")
+    assert optimizer.state[model[0].bias]["step"] == 2
+    assert adam.state_dict() == original
+
+
+def test_named_adam_one_cycle_resumes_scheduled_beta_and_checks_static_beta(tmp_path):
+    from embodichain.learning.optim import bind_parameters
+
+    def cycling(path):
+        trainer = build(path)
+        learner = trainer.learner
+        bind_parameters(learner.model, learner.optimizer)
+        trainer.scheduler = torch.optim.lr_scheduler.OneCycleLR(
+            learner.optimizer, max_lr=0.01, total_steps=trainer.cfg.total_updates
+        )
+        return trainer
+
+    first = cycling(tmp_path / "first")
+    first.fit(stop_after=1)
+    first.save(tmp_path / "step1.pt")
+    first.fit(stop_after=2)
+    resumed = cycling(tmp_path / "resumed")
+    bad = torch.load(tmp_path / "step1.pt", weights_only=False)["learner"]
+    group = bad["optimizer"]["param_groups"][0]
+    group["betas"] = (group["betas"][0], 0.8)
+    with pytest.raises(ValueError, match="betas"):
+        resumed.learner.load_state_dict(bad)
+    resumed.resume(tmp_path / "step1.pt")
+    resumed.fit(stop_after=2)
+    torch.testing.assert_close(
+        resumed.learner.model.state_dict(),
+        first.learner.model.state_dict(),
+        rtol=0,
+        atol=0,
+    )
+    actual = resumed.learner.optimizer.state_dict()
+    expected = first.learner.optimizer.state_dict()
+    assert actual["param_groups"] == expected["param_groups"]
+    torch.testing.assert_close(actual["state"], expected["state"], rtol=0, atol=0)
+
+
 def test_source_identity_retains_key_and_container_types():
     value = torch.ones(2, 1)
     trees = [{1: value}, {"1": value}, (value,), [value]]

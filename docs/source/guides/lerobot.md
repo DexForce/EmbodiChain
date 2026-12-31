@@ -1,4 +1,5 @@
-# Using EmbodiChain with LeRobot
+(using-embodichain-with-lerobot)=
+# LeRobot
 
 EmbodiChain integrates LeRobot for demonstration datasets and official ACT
 imitation learning. The bundled visual PushCube workflow collects Franka
@@ -11,15 +12,15 @@ The repository's `pyproject.toml` selects dependencies by Python version:
 
 | Workflow | Python | LeRobot |
 | --- | --- | --- |
-| Core collection with the older dependency profile | 3.10 / 3.11 | 0.4.4 |
-| Official ACT collection, training and simulation evaluation | 3.12 workflow | `lerobot[training]==0.6.1` |
+| Core collection with the older dependency profile | 3.11 | 0.4.4 |
+| Official ACT collection, training and simulation evaluation | 3.12 workflow | `lerobot[training]==0.7.1` |
 | Standalone offline export without EmbodiChain | >=3.12 | `lerobot[dataset]==0.6.1` |
 
 Follow {doc}`/quick_start/install` for the simulator installation and the
 [ACT example](https://github.com/DexForce/EmbodiChain/blob/main/examples/learning/act/README.md)
 for its CUDA/PyTorch profile. Do not upgrade only LeRobot inside the older
 profile: Python, Torch, TorchVision and TorchCodec constraints must agree.
-Dataset storage version (v3.0) is separate from the library version (0.6.1).
+Dataset storage version (v3.0) is separate from the library version for each workflow.
 
 ## Collect, train and evaluate ACT
 

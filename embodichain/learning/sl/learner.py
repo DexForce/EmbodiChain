@@ -28,8 +28,9 @@ import torch.distributed as dist
 from torch import nn
 from torch.nn.parallel import DistributedDataParallel
 
+from embodichain.learning.optim.parameter_groups import validate_parameter_groups
 from .distributed import _DistributedContext
-from .types import SupervisedBatch, SupervisedObjective
+from .types import LossResult, SupervisedBatch, SupervisedObjective
 
 __all__ = ["SupervisedLearner"]
 
@@ -132,20 +133,8 @@ class SupervisedLearner:
             return self._distributed_update(batch, context)
         self.model.train()
         self.optimizer.zero_grad(set_to_none=True)
-        parameter = next(self.model.parameters())
-        autocast = (
-            torch.autocast(parameter.device.type, dtype=self.amp_dtype)
-            if self.amp_dtype is not None
-            else nullcontext()
-        )
         with self.numerical_context():
-            with autocast:
-                result = self.objective.compute_loss(self.model, batch)
-            if result.loss.ndim != 0:
-                raise ValueError("A supervised objective must return a scalar loss")
-            if not math.isfinite(float(result.weight)) or result.weight <= 0:
-                raise ValueError("Objective weight must be finite and positive")
-            result.loss.backward()
+            result = self._loss_and_backward(batch)
             parameters = list(self.model.parameters())
             if self.clip_grad is not None:
                 norm = self.clip_grad(parameters, self.max_grad_norm)
@@ -177,6 +166,23 @@ class SupervisedLearner:
             num_updates=self.num_updates,
         )
         return metrics
+
+    def _loss_and_backward(self, batch: SupervisedBatch) -> LossResult:
+        """Compute local gradients separately from clipping and committing the update."""
+        device = next(self.model.parameters()).device
+        autocast = (
+            torch.autocast(device.type, dtype=self.amp_dtype)
+            if self.amp_dtype is not None
+            else nullcontext()
+        )
+        with autocast:
+            result = self.objective.compute_loss(self.model, batch)
+        if result.loss.ndim != 0:
+            raise ValueError("A supervised objective must return a scalar loss")
+        if not math.isfinite(float(result.weight)) or result.weight <= 0:
+            raise ValueError("Objective weight must be finite and positive")
+        result.loss.backward()
+        return result
 
     def _distributed_update(
         self, batch: SupervisedBatch, context: _DistributedContext
@@ -282,6 +288,13 @@ class SupervisedLearner:
                 "Optimizer parameters must belong to the learner model"
             ) from error
 
+    def _optimizer_types(self) -> tuple[str, str]:
+        cls = type(self.optimizer)
+        current = f"{cls.__module__}.{cls.__qualname__}"
+        # A moved optimizer can retain its original wire name. Subclasses must
+        # opt in explicitly so a distinct implementation never inherits the alias.
+        return cls.__dict__.get("checkpoint_type", current), current
+
     def state_dict(self) -> dict[str, Any]:
         """Return model, optimizer and committed update state.
 
@@ -291,7 +304,7 @@ class SupervisedLearner:
         return {
             "model": self.model.state_dict(),
             "optimizer": self.optimizer.state_dict(),
-            "optimizer_type": f"{type(self.optimizer).__module__}.{type(self.optimizer).__qualname__}",
+            "optimizer_type": self._optimizer_types()[0],
             "optimizer_layout": self._optimizer_layout(),
             "num_updates": self.num_updates,
         }
@@ -302,12 +315,19 @@ class SupervisedLearner:
         Args:
             state: State produced by :meth:`state_dict`.
         """
-        self._validate_state_dict(state)
+        self.validate_state_dict(state)
         self.model.load_state_dict(state["model"])
         self.optimizer.load_state_dict(state["optimizer"])
         self.num_updates = state["num_updates"]
 
-    def _validate_state_dict(self, state: Mapping[str, Any]) -> None:
+    def validate_state_dict(self, state: Mapping[str, Any]) -> None:
+        """Check model, optimizer and update compatibility without changing live state.
+
+        Args:
+            state: Candidate state produced by :meth:`state_dict`.
+        """
+        if not {"model", "optimizer", "num_updates"} <= state.keys():
+            raise ValueError("Incomplete supervised learner state")
         current = self.model.state_dict()
         saved = state["model"]
         if current.keys() != saved.keys():
@@ -324,19 +344,11 @@ class SupervisedLearner:
         count = state["num_updates"]
         if type(count) is not int or count < 0:
             raise ValueError("Invalid committed update count")
-        optimizer_type = (
-            f"{type(self.optimizer).__module__}.{type(self.optimizer).__qualname__}"
-        )
         if (
-            state.get("optimizer_type") != optimizer_type
+            state.get("optimizer_type") not in self._optimizer_types()
             or state.get("optimizer_layout") != self._optimizer_layout()
         ):
             raise ValueError(
                 "Supervised checkpoint optimizer type or parameter layout differs"
             )
-        groups = state["optimizer"].get("param_groups", [])
-        if len(groups) != len(self.optimizer.param_groups) or any(
-            len(group.get("params", [])) != len(actual["params"])
-            for group, actual in zip(groups, self.optimizer.param_groups)
-        ):
-            raise ValueError("Supervised checkpoint optimizer parameter groups differ")
+        validate_parameter_groups(self.optimizer, state["optimizer"])

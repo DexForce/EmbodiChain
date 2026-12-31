@@ -19,6 +19,7 @@
 from __future__ import annotations
 
 from abc import abstractmethod
+from dataclasses import replace
 from typing import TYPE_CHECKING, Any, ClassVar
 
 import gymnasium as gym
@@ -201,6 +202,28 @@ class JointPositionAction(_JointAction):
             high=limits[:, 1].detach().cpu().numpy(),
             dtype=np.float32,
         )
+
+    @property
+    def descriptor(self) -> ActionTermDescriptor:
+        descriptor = super().descriptor
+        if getattr(self._env, "calibration", None) is None:
+            return descriptor
+        return replace(
+            descriptor,
+            metadata={"scale": self._scale.tolist(), "offset": self._offset.tolist()},
+        )
+
+    def process_joint_targets(self, qpos: torch.Tensor) -> None:
+        """Invert the policy transform so replay reproduces the expert positions."""
+        selected = qpos[:, self._joint_ids]
+        raw = (selected - self._offset) / self._scale
+        if not torch.allclose(
+            raw * self._scale + self._offset, selected, rtol=1e-6, atol=1e-7
+        ):
+            raise ValueError(
+                "Joint-position scale and offset cannot encode expert targets"
+            )
+        self.process_actions(raw)
 
     def process_actions(self, actions: torch.Tensor) -> None:
         self._store_raw(actions)

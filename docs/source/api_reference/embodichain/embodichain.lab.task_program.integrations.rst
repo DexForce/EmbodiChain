@@ -2,6 +2,7 @@ embodichain.lab.task_program.integrations
 =========================================
 
 .. automodule:: embodichain.lab.task_program.integrations
+   :no-autosummary:
    :members:
    :undoc-members:
    :exclude-members: TaskProgramEnvironmentAdapter, TaskProgramAdapterFactory,
@@ -461,7 +462,7 @@ owns its runtime tensors; declarations remain immutable and fingerprinted.
    :members:
 
 Declaration-only lowerer validation
-----------------------------------
+-----------------------------------
 
 Factories may implement ``RegisteredSemanticLowererSceneValidator`` to reject
 missing or ambiguous references against the immutable scene manifest during

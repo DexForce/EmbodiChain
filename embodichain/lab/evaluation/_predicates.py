@@ -26,7 +26,9 @@ from embodichain.compute._evaluation import (
     _corners_in_frame,
     _evaluation_pose_matrix,
     _inside_region,
+    _measure_axial_insertion,
     _measure_lift,
+    _measure_planar_parallel,
     _measure_relative_position,
     _measure_upright,
     _speeds_within,
@@ -363,17 +365,79 @@ def _relative_params(params):
     }
 
 
-def _relative_predicate(arguments, params):
+def _frame_pair(arguments):
     import torch
 
     pose, reference = arguments["pose"], arguments["reference"]
+    if pose.ndim != 2 or pose.shape[1] != 7 or pose.shape != reference.shape:
+        raise ValueError("Expected two matching batches of XYZ and XYZW frames.")
     dtype = torch.promote_types(pose.dtype, reference.dtype)
-    return _relative_position(
+    if not dtype.is_floating_point:
+        dtype = torch.get_default_dtype()
+    return (
         _evaluation_pose_matrix(pose.to(dtype)),
         _evaluation_pose_matrix(reference.to(dtype)),
-        pose.new_tensor(params["offset"], dtype=dtype),
+    )
+
+
+def _relative_predicate(arguments, params):
+    pose, reference = _frame_pair(arguments)
+    return _relative_position(
+        pose,
+        reference,
+        pose.new_tensor(params["offset"]),
         params["tolerances"],
         parent_axes=params["parent_axes"],
+    )
+
+
+def _angle_limit(params):
+    limit = _finite(params["maximum_angle_degrees"], "maximum_angle_degrees")
+    if not 0 < limit <= 90:
+        raise ValueError("Axis angle limit must be in (0, 90].")
+    return limit
+
+
+def _parallel_params(params):
+    _keys(params, ("maximum_angle_degrees",))
+    return {"maximum_angle_degrees": _angle_limit(params)}
+
+
+def _parallel_predicate(arguments, params):
+    valid, angle = _measure_planar_parallel(*_frame_pair(arguments))
+    return PredicateMeasurement(
+        angle <= params["maximum_angle_degrees"], valid, {"angle_degrees": angle}
+    )
+
+
+def _insertion_params(params):
+    bounds = ("minimum_depth", "maximum_depth", "maximum_radial_error")
+    _keys(params, ("tip", "mouth", "maximum_angle_degrees", *bounds))
+    limits = {key: _finite(params[key], key) for key in bounds}
+    if not 0 <= limits["minimum_depth"] <= limits["maximum_depth"]:
+        raise ValueError("Insertion depth bounds must be nonnegative and ordered.")
+    if limits["maximum_radial_error"] <= 0:
+        raise ValueError("Maximum radial error must be positive.")
+    return {
+        **limits,
+        "tip": _xyz(params["tip"], "tip"),
+        "mouth": _xyz(params["mouth"], "mouth"),
+        "maximum_angle_degrees": _angle_limit(params),
+    }
+
+
+def _insertion_predicate(arguments, params):
+    valid, depth, radial, angle = _measure_axial_insertion(
+        *_frame_pair(arguments), params["tip"], params["mouth"]
+    )
+    passed = (
+        (depth >= params["minimum_depth"])
+        & (depth <= params["maximum_depth"])
+        & (radial < params["maximum_radial_error"])
+        & (angle <= params["maximum_angle_degrees"])
+    )
+    return PredicateMeasurement(
+        passed, valid, {"depth": depth, "radial_error": radial, "angle_degrees": angle}
     )
 
 
@@ -565,6 +629,26 @@ def builtin_predicates() -> PredicateRegistry:
                 ("pose", "reference"),
                 _relative_params,
                 _relative_predicate,
+                ("object_frame", "object_frame"),
+            ),
+        ),
+        (
+            "planar_parallel",
+            PredicateDefinition(
+                1,
+                ("pose", "reference"),
+                _parallel_params,
+                _parallel_predicate,
+                ("object_frame", "object_frame"),
+            ),
+        ),
+        (
+            "axial_insertion",
+            PredicateDefinition(
+                1,
+                ("pose", "reference"),
+                _insertion_params,
+                _insertion_predicate,
                 ("object_frame", "object_frame"),
             ),
         ),

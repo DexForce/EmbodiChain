@@ -1,9 +1,9 @@
 # Container qualification and published images
 
 > Historical qualification below includes Python 3.10 results from an earlier
-> dependency profile. This checkout requires Python 3.11 or newer;
-> the main CI explicitly activates Python 3.11 in the dual-profile image;
-> the public image and the internal image's interactive default use Python 3.12.
+> dependency profile. This checkout requires Python 3.11 or newer. The main
+> CPU and GPU tests use Python 3.12, matching the public image and the internal
+> image's interactive default. The documentation build uses Python 3.11.
 > The image digests and qualification runs below apply to the recorded source
 > revisions. See the [Docker locks](locks/) for this checkout's dependencies.
 
@@ -116,7 +116,7 @@ credentials were deleted.
 At that historical promotion, the main, dataset and documentation workflows
 used the formal internal tag with explicit `py311` activation, and the SDK
 matrix selected Python 3.10/3.11/3.12. The current checkout's SDK matrix selects
-Python 3.11 and 3.12; its main test job still explicitly activates `py311`.
+Python 3.11 and 3.12. The main test jobs now explicitly activate `py312`.
 
 ## DexSim build and dependency follow-up — 2026-11-09
 
@@ -127,8 +127,8 @@ the CUDA 12.8 Ubuntu 22.04 base-image digest recorded in source.
 
 ### Python distribution checks
 
-The current package requires Python `>=3.11`. The installation guide now
-lists Python 3.11/3.12, and distinguishes the `py312` interactive image default
+At this revision, the package required Python `>=3.11`. The installation guide
+listed Python 3.11/3.12 and distinguished the `py312` interactive image default
 from the main workflow's explicit `py311` activation.
 
 The DexSim wheels pinned at this revision resolved successfully with isolated pip

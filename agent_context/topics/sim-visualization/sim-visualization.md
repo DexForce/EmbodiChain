@@ -188,7 +188,7 @@ this invariant.
 | Stereo/contact sensor is absent | Current camera export accepts only `sensor_type == "Camera"`; non-mesh sensors are not exported. |
 | Browser lags or upload cost is high | Reduce scene/image/deformable FPS, select fewer environments, or lower point-cloud limits. |
 | Frame is counted as rejected | Its revision/run/node topology is stale, or dynamic vertex shape differs from the manifest. |
-| Port remains occupied during teardown | Stop Viser through `stop_visualization()`. The Web listener requires World destruction and a cleanup-queue flush. |
+| Port remains occupied during teardown | Stop Viser through `stop_visualization()`. Close the manager to release the Web listener with its World. |
 
 ## Verification
 

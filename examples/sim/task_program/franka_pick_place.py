@@ -87,6 +87,7 @@ def main() -> int:
         )
     )
     declaration = load_config(path)
+    declaration["environment"] = {"component": declaration["environment"]["newton"]}
     components = resolve_gym_components(declaration, base_dir=path.parent)
     selectors = dict(declaration["task_program"])
     if args.program is not None:
@@ -103,12 +104,9 @@ def main() -> int:
     config = components.config
     config.pop("task_program")
     config.update(headless=True, enable_sensor=False, device="cuda:0")
-    # Refine contact integration during position–velocity placement.
-    config.setdefault("physics_config", {})["num_substeps"] = 2
     cfg = config_to_cfg(config, source_path=path, _register_env=False)
     cfg.expert_trajectory = ExpertTrajectoryCfg(joint_command_mode="position_velocity")
-    sim = SimulationManager(cfg.sim_cfg, requires_native_renderer=False)
-    try:
+    with SimulationManager(cfg.sim_cfg, requires_native_renderer=False) as sim:
         robot = sim.add_robot(cfg.robot)
         for object_cfg in cfg.rigid_object:
             sim.add_rigid_object(object_cfg)
@@ -127,9 +125,6 @@ def main() -> int:
             return 0 if _run_program(host, bridge, cfg.sim_steps_per_control) else 1
         finally:
             adapter.close()
-    finally:
-        sim.destroy(exit_process=False)
-        SimulationManager.flush_cleanup_queue()
 
 
 if __name__ == "__main__":

@@ -1,0 +1,10 @@
+task_key: robosyn_item_assembly
+title: RoboSyn Connector Assembly
+summary: Align and fit the two connectors before releasing them.
+tags: [manipulation, gensim, robosyn, dual_arm, task_program]
+default_deployment: franka
+deployments:
+  franka:
+    config: task.franka.yaml
+  tianji:
+    config: task.tianji.yaml

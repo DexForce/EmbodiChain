@@ -277,8 +277,7 @@ def worker(args: argparse.Namespace) -> dict:
     finally:
         cameras.clear()
         visual = batch = world = None
-        sim.destroy(exit_process=False)
-        sim.flush_cleanup_queue()
+        sim.close()
 
 
 def source_identity() -> str:

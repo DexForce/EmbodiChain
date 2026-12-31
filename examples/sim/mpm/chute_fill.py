@@ -23,7 +23,6 @@ import json
 
 import numpy as np
 
-from embodichain.lab.sim import SimulationManager
 from embodichain.lab.visualization import (
     add_viser_args_to_parser,
     visualization_cfg_from_args,
@@ -51,8 +50,7 @@ def main() -> None:
     total_mass = scene.masses.sum(dtype=np.float64)
     visualization = visualization_cfg_from_args(args)
     headless = args.headless or visualization.backend != "none"
-    sim = scene.create_simulation(headless=headless, visualization=visualization)
-    try:
+    with scene.create_simulation(headless=headless, visualization=visualization) as sim:
         scene.add_environment(sim)
         water = scene.add_material(sim, viscosity=viscosity)
         sim.prepare()
@@ -101,9 +99,6 @@ def main() -> None:
         )
         if arrival is None or half is None:
             raise RuntimeError("Less than half the material reached the cup.")
-    finally:
-        sim.destroy(exit_process=False)
-        SimulationManager.flush_cleanup_queue()
 
 
 if __name__ == "__main__":

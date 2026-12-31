@@ -46,7 +46,19 @@ __all__ = [
     "MotionModelStart",
     "MotionModelEnv",
     "replay_motion_starts",
+    "model_error_weights",
 ]
+
+
+def model_error_weights(
+    joint_weights: tuple[float, ...], device: torch.device
+) -> tuple[float, ...] | None:
+    """Normalize joint penalties for position and velocity after the root channels."""
+    if not joint_weights:
+        return None
+    w = torch.tensor(joint_weights, device=device).clamp(0.25, 4)
+    w = w / w.mean()
+    return tuple(torch.cat((w.new_ones(12), w, w)).cpu().tolist())
 
 
 @dataclass(frozen=True)
@@ -63,14 +75,24 @@ class MotionModelStart:
 
 @torch.no_grad()
 def replay_motion_starts(
-    replay: TransitionReplay, batch_size: int, task: MotionTrackingTask
+    replay: TransitionReplay,
+    batch_size: int,
+    task: MotionTrackingTask,
+    motion: MotionLibrary | None = None,
+    *,
+    generator: torch.Generator | None = None,
 ) -> MotionModelStart:
-    """Sample usable starts with episode-padded history and preserved encoder bias."""
+    """Sample usable starts with episode-padded history and preserved encoder bias.
+
+    Pass a dedicated generator to keep the sampled starts independent of the
+    world-model window sampler. Otherwise the replay instance owns the draws.
+    """
     for _ in range(4):
         data = replay.sample_starts(
             batch_size * 4,
             task.cfg.history_steps,
             fields=("state", "context", "frame", "previous_action", "usable"),
+            generator=generator,
         )
         mask = (
             data["history_complete"]
@@ -88,10 +110,18 @@ def replay_motion_starts(
                 name: data["history"][name][indices]
                 for name in ("state", "previous_action", "context")
             }
+            reference = None
+            if task.reference_orientation_history or task.xy_feedback:
+                if motion is None:
+                    raise ValueError(
+                        "Replay history requires the original motion library"
+                    )
+                reference = motion.frame(data["history"]["frame"][indices])
             observations = task.observation(
                 unpack_robot_state(history["state"]),
                 history["previous_action"],
                 history["context"][..., 1 : 1 + task.dof],
+                reference,
             )
             return MotionModelStart(
                 start["state"],
@@ -125,16 +155,6 @@ class MotionModelEnv:
     the trainer. WM parameters/statistics are frozen by the surrounding workflow
     until all dependent backward work finishes.
     """
-
-    # Identity recoverable from a pre-strategy schema-v2 trainer checkpoint.
-    _legacy_v2_differentiation = {
-        "mode": "ndm",
-        "lifecycle": "fixed_horizon",
-        "recurrent_grad": True,
-        "terminal_batch": False,
-        "physics_params": False,
-        "signals": ["continuation", "hard_failure", "next_valid", "valid"],
-    }
 
     def __init__(
         self,
@@ -200,9 +220,15 @@ class MotionModelEnv:
         )
         self.start_provider = start_provider
         self._start: MotionModelStart | None = None
+        # Continuous previews can use views instead of six indexed copies per step.
+        offsets = self.task.cfg.future_offsets
+        self._preview_length = (
+            len(offsets) if tuple(offsets) == tuple(range(1, len(offsets) + 1)) else 0
+        )
+        self._reference_length = max(offsets) + self.cfg.horizon + 1
         self._steps = 0
-        self._generator = torch.Generator(device=self.device)
-        self._generator.manual_seed(torch.initial_seed())
+        self.generator = torch.Generator(device=self.device)
+        self.generator.manual_seed(torch.initial_seed())
         policy_dim = task.observation_dim * task.cfg.history_steps + task.goal_dim
         critic_dim = model.feature_dim + task.goal_dim + model.cfg.context_dim + 1
         self.single_observation_space = gym.spaces.Dict(
@@ -250,7 +276,7 @@ class MotionModelEnv:
     ) -> tuple[TensorDict, dict[str, Any]]:
         """Start from a replay sample, adding fresh noise to its clean history."""
         if seed is not None:
-            self._generator.manual_seed(seed)
+            self.generator.manual_seed(seed)
         if options and "starts" in options:
             self.set_starts(options["starts"])
         elif self.start_provider is not None:
@@ -268,7 +294,7 @@ class MotionModelEnv:
         self._steps = 0
         with torch.no_grad():
             offsets = torch.arange(
-                self.cfg.horizon + int(self.task.future_offsets[-1]) + 1,
+                self._reference_length,
                 device=self.device,
             )
             self._reference = self.motion.future(self.frame, offsets)
@@ -281,23 +307,20 @@ class MotionModelEnv:
             ).clamp(0, 100).float() / 100
             ref = {k: v[:, : self.cfg.horizon + 1] for k, v in self._reference.items()}
             links = self._reference_links_fn(ref)
-            if self.cfg.compile_mode is not None:
-                # Clone compiled CUDA-graph outputs so block-level graph steps
-                # (e.g. CheckpointedBPTTStrategy) cannot overwrite them in place.
-                links = LinkKinematics(
-                    position=links.position.clone(),
-                    rotation=links.rotation.clone(),
-                    linear_velocity=links.linear_velocity.clone(),
-                    angular_velocity=links.angular_velocity.clone(),
-                )
-            self._reference_links = links
+            # Own the compiled FK outputs across graph steps. Time-major storage
+            # keeps each captured frame dense, so CUDA Graph input buffers don't
+            # span the entire horizon for each of the backward pass's live steps.
+            self._reference_links = {
+                name: value.transpose(0, 1).clone(memory_format=torch.contiguous_format)
+                for name, value in vars(links).items()
+            }
         return self._refresh(), {}
 
     def _observation_noise(self, shape: torch.Size | tuple[int, ...]) -> torch.Tensor:
         if not self.cfg.observation_noise:
             return torch.zeros(shape, device=self.device)
         return (
-            torch.rand(shape, device=self.device, generator=self._generator) * 2 - 1
+            torch.rand(shape, device=self.device, generator=self.generator) * 2 - 1
         ) * self.task.noise_scale
 
     def _refresh(self, *, noise_goal: bool = True) -> TensorDict:
@@ -308,14 +331,14 @@ class MotionModelEnv:
             k: v[:, self._steps + self.task.future_offsets]
             for k, v in self._reference.items()
         }
-        clean_goal = self.task.goal(state, future)
-        goal = clean_goal
+        reference = {k: v[:, self._steps] for k, v in self._reference.items()}
+        goal, critic_goal = self.task.goals(state, reference, future)
         if noise_goal and self.cfg.goal_position_noise:
             offsets = len(self.task.cfg.future_offsets)
             split = goal.reshape(*goal.shape[:-1], offsets, goal.shape[-1] // offsets)
             noise = (
                 torch.rand(
-                    split[..., :3].shape, device=self.device, generator=self._generator
+                    split[..., :3].shape, device=self.device, generator=self.generator
                 )
                 * 2
                 - 1
@@ -327,7 +350,7 @@ class MotionModelEnv:
                 "critic": torch.cat(
                     (
                         self._features,
-                        clean_goal,
+                        critic_goal,
                         self.context,
                         self._remaining[:, self._steps, None],
                     ),
@@ -353,25 +376,19 @@ class MotionModelEnv:
             executed = (
                 action
                 + torch.randn(
-                    action.shape, device=self.device, generator=self._generator
+                    action.shape, device=self.device, generator=self.generator
                 )
                 * self.cfg.action_noise
             )
         reference = {k: v[:, index + 1] for k, v in self._reference.items()}
-        future = {
-            k: v[:, index + 1 + self.task.future_offsets]
-            for k, v in self._reference.items()
-        }
+        preview = (
+            slice(index + 2, index + 2 + self._preview_length)
+            if self._preview_length
+            else index + 1 + self.task.future_offsets
+        )
+        future = {k: v[:, preview] for k, v in self._reference.items()}
         ref_links = LinkKinematics(
-            **{
-                name: getattr(self._reference_links, name)[:, index + 1]
-                for name in (
-                    "position",
-                    "rotation",
-                    "linear_velocity",
-                    "angular_velocity",
-                )
-            }
+            **{name: value[index + 1] for name, value in self._reference_links.items()}
         )
         previous_action = action if self.cfg.clean_previous_action else executed
         noise = self._observation_noise((self.num_envs, self.task.observation_dim))
@@ -381,7 +398,7 @@ class MotionModelEnv:
                 torch.rand(
                     (self.num_envs, len(self.task.cfg.future_offsets), 3),
                     device=self.device,
-                    generator=self._generator,
+                    generator=self.generator,
                 )
                 * 2
                 - 1
@@ -454,11 +471,11 @@ class MotionModelEnv:
         setpoint, _ = self.task.control(executed, reference["q"], bias)
         predicted = self.model(state, setpoint, context, features=features)
         state_dict = unpack_robot_state(predicted)
-        observation = self.task.observation(state_dict, action, bias) + noise
+        observation = self.task.observation(state_dict, action, bias, reference) + noise
         history = torch.cat((history[:, 1:], observation[:, None]), 1)
         links = self.task.links(state_dict)
         features = self.task.features(state_dict, links)
-        goal = self.task.goal(state_dict, future)
+        goal, critic_goal = self.task.goals(state_dict, reference, future)
         policy_goal = goal
         if goal_noise is not None:
             offsets = len(self.task.cfg.future_offsets)
@@ -467,11 +484,13 @@ class MotionModelEnv:
                 (split[..., :3] + goal_noise, split[..., 3:]), -1
             ).flatten(-2)
         policy_observation = torch.cat((history.flatten(1), policy_goal), -1)
-        critic_observation = torch.cat((features, goal, context, remaining), -1)
+        critic_observation = torch.cat((features, critic_goal, context, remaining), -1)
         reward, terms = self.task.reward(
             state_dict, reference, action, previous, links, ref_links
         )
         hard, continuation = self.task.termination(state_dict, reference)
+        # The last frame earns its reward but has no successor value.
+        continuation = continuation * (remaining.squeeze(-1) > 0)
         return (
             predicted,
             history,
@@ -502,7 +521,7 @@ class MotionModelEnv:
         ), {
             "window": (id(self), self._rollout_generation),
             "steps": self._steps,
-            "rng": self._generator.get_state(),
+            "rng": self.generator.get_state(),
         }
 
     def restore_checkpoint_state(
@@ -528,7 +547,7 @@ class MotionModelEnv:
             critic,
         ) = state_tensors
         self._steps = metadata["steps"]
-        self._generator.set_state(metadata["rng"].cpu())
+        self.generator.set_state(metadata["rng"].cpu())
         self._observation = TensorDict(
             {"policy": policy, "critic": critic},
             batch_size=[self.num_envs],

@@ -18,13 +18,67 @@
 
 from __future__ import annotations
 
+from importlib.metadata import Distribution
 import importlib.util
 from pathlib import Path
 import shutil
 import sys
+from types import ModuleType
 import venv
 
 import pytest
+
+
+def _load_verifier() -> ModuleType:
+    verifier = Path(__file__).resolve().parents[2] / "docker/verify.py"
+    spec = importlib.util.spec_from_file_location("container_verify", verifier)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+def test_container_licenses_distinguish_runtime_and_framework(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    module = _load_verifier()
+
+    def install(
+        name: str, version: str, license_field: str, files: tuple[str, ...]
+    ) -> Path:
+        info = tmp_path / f"{name}.dist-info"
+        notices = info / "licenses"
+        notices.mkdir(parents=True, exist_ok=True)
+        (info / "METADATA").write_text(
+            f"Name: {name}\nVersion: {version}\n{license_field}\n"
+            + "".join(f"License-File: {file}\n" for file in files)
+        )
+        for file in files:
+            (notices / file).write_text("Fixture notice")
+        return notices
+
+    monkeypatch.setattr(
+        module,
+        "distribution",
+        lambda name: Distribution.at(tmp_path / f"{name}.dist-info"),
+    )
+    for name in ("embodichain", "embodichain-extensions"):
+        install(name, "1", "License-Expression: Apache-2.0", ("LICENSE", "NOTICE"))
+    install("dexsim-engine", "0.7.0", "License: Proprietary", ())
+    assert module._licenses()["dexsim-engine"]["license"] == "Proprietary"
+
+    install("dexsim-engine", "1", "License: Proprietary", ())
+    with pytest.raises(ValueError, match="DexSim runtime notices"):
+        module._licenses()
+    runtime = install(
+        "dexsim-engine",
+        "1",
+        "License-Expression: LicenseRef-Proprietary",
+        ("LICENSE.txt", "THIRD_PARTY_NOTICES.txt"),
+    )
+    assert module._licenses()["dexsim-engine"]["license"] == "LicenseRef-Proprietary"
+    (runtime / "THIRD_PARTY_NOTICES.txt").unlink()
+    with pytest.raises(ValueError, match="THIRD_PARTY_NOTICES"):
+        module._licenses()
 
 
 @pytest.mark.parametrize("installation", ["wheel", "missing-resource", "editable"])
@@ -34,10 +88,7 @@ def test_qualification_requires_installed_code_and_resources(
     monkeypatch: pytest.MonkeyPatch,
     capfd: pytest.CaptureFixture[str],
 ) -> None:
-    verifier = Path(__file__).resolve().parents[2] / "docker/verify.py"
-    spec = importlib.util.spec_from_file_location("container_verify", verifier)
-    module = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(module)
+    module = _load_verifier()
 
     # A small installed distribution isolates the packaging contract from the
     # heavyweight SDK. Expose pytest's dependencies explicitly: a nested venv

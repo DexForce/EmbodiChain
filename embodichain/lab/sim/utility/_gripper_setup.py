@@ -366,5 +366,4 @@ def _prepared_gripper(cfg, physics, physics_config=None):
         sim.prepare()
         yield hand
     finally:
-        sim.destroy(exit_process=False)
-        SimulationManager.flush_cleanup_queue()
+        sim.close()

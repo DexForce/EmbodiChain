@@ -114,7 +114,5 @@ class TestProfilerIntegration:
             assert data["sections"]["step"]["calls"] == 1
         finally:
             env.close()
-            import embodichain.lab.sim as om
 
-            om.SimulationManager.flush_cleanup_queue()
             gc.collect()

@@ -66,7 +66,7 @@ from embodichain.lab.sim.cfg import (
     RenderCfg,
 )
 
-sim = SimulationManager(
+with SimulationManager(
     SimulationManagerCfg(
         headless=True,
         num_envs=2,
@@ -78,8 +78,7 @@ sim = SimulationManager(
         ),
         render_cfg=RenderCfg(renderer="no-render"),
     )
-)
-try:
+) as sim:
     water = sim.add_fluid_object(
         FluidObjectCfg(
             uid="water",
@@ -93,9 +92,6 @@ try:
     sim.update(step=1, render_final_step=False)
     state = water.data.particle_state_w  # (2, water.num_particles, 6)
     water.reset(env_ids=[0])
-finally:
-    sim.destroy(exit_process=False)
-    SimulationManager.flush_cleanup_queue()
 ```
 
 ## Particle state and reset

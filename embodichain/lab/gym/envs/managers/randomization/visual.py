@@ -255,7 +255,8 @@ def randomize_camera_extrinsics(
     """
     Randomize camera extrinsic properties (position and orientation).
 
-    Behavior:
+    The perturbation depends on how the camera pose is defined.
+
     - Pose extrinsics use ``pos_range``/``euler_range`` whether the camera is
       mounted to a parent or placed directly in the arena.
     - Look-at extrinsics use ``eye_range``/``target_range``/``up_range`` and

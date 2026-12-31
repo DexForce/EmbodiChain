@@ -99,12 +99,9 @@ def make_env(device: str, *, camera: bool, save_path: Path | None = None) -> Any
 
 
 def close_env(env: Any) -> None:
-    """Close the Gym environment and drain deferred simulation cleanup."""
-    from embodichain.lab.sim import SimulationManager
-
+    """Let Gym finalize its dataset before releasing the owned simulation."""
     if env is not None:
         env.close()
-    SimulationManager.flush_cleanup_queue()
 
 
 def schema_for_env(env: Any) -> dict[str, Any]:

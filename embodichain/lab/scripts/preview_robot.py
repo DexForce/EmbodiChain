@@ -28,8 +28,6 @@ from __future__ import annotations
 
 import argparse
 import json
-import sys
-import traceback
 from collections.abc import Mapping, Sequence
 from copy import deepcopy
 from pathlib import Path
@@ -39,7 +37,7 @@ from embodichain.cli.sim import add_sim_args_to_parser
 
 if TYPE_CHECKING:
     from embodichain.lab.sim.cfg import RobotCfg
-    from embodichain.lab.sim.sim_manager import SimulationManagerCfg
+    from embodichain.lab.sim.sim_manager import SimulationManager
 
 __all__ = ["build_robot_cfg", "cli", "main"]
 
@@ -218,9 +216,8 @@ def build_robot_cfg(args: argparse.Namespace) -> RobotCfg:
 
 
 def _run_simulation(
-    args: argparse.Namespace, robot_cfg: RobotCfg, sim_cfg: SimulationManagerCfg
+    args: argparse.Namespace, robot_cfg: RobotCfg, sim: SimulationManager
 ) -> None:
-    from embodichain.lab.sim.sim_manager import SimulationManager
     from embodichain.lab.scripts._preview import (
         _publish_loaded_assets,
         _run_preview_loop,
@@ -228,71 +225,42 @@ def _run_simulation(
     )
     from embodichain.utils.logger import log_info, log_warning
 
-    sim = SimulationManager(sim_cfg)
-    try:
-        robot = sim.add_robot(cfg=robot_cfg)
-        if robot is None:
-            raise RuntimeError("Robot declaration failed.")
-        sim.prepare()
-        if (not args.headless or getattr(args, "web", False)) and not args.viser:
-            if not sim.open_viewer():
-                raise RuntimeError("The native preview window could not be opened.")
-        sim.update_gizmos()
-        controller = _setup_viser_joint_control(
-            sim, [robot], args, follow_external_targets=args.gizmo
-        )
-        _publish_loaded_assets(sim, args)
-        log_info(
-            f"Robot {robot.uid!r}: {len(robot.active_joint_ids)} independent joints; "
-            f"control parts: {tuple(robot.control_parts or {})}."
-        )
-        if args.gizmo:
-            parts = [
-                gizmo.control_part
-                for _, gizmo in sim.get_gizmo_items()
-                if gizmo.target is robot
-            ]
-            if parts:
-                log_info(
-                    f"IK Gizmo control parts: {tuple(parts)}. Native activation key: I."
-                )
-            elif not args.headless or args.viser:
-                log_warning(
-                    "No IK Gizmos are available; check control-part chain/TCP metadata and the single-environment requirement."
-                )
-        interactive = bool(
-            args.viser or getattr(args, "web", False) or not args.headless
-        )
-        if interactive:
-            log_info("Robot preview ready. Press Ctrl+C to exit.", color="green")
-        _run_preview_loop(
-            sim, controller, interactive=interactive, max_steps=args.max_steps
-        )
-    finally:
-        original_error = sys.exc_info()[1]
-        try:
-            sim.destroy(exit_process=False)
-        except Exception as error:
-            if original_error is None:
-                raise
-            log_warning(f"Preview cleanup failed after {original_error!r}: {error!r}")
-
-
-def _clear_failure_frames(error: BaseException) -> None:
-    """Release unwound native views in the primary error and chained causes."""
-    pending = [error]
-    seen: set[int] = set()
-    while pending:
-        current = pending.pop()
-        if id(current) in seen:
-            continue
-        seen.add(id(current))
-        traceback.clear_frames(current.__traceback__)
-        pending.extend(
-            chained
-            for chained in (current.__cause__, current.__context__)
-            if chained is not None
-        )
+    robot = sim.add_robot(cfg=robot_cfg)
+    if robot is None:
+        raise RuntimeError("Robot declaration failed.")
+    sim.prepare()
+    if (not args.headless or getattr(args, "web", False)) and not args.viser:
+        if not sim.open_viewer():
+            raise RuntimeError("The native preview window could not be opened.")
+    sim.update_gizmos()
+    controller = _setup_viser_joint_control(
+        sim, [robot], args, follow_external_targets=args.gizmo
+    )
+    _publish_loaded_assets(sim, args)
+    log_info(
+        f"Robot {robot.uid!r}: {len(robot.active_joint_ids)} independent joints; "
+        f"control parts: {tuple(robot.control_parts or {})}."
+    )
+    if args.gizmo:
+        parts = [
+            gizmo.control_part
+            for _, gizmo in sim.get_gizmo_items()
+            if gizmo.target is robot
+        ]
+        if parts:
+            log_info(
+                f"IK Gizmo control parts: {tuple(parts)}. Native activation key: I."
+            )
+        elif not args.headless or args.viser:
+            log_warning(
+                "No IK Gizmos are available; check control-part chain/TCP metadata and the single-environment requirement."
+            )
+    interactive = bool(args.viser or getattr(args, "web", False) or not args.headless)
+    if interactive:
+        log_info("Robot preview ready. Press Ctrl+C to exit.", color="green")
+    _run_preview_loop(
+        sim, controller, interactive=interactive, max_steps=args.max_steps
+    )
 
 
 def main(args: argparse.Namespace) -> None:
@@ -311,25 +279,8 @@ def main(args: argparse.Namespace) -> None:
     robot_cfg = build_robot_cfg(args)
     sim_cfg = _build_sim_cfg(args, headless=True)
     sim_cfg.robot_ik_gizmo = GizmoCfg() if args.gizmo else None
-    failure: BaseException | None = None
-    try:
-        _run_simulation(args, robot_cfg, sim_cfg)
-    except BaseException as error:
-        # Native views may be retained by unwound constructor/update frames.
-        # Clear those frames before draining deferred destruction outside the
-        # exception handler, retaining the original exception type and message.
-        _clear_failure_frames(error)
-        failure = error.with_traceback(None)
-    try:
-        SimulationManager.flush_cleanup_queue()
-    except BaseException as error:
-        if failure is None:
-            raise
-        from embodichain.utils.logger import log_warning
-
-        log_warning(f"Deferred preview cleanup failed after {failure!r}: {error!r}")
-    if failure is not None:
-        raise failure
+    with SimulationManager(sim_cfg) as sim:
+        _run_simulation(args, robot_cfg, sim)
 
 
 def cli(argv: Sequence[str] | None = None) -> None:

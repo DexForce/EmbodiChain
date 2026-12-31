@@ -35,6 +35,7 @@ def build_parser() -> argparse.ArgumentParser:
         description="Create and simulate a robot in SimulationManager"
     )
     add_sim_args_to_parser(parser)
+    parser.set_defaults(physics="newton")
     add_seed_arg_to_parser(parser, scope="scene XY perturbations")
     return parser
 
@@ -462,7 +463,11 @@ def main(args: argparse.Namespace | None = None) -> None:
     Initializes the simulation, creates the robot and objects, and performs the grasp and place task.
     """
     args = parse_arguments() if args is None else args
-    sim = initialize_simulation(args)
+    with initialize_simulation(args) as sim:
+        _simulate(sim, args)
+
+
+def _simulate(sim: SimulationManager, args: argparse.Namespace) -> None:
 
     robot = create_robot(sim)
     table = create_table(sim)

@@ -120,9 +120,10 @@ geometry or mass. Newton's Warp model-property updates already recompute these
 constants. Compare declared initialization protocols and effective solver options;
 equal requested tolerance or MultiCCD settings alone do not establish physics
 alignment. `PrecisionRunCfg.newton_solver` selects the Newton family
-(`mujoco_warp` or `dexuni`); omission preserves MuJoCo Warp. The demo CLI uses
-`--newton-solver`, and the matrix accepts `--newton-solvers` to compare families
-without duplicating independent reference cells. A non-Newton backend rejects
+(`mujoco_warp` or `dexuni`). Omission at the benchmark API preserves MuJoCo
+Warp. The demo CLI supplies its own family and gear algorithm defaults before
+creating the run configuration. The matrix accepts `--newton-solvers` to
+compare families without duplicating independent reference cells. A non-Newton backend rejects
 an explicit family. `PrecisionRunCfg.solver` explicitly selects a MuJoCo algorithm comparison;
 omission preserves the source setting. Source PGS gears require a distinct CG
 comparison on current MuJoCo Warp. `use_mujoco_cpu` selects a separate,
@@ -138,6 +139,11 @@ a mismatched family, or VBD/coupled dispatch cannot silently stand in for this
 contact/algorithm profile. Report grouping uses requested family/CPU identity,
 including unsuccessful cells; actual dispatch is shown independently. Every
 matrix cell owns its preparation directory.
+
+Passive probes using native MuJoCo GPU contacts retain the per-world overflow
+bits across every solver update. A valid endpoint cannot compensate for an
+earlier overflow. Without this capacity evidence the motion stays unverified.
+Keep the one-solver-step sampling interval when changing the integration loop.
 
 `embodichain.extensions.benchmarks.assembly.probes` owns independent constrained circle/square clearance oracles.
 Many-pegs endpoint seating and gear ratios do not replace those independent

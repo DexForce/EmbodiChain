@@ -23,7 +23,6 @@ from functools import wraps
 from datetime import datetime
 import logging
 import os
-import threading
 import copy
 from pathlib import Path
 import tempfile
@@ -53,6 +52,7 @@ from embodichain.lab.sim.cfg import (
     RobotCfg,
     RobotPresetCfg,
     RigidObjectCfg,
+    RigidConstraintCfg,
     VisualObjectCfg,
     RigidObjectGroupCfg,
     ArticulationCfg,
@@ -309,35 +309,36 @@ class EmbodiedEnvCfg(EnvCfg):
     instance as attributes during initialization.
 
     Key fields
+
     - **robot**: `RobotCfg | RobotPresetCfg` (required) — one portable robot
-        definition or replace-only complete alternatives selected by the active
-        physics backend.
+      definition or replace-only complete alternatives selected by the active
+      physics backend.
     - **differentiation**: Optional functional transition for DifferentiableEnv tasks.
     - **control_parts**: Optional[List[str]] — named robot parts to control. If
-        `None`, all controllable joints are used.
+      `None`, all controllable joints are used.
     - **active_joint_ids**: List[int] — explicit joint indices to use for
-        control (alternative to `control_parts`).
+      control (alternative to `control_parts`).
     - **sensor**: List[`SensorCfg`] — independent sensors. Mounted cameras
-        declared by `robot.sensors` are included in the effective sensor suite.
+      declared by `robot.sensors` are included in the effective sensor suite.
     - **light**: `EnvLightCfg` — lighting configuration (direct lights now,
-        indirect/IBL planned for future releases).
+      indirect/IBL planned for future releases).
     - **background**, **rigid_object**, **rigid_object_group**, **articulation**:
-        scene object lists for static/kinematic props, dynamic objects, grouped
-        object pools, and articulated mechanisms respectively.
+      scene object lists for static/kinematic props, dynamic objects, grouped
+      object pools, and articulated mechanisms respectively.
     - **events**: Optional manager config — event functors for startup/reset/
-        periodic randomization and scripted behaviors.
+      periodic randomization and scripted behaviors.
     - **observations**, **rewards**, **dataset**: Optional manager configs to
-        compose observation transforms, reward functors, and dataset/recorder
-        settings (auto-saving on episode completion).
+      compose observation transforms, reward functors, and dataset/recorder
+      settings (auto-saving on episode completion).
     - **extensions**: Optional[Dict[str, Any]] — arbitrary task-specific key/value
-        pairs (e.g. `success_threshold`, `control_frequency`) that are automatically
-        set on the config *and* bound to the environment instance.
+      pairs (e.g. `success_threshold`, `control_frequency`) that are automatically
+      set on the config *and* bound to the environment instance.
     - **filter_visual_rand** / **filter_dataset_saving**: booleans to disable
-        visual randomization or dataset saving for debugging purposes.
+      visual randomization or dataset saving for debugging purposes.
     - **init_rollout_buffer**: bool — when true (or when a dataset manager is
-        present and dataset saving is enabled) the environment will initialize a
-        rollout buffer matching the observation/action spaces for episode
-        recording.
+      present and dataset saving is enabled) the environment will initialize a
+      rollout buffer matching the observation/action spaces for episode
+      recording.
 
     See `EmbodiedEnv` for usage patterns and the project documentation
     for full examples showing how to declare environments from these configs.
@@ -355,6 +356,8 @@ class EmbodiedEnvCfg(EnvCfg):
     )
 
     robot: RobotCfg | RobotPresetCfg = MISSING
+    additional_robots: list[RobotCfg | RobotPresetCfg] = []
+    """Additional physical roots for an explicitly calibrated joint environment."""
 
     control_parts: list[str] | None = None
     """List of robot parts to control. If None, all controllable joints will be used. 
@@ -416,6 +419,8 @@ class EmbodiedEnvCfg(EnvCfg):
     """Fixed-count fluids owned by the physical environment component."""
     deformable_object: list[DeformableObjectCfg] = []
     """Volume and surface deformables declared before simulation preparation."""
+    rigid_constraint: list[RigidConstraintCfg] = []
+    """Fixed constraints reserved after endpoints and before scene preparation."""
     deformable_attachment: list[DeformableAttachmentCfg] = []
     """Creation-time body mounts and particle-pair seams between declared assets."""
 
@@ -619,22 +624,25 @@ class EmbodiedEnv(BaseEnv):
     """Embodied AI environment that is used to simulate the Embodied AI tasks.
 
     Core simulation components for Embodied AI environments.
+
     - sensor: The sensors used to perceive the environment, which could be attached to the agent or the environment.
     - robot: The robot which will be used to interact with the environment.
     - light: The lights in the environment, which could be used to illuminate the environment.
-        - indirect: the indirect light sources, such as ambient light, IBL, etc.
-            The indirect light sources are used for global illumination which affects the entire scene.
-        - direct: The direct light sources, such as point light, spot light, etc.
-            The direct light sources are used for local illumination which mainly affects the arena in the scene.
+
+      - indirect: the indirect light sources, such as ambient light, IBL, etc.
+        The indirect light sources are used for global illumination which affects the entire scene.
+      - direct: The direct light sources, such as point light, spot light, etc.
+        The direct light sources are used for local illumination which mainly affects the arena in the scene.
+
     - background: Kinematic or Static rigid objects, such as obstacles or landmarks.
     - rigid_object: Dynamic objects that can be interacted with.
     - rigid_object_group: Groups of rigid objects that can be interacted with.
     - deformable_object: Deformable volumes or surfaces declared by the physical environment.
     - articulation: Articulated objects that can be manipulated, such as doors, drawers, etc.
     - event manager: The event manager is used to manage the events in the environment, such as randomization,
-        perturbation, etc.
+      perturbation, etc.
     - observation manager: The observation manager is used to manage the observations in the environment,
-        such as depth, segmentation, etc.
+      such as depth, segmentation, etc.
     - affordance_datas: The affordance data that can be used to store the intermediate results or information
     """
 
@@ -1140,20 +1148,9 @@ class EmbodiedEnv(BaseEnv):
             self.episode_success_status: torch.Tensor = torch.zeros(
                 self.num_envs, dtype=torch.bool, device=self.device
             )
-            self._closed = False
-            self._close_error: BaseException | None = None
-            self._close_lock = threading.RLock()
-
             self._log_initialization_summary()
-        except Exception:
-            if self.dataset_manager is not None:
-                try:
-                    self.dataset_manager.finalize()
-                except Exception as cleanup_error:
-                    logger.log_warning(
-                        f"Failed to finalize dataset after initialization error: {cleanup_error!r}"
-                    )
-            self._cleanup_failed_initialization()
+        except BaseException as error:
+            self._cleanup_failed_initialization(error)
             raise
 
     def _initialization_summary_lines(self) -> list[str]:
@@ -1716,6 +1713,9 @@ class EmbodiedEnv(BaseEnv):
 
     def _setup_scene(self, **kwargs) -> None:
         """Filter configuration independently of the overridable demand hook."""
+        from .managers.randomization.calibrated import _profile_for_env
+
+        self._calibration_profile, self._calibration_binding = _profile_for_env(self)
         self._apply_functor_filter()
         recipe = getattr(self.cfg, "usd_scene", None)
         ground = getattr(self.cfg, "enable_ground_plane", None)
@@ -1954,11 +1954,22 @@ class EmbodiedEnv(BaseEnv):
                     process_check=lambda: _evaluate_process_frame(
                         process_rules, frame, self.device
                     ),
-                    hold_qpos=lambda: self.robot.get_qpos(target=True),
+                    hold_qpos=self._process_hold_qpos,
                 )
             else:
                 bridge._observe_segment_frame(frame, episode_owner=self.episode_context)
         self._update_episode_success_status(info, dones)
+
+    def _process_hold_qpos(self) -> torch.Tensor:
+        """Return drive targets in planning coordinates before command encoding."""
+        if getattr(self, "calibration", None) is None:
+            return self.robot.get_qpos(target=True)
+        return self.calibration.pack(
+            {
+                uid: robot.get_qpos(target=True)
+                for uid, robot in self.calibration.robots.items()
+            }
+        )
 
     def _update_episode_success_status(
         self, info: Dict[str, Any], dones: torch.Tensor
@@ -2027,6 +2038,8 @@ class EmbodiedEnv(BaseEnv):
                     != self._usd_scene_inventory[field]
                 ):
                     raise ValueError(f"USD scene {field} changed since preflight.")
+        for constraint in self.cfg.rigid_constraint:
+            self.sim.add_rigid_constraint(constraint)
         for attachment in self.cfg.deformable_attachment:
             self.sim.add_deformable_attachment(attachment)
         for control in (
@@ -3374,6 +3387,8 @@ class EmbodiedEnv(BaseEnv):
         replay = getattr(self, "_physical_replay", None)
         if replay is not None:
             metadata["replay_source"] = replay.snapshot.metadata()
+        if getattr(self, "calibration", None) is not None:
+            metadata["calibration"] = self.calibration.metadata(env_id)
         metadata["episode_context"] = self.episode_context.snapshot([env_id])[0]
         metadata.setdefault("segments", [])
         termination_manager = getattr(self, "termination_manager", None)
@@ -3832,6 +3847,13 @@ class EmbodiedEnv(BaseEnv):
             TypeError: If the action or one of its commands has an invalid type.
             ValueError: If its keys, batch, dimensions, or values are invalid.
         """
+        if (
+            getattr(self, "calibration", None) is not None
+            and isinstance(action, TensorDict)
+            and set(action.keys()) != {"qpos"}
+        ):
+            raise ValueError("Calibrated control accepts absolute qpos only")
+
         supported_keys = ("qpos", "qvel", "qf")
         active_dim = len(self.active_joint_ids)
         full_dim = int(self.robot.get_qpos().shape[-1])
@@ -4281,6 +4303,23 @@ class EmbodiedEnv(BaseEnv):
             not is_controller_action or managed_expert
         )
         controller_metadata = action.metadata if is_controller_action else None
+        calibration_ids = action.calibration_ids if is_controller_action else None
+        if calibration_ids is not None:
+            session = getattr(self, "calibration", None)
+            if session is None or len(calibration_ids) != self.num_envs:
+                raise ValueError(
+                    "Controller calibration requires matching environment rows"
+                )
+            stale = [
+                i
+                for i, sample in enumerate(calibration_ids)
+                if session.sample_id(i) != sample
+            ]
+            if stale and (
+                not getattr(self, "_demo_no_auto_reset", False)
+                or self._demo_active_mask[stale].any()
+            ):
+                raise ValueError("Stale calibration sample in expert trajectory")
         policy_trajectory = self._traj_buffer is not None and (
             getattr(self, "_trajectory_action_kind", None) == "policy"
         )
@@ -4403,7 +4442,11 @@ class EmbodiedEnv(BaseEnv):
         if not is_controller_action or managed_expert:
             self._record_raw_action(raw_action)
         if is_controller_action:
-            return ControllerAction(value=action, metadata=controller_metadata)
+            return ControllerAction(
+                value=action,
+                metadata=controller_metadata,
+                calibration_ids=calibration_ids,
+            )
         return action
 
     def _validate_policy_rollout_action(self, action: EnvAction) -> None:
@@ -4415,6 +4458,9 @@ class EmbodiedEnv(BaseEnv):
             raise ValueError(f"Policy rollout action must have shape {expected}.")
         if not bool(torch.isfinite(action).all()):
             raise ValueError("Policy rollout actions must contain only finite values.")
+        if getattr(self, "calibration", None) is not None:
+            self.action_manager._validate_calibrated_request(action)
+            return
         space = self.action_manager.single_action_space
         low = torch.as_tensor(space.low, dtype=action.dtype, device=action.device)
         high = torch.as_tensor(space.high, dtype=action.dtype, device=action.device)
@@ -4540,6 +4586,21 @@ class EmbodiedEnv(BaseEnv):
         del kwargs
         if self.cfg.robot is None:
             logger.log_error("Robot configuration is not provided.")
+        if getattr(self, "_calibration_profile", None) is not None:
+            robots = self._calibration_robot_cfgs()
+            self._robot_sensor_cfgs = [sensor for r in robots for sensor in r.sensors]
+            sensors = _collect_sensor_cfgs(
+                None, [*self.cfg.sensor, *self._robot_sensor_cfgs]
+            )
+            if self.cfg.enable_sensor:
+                self.sim._plan_camera_groups(sensors)
+            uids = {r.uid for r in robots}
+            if len(uids) != len(robots) or uids != self._calibration_binding.robot_uids:
+                raise ValueError(
+                    "Every calibrated robot must have a unique declared UID"
+                )
+            self.robots = {r.uid: self.sim.add_robot(r) for r in robots}
+            return None
         robot_cfg = copy.deepcopy(self.cfg.robot)
         if isinstance(robot_cfg, RobotPresetCfg):
             for item in fields(robot_cfg):
@@ -4569,6 +4630,20 @@ class EmbodiedEnv(BaseEnv):
             Robot: The robot instance added to the scene.
         """
         del kwargs
+        if getattr(self, "_calibration_profile", None) is not None:
+            from embodichain.lab.calibration.session import CalibrationSession
+            from .managers.randomization.calibrated import _EncoderRobot
+
+            self.calibration = CalibrationSession(
+                self.sim, self._calibration_profile, binding=self._calibration_binding
+            )
+            group = _EncoderRobot(self.calibration)
+            self.active_joint_ids = group.active_joint_ids
+            limits = group.body_data.qpos_limits[0].cpu().numpy()
+            self.single_action_space = gym.spaces.Box(
+                limits[:, 0], limits[:, 1], dtype=np.float32
+            )
+            return group
         robot = self.robot
         if robot is None:
             logger.log_error("Robot was not declared before simulation prepare.")
@@ -4614,6 +4689,16 @@ class EmbodiedEnv(BaseEnv):
         )
         return robot
 
+    def _calibration_robot_cfgs(self) -> list[RobotCfg]:
+        result = []
+        for cfg in [self.cfg.robot, *self.cfg.additional_robots]:
+            cfg = copy.deepcopy(cfg)
+            if isinstance(cfg, RobotPresetCfg):
+                cfg = cfg.resolve(self.sim_cfg.physics_cfg)
+            cfg.enable_sensor = self.cfg.enable_sensor
+            result.append(cfg)
+        return result
+
     def _sensor_configs(self) -> list[SensorCfg]:
         """Return independent and selected robot sensor declarations."""
         robot_cfg = getattr(self.cfg, "robot", None)
@@ -4621,6 +4706,11 @@ class EmbodiedEnv(BaseEnv):
             return _collect_sensor_cfgs(
                 None, [*getattr(self.cfg, "sensor", []), *self._robot_sensor_cfgs]
             )
+        if getattr(self, "_calibration_profile", None) is not None:
+            mounted = [
+                sensor for r in self._calibration_robot_cfgs() for sensor in r.sensors
+            ]
+            return _collect_sensor_cfgs(None, [*self.cfg.sensor, *mounted])
         if isinstance(robot_cfg, RobotPresetCfg):
             # Filtering and render-demand prediction run before World creation.
             robot_cfg = robot_cfg.resolve(self.sim_cfg.physics_cfg)
@@ -5416,12 +5506,15 @@ class EmbodiedEnv(BaseEnv):
                         except Exception as error:
                             errors.append(f"{recorder_name} finalize: {error}")
 
-        if self._traj_steps is not None:
+        if getattr(self, "_traj_steps", None) is not None:
             try:
                 self._traj_steps.zero_()
             except Exception as error:
                 errors.append(f"trajectory discard: {error}")
-        if self.rollout_buffer is not None and self._rollout_buffer_mode != "rl":
+        if (
+            getattr(self, "rollout_buffer", None) is not None
+            and self._rollout_buffer_mode != "rl"
+        ):
             try:
                 env_ids = torch.arange(self.num_envs, device=self.device)
                 self._clear_expert_rollout_rows(env_ids)
@@ -5441,94 +5534,21 @@ class EmbodiedEnv(BaseEnv):
                 + "; ".join(errors)
             )
 
-    def close(self, *, exit_process: bool | None = None) -> None:
-        """Abort pending data, finalize committed writes, and release resources.
+    def _shutdown_steps(self, *, initializing: bool) -> Iterator[Callable[[], None]]:
+        """Discard uncommitted data and finish writes before closing the World.
 
-        Closing is idempotent and is never an implicit episode commit. A demo
-        episode enters the dataset only through ``reset(save_data=True)``;
-        partial data left by failure, cancellation, or interpreter shutdown is
-        discarded before recorder finalization.
-
-        Args:
-            exit_process: Forwarded to :meth:`SimulationManager.destroy` after
-                successful cleanup. Error paths always disable process exit so
-                the durability exception can propagate.
-
-        Raises:
-            RuntimeError: If one or more recorders fail their durability barrier.
+        Only an explicit reset with save_data=True commits an episode. Closing
+        does not advance physics or acknowledge an abandoned demo action.
         """
-        close_lock = getattr(self, "_close_lock", None)
-        if close_lock is None:
-            close_lock = threading.RLock()
-            self._close_lock = close_lock
-
-        with close_lock:
-            if getattr(self, "_closed", False):
-                close_error = getattr(self, "_close_error", None)
-                if close_error is not None:
-                    raise close_error
-                return
-
-            errors: list[Exception] = []
-            _close_raw_rollout(getattr(self, "_rollout_storage", None))
-            try:
-                self._discard_pending_recordings()
-            except Exception as error:
-                errors.append(error)
-            if self.dataset_manager:
-                try:
-                    self.dataset_manager.finalize()
-                except Exception as error:
-                    errors.append(error)
-
-            measurements = getattr(self, "_episode_measurements", None)
-            if measurements is not None:
-                self._episode_measurements = None
-                try:
-                    measurements.close()
-                except Exception as error:
-                    errors.append(error)
-
-            # The synchronous demo executor owns its normal abort/safe-hold
-            # handshake. Closing here is pure cleanup, including for an
-            # abandoned manual generator: never guess an action acknowledgement
-            # or advance physics while detaching runtime observation hooks.
-            adapter = getattr(self, "_task_program_adapter", None)
-            if adapter is not None:
-                try:
-                    adapter.close()
-                except Exception as error:
-                    errors.append(error)
-
-            # Report before sim.destroy(): the default destroy path exits the
-            # process, so diagnostics and durability checks must finish first.
-            try:
-                self._profiler.report()
-            except Exception as error:
-                errors.append(error)
-
-            if errors:
-                # Queue simulator cleanup without hiding persistence failures
-                # behind SimulationManager's default os._exit(0).
-                try:
-                    self.sim.destroy(exit_process=False)
-                except Exception as error:
-                    errors.append(error)
-                messages = "; ".join(str(error) for error in errors)
-                close_error = RuntimeError(
-                    f"Failed to close EmbodiedEnv cleanly: {messages}"
-                )
-                self._close_error = close_error
-                self._closed = True
-                raise close_error from errors[0]
-
-            try:
-                if exit_process is None:
-                    self.sim.destroy()
-                else:
-                    self.sim.destroy(exit_process=exit_process)
-            except Exception as error:
-                self._close_error = error
-                self._closed = True
-                raise
-            self._closed = True
+        yield lambda: _close_raw_rollout(getattr(self, "_rollout_storage", None))
+        yield self._discard_pending_recordings
+        if self.dataset_manager is not None:
+            yield self.dataset_manager.finalize
+        measurements = getattr(self, "_episode_measurements", None)
+        if measurements is not None:
+            self._episode_measurements = None
+            yield measurements.close
+        adapter = getattr(self, "_task_program_adapter", None)
+        if adapter is not None:
+            yield adapter.close
+        yield from super()._shutdown_steps(initializing=initializing)

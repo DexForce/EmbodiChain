@@ -21,8 +21,8 @@ feature does not imply that every asset or operation exposes it here.
 | VBD, CUDA | Limited by scene | Volume/surface | Geometry-only where available | Deformable-focused path. |
 | DexUni composed, CUDA | Supported, including interaction with deformables | Cloth, tetrahedral soft bodies, and material-point volumes | Scene-dependent | See {doc}`dexuni` for supported scene combinations and the contact requirements below. |
 | {ref}`DexUniCHA <dexunicha>`, CUDA | Supported | Panel cloth and tetrahedral soft bodies | Check capabilities at runtime | Use one Arena for mixed rigid and deformable scenes. Rigid-only scenes support selected-Arena reset. |
-| DexUni, CUDA, adjoint | Functional rigid dynamics (`env.differentiation.mode: dynamics`) | Unsupported | Differentiable contact forces (`DifferentiableContactView`) / `contact_impulse` (`num_substeps=1`) | CUDA dense `pure_mujoco` (`nv <= 60`, `newton` + `implicitfast` + `pyramidal`, `condim` in `{1, 3}`, 11 primitive + 6 convex mesh pairs); rejects fixed-root mocap bodies, equalities, tendons, frictionloss, springs, gravcomp, and external contacts. |
-| Semi-implicit, CUDA, gradients | Owned FK (`env.differentiation.mode: kinematics`) or legacy Warp callbacks | Unsupported | Unsupported | Kinematics-only; does not advance Newton dynamics or collisions. |
+| DexUni, CUDA, adjoint | Functional rigid dynamics (`env.differentiation.mode: dynamics`) | Unsupported | Differentiable contact forces (`DifferentiableContactView`) / `contact_impulse` (`num_substeps=1`) | CUDA `pure_mujoco` with native contacts, dense or CSR sparse Jacobians and nine named parameter groups. See {ref}`dexuni-mujoco-adjoint` for geometry and equality coverage. |
+| Newton (any non-CHA solver), CPU/CUDA, gradients | Owned FK (`env.differentiation.mode: kinematics`) or legacy Warp callbacks | Unsupported | Unsupported | Kinematics-only; evaluates `newton.eval_fk` without advancing Newton dynamics or collisions. |
 
 The matrix is an admission guide, not a substitute for a task-level rollout.
 Joint types, source assets, contact geometry, deformable topology, and runtime
@@ -110,14 +110,13 @@ Graph capture) supports three explicit differentiable paths through
 
 1. **Functional kinematics (`env.differentiation.mode: kinematics`)** or
    **legacy Warp callbacks** (omitting `env.differentiation`, e.g.,
-   `FrankaReachApgEnv`) with `solver_type: "semi_implicit"`:
+   `FrankaReachApgEnv`) with the default or any non-CHA Newton solver:
 
    ```python
    from embodichain.lab.sim.cfg import NewtonPhysicsCfg
 
    physics_cfg = NewtonPhysicsCfg(
        device="cuda:0",
-       solver_cfg={"solver_type": "semi_implicit"},
        requires_grad=True,
        use_cuda_graph=False,
    )
@@ -136,19 +135,16 @@ Graph capture) supports three explicit differentiable paths through
    warns on uncovered collider pairs (`unsupported_pair_policy="warn"`), and
    records per-world `adjoint_valid` / `adjoint_invalid_reason` flags on
    `FunctionalSolverState.history`. Verify locally with
-   `python -m scripts.ci.check_mujoco_adjoint`. The current adjoint requires
-   dense CUDA models (`nv <= 60`), native MuJoCo contacts
-   (`update_data_interval=1`), `newton` + `implicitfast` + `pyramidal` cone,
-   and `condim` in `{1, 3}`; it rejects fixed-root articulations lowered as
-   mocap bodies (`nmocap > 0`), equalities, tendons, `dof_frictionloss`,
-   passive springs, `gravcomp`, elliptic cones, and `condim` in `{4, 6}`. See
+   `python -m scripts.ci.check_mujoco_adjoint`. Use native MuJoCo contacts,
+   `update_data_interval=1`, Newton and implicitfast. Dense and sparse
+   Jacobians, both friction cones and contact dimensions 1, 3, 4 and 6
+   are supported on the rigid path. See
    {ref}`dexuni-mujoco-adjoint` for the full parameter table and coverage
    boundary.
 
 3. **Functional neural dynamics (`env.differentiation.mode: ndm`)** with a
    functional effort provider such as NeRD (`num_substeps=1`,
-   `collision_cfg=None`, `joint_f` inputs), supported on the pinned DexSim
-   `0.7.0` build.
+   `collision_cfg=None`, `joint_f` inputs).
 
 Managed functional training runs on headless `NoRender` isolated scenes
 (`arena_collision_policy="isolated"`, `Scene.functional_step(..., publish=False)`)

@@ -344,9 +344,14 @@ def _get_evaluation_state(
         key = ("evaluation_robot", part, quantity)
 
         def produce() -> ObservationSample:
-            values = env.robot.get_qpos(name=part, target=quantity == "command")
+            from embodichain.lab.task_program.integrations.simulation.bindings import (
+                _evaluation_part,
+            )
+
+            robot, native_part = _evaluation_part(env.robot, part)
+            values = robot.get_qpos(name=native_part, target=quantity == "command")
             names = tuple(
-                env.robot.joint_names[i] for i in env.robot.get_joint_ids(name=part)
+                robot.joint_names[i] for i in robot.get_joint_ids(name=native_part)
             )
             descriptor = ObservationDescriptor(
                 part,
@@ -950,47 +955,42 @@ def target_position(
 class compute_exteroception(Functor):
     """Compute the exteroception for the observation space.
 
-    The exteroception is currently defined as a set of keypoints around a reference pose, which are prjected from 3D
-    space to 2D image plane.
-    The reference pose can derive from the following sources:
-        - Pose from robot control part (e.g., end-effector, usually tcp pose)
-        - Object affordance pose (e.g., handle pose of a mug or a pick pose of a cube)
+    Project 3D keypoints onto a camera's image plane. The reference pose can
+    come from a robot control part (usually the end effector) or an object
+    affordance such as a mug handle. For example:
 
-    Therefore, the exteroception are defined in the camera-like sensor, for example.
-    descriptor = {
-        "cam_high": [
-            {
-                "type": "affordance",
-                "obj_uid": "obj1",
-                "key": "grasp_pose",
-                "is_arena_coord": True
-            },
-            {
-                "type": "affordance",
-                "obj_uid": "obj1",
-                "key": "place_pose",
-            },
-            {
-                "type": "robot",
-                "control_part": "left_arm",
-            },
-            {
-                "type": "robot",
-                "control_part": "right_arm",
-            }
-        ],
-        ...
-    }
+    .. code-block:: python
 
-    Explanation of the parameters:
-        - The key of the dictionary is the sensor uid.
-        - The value is another dictionary, where the key is the source type, and the value is a dictionary of parameters.
-        - For `affordance` source type, the parameters are:
-            - `obj_uid`: The uid of the object to get the affordance pose from.
-            - `key`: The key of the affordance pose in the affordance data.
-            - `is_arena_coord`: Whether the affordance pose is in the arena coordinate system. Default is False.
-        - For `robot` source type, the parameters are:
-            - `control_part`: The control part of the robot to get the pose from.
+        descriptor = {
+            "cam_high": [
+                {
+                    "type": "affordance",
+                    "obj_uid": "obj1",
+                    "key": "grasp_pose",
+                    "is_arena_coord": True
+                },
+                {
+                    "type": "affordance",
+                    "obj_uid": "obj1",
+                    "key": "place_pose",
+                },
+                {
+                    "type": "robot",
+                    "control_part": "left_arm",
+                },
+                {
+                    "type": "robot",
+                    "control_part": "right_arm",
+                }
+            ],
+            ...
+        }
+
+    Each sensor UID maps to a list of keypoint sources:
+
+    - ``affordance`` selects an object by ``obj_uid`` and its pose by ``key``.
+      Set ``is_arena_coord`` to use arena coordinates (default: ``False``).
+    - ``robot`` selects the reference pose by ``control_part``.
     """
 
     def __init__(

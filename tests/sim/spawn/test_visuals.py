@@ -1309,15 +1309,25 @@ def test_rigid_render_ids_preserve_physical_ids_and_environment_selection(bound)
     expected = torch.tensor([[2], [6]], dtype=torch.int32)
     if bound:
         owner._visual_binding = SimpleNamespace(
-            elements=[SimpleNamespace(gaussian=False), SimpleNamespace(gaussian=True)],
+            elements=[
+                SimpleNamespace(gaussian=False),
+                SimpleNamespace(gaussian=True),
+                SimpleNamespace(gaussian=True),
+            ],
             handles=[
                 tuple(
                     SimpleNamespace(get_user_id=lambda uid=uid: uid) for uid in [3, 7]
                 ),
-                (object(), object()),  # Gaussian handles have no mesh mask IDs.
+                tuple(
+                    SimpleNamespace(
+                        native=SimpleNamespace(get_user_id=lambda uid=uid: uid)
+                    )
+                    for uid in [11, 15]
+                ),
+                (object(), object()),  # Handles without Entity IDs are skipped.
             ],
         )
-        expected = torch.tensor([[2, 3], [6, 7]], dtype=torch.int32)
+        expected = torch.tensor([[2, 3, 11], [6, 7, 15]], dtype=torch.int32)
     torch.testing.assert_close(owner.get_render_ids(), expected)
     torch.testing.assert_close(owner.get_render_ids([1, 0]), expected[[1, 0]])
     torch.testing.assert_close(owner.get_render_ids([]), expected[:0])
@@ -1326,6 +1336,415 @@ def test_rigid_render_ids_preserve_physical_ids_and_environment_selection(bound)
         owner.get_render_ids([-1])
     with pytest.raises(ValueError):
         owner.get_render_ids([0, 0])
+
+
+def test_visual_object_render_ids_and_usd_gaussian_ids():
+    from embodichain.lab.sim.objects import RigidObject, VisualObject
+
+    visual = object.__new__(VisualObject)
+    visual.device = torch.device("cpu")
+    visual._declared_num_instances = 2
+    visual._entities = [object(), object()]
+    visual._spawn_result = object()
+    visual._pose_view = SimpleNamespace(
+        user_ids=torch.tensor([4, 8], dtype=torch.int32)
+    )
+    visual._visual_binding = SimpleNamespace(
+        elements=[SimpleNamespace(gaussian=True)],
+        handles=[
+            tuple(
+                SimpleNamespace(native=SimpleNamespace(get_user_id=lambda uid=uid: uid))
+                for uid in [12, 16]
+            )
+        ],
+    )
+    torch.testing.assert_close(
+        visual.get_render_ids(), torch.tensor([[4, 12], [8, 16]], dtype=torch.int32)
+    )
+    torch.testing.assert_close(
+        visual.get_user_ids([1]), torch.tensor([8], dtype=torch.int32)
+    )
+
+    usd_rigid = object.__new__(RigidObject)
+    usd_rigid.device = torch.device("cpu")
+    usd_rigid._all_indices = [0, 1]
+    usd_rigid.user_ids = torch.tensor([1, 5], dtype=torch.int32)
+    usd_rigid._entities = [
+        SimpleNamespace(
+            _gaussian_visuals=(SimpleNamespace(get_user_id=lambda uid=uid: uid),)
+        )
+        for uid in [2, 6]
+    ]
+    torch.testing.assert_close(
+        usd_rigid.get_render_ids(), torch.tensor([[1, 2], [5, 6]], dtype=torch.int32)
+    )
+
+
+def test_gaussian_camera_validation_sort_mode_and_capture_metadata_v07():
+    from embodichain.lab.sim.cfg import GaussianRenderCfg, RenderCfg
+    from embodichain.lab.sim.sensors import CameraCfg
+
+    assert CameraCfg(gaussian_sort_mode="radial").gaussian_sort_mode == "radial"
+    with pytest.raises(ValueError, match="gaussian_sort_mode"):
+        CameraCfg(gaussian_sort_mode="auto")
+
+    sim = object.__new__(SimulationManager)
+    sim._world = SimpleNamespace(
+        get_gaussian_effective_config=lambda: {
+            "normalized": {
+                "approach": SimpleNamespace(name="RAY_TRACING"),
+                "shading_mode": SimpleNamespace(name="APPROXIMATE_LAMBERT"),
+            },
+            "effective": {"approach_available": True},
+        },
+        get_gaussian_frame_status=lambda: {
+            "valid": True,
+            "completed": True,
+            "outcome": "SUCCESS",
+            "group_id": 3,
+            "frame_index": 9,
+        },
+        get_gaussian_output_contract=lambda: {
+            "depth": {"definition": "view-Z", "opacity_threshold": 0.4},
+            "group_id": 3,
+            "frame_index": 9,
+            "completed": True,
+            "same_frame_identity": True,
+        },
+        get_renderer_type=lambda: SimpleNamespace(name="FASTRT"),
+    )
+    sim._visualization_sim_time = 0.5
+    sim.sim_config = SimpleNamespace(
+        render_cfg=RenderCfg.for_gaussian(
+            gaussian={
+                "approach": "ray_tracing",
+                "shading_mode": "approximate_lambert",
+                "depth_opacity_threshold": 0.4,
+            }
+        )
+    )
+    sim._spawn_scene = SimpleNamespace(_gaussian_capture_state=lambda: {})
+
+    # DexSim 0.7.0+ allows mask & normal, rejects position and RTX radial sort.
+    sim._validate_gaussian_camera(
+        CameraCfg(enable_mask=True, enable_normal=True, enable_depth=True)
+    )
+    with pytest.raises(ValueError, match="position"):
+        sim._validate_gaussian_camera(CameraCfg(enable_position=True))
+    with pytest.raises(ValueError, match="radial"):
+        sim._validate_gaussian_camera(CameraCfg(gaussian_sort_mode="radial"))
+
+    snapshot = sim._capture_gaussian_status(3)
+    assert snapshot["gaussian_approach"] == "RAY_TRACING"
+    assert snapshot["gaussian_shading_mode"] == "APPROXIMATE_LAMBERT"
+    assert snapshot["depth_opacity_threshold"] == pytest.approx(0.4)
+
+
+def test_bind_gaussian_capture_resolves_visual_object_and_rejects_invalid_targets():
+    from embodichain.lab.sim.cfg import GaussianRenderCfg, RenderCfg
+    from embodichain.lab.sim.objects import RigidObject, VisualObject
+
+    sentinel_handle = SimpleNamespace(path="default/scan__visual_0_appearance")
+    scene = SimpleNamespace(
+        handles={sentinel_handle.path: sentinel_handle},
+        bind_gaussian_capture=MagicMock(return_value="capture-binding"),
+        bind_gaussian_poses=MagicMock(return_value="pose-binding"),
+    )
+    visual = object.__new__(VisualObject)
+    visual.uid = "scan"
+    visual._declared_num_instances = 1
+    visual._entities = [object()]
+    visual._spawn_result = scene
+    visual._visual_binding = SimpleNamespace(
+        elements=[
+            SimpleNamespace(gaussian=True, config=SimpleNamespace(id="appearance"))
+        ],
+        handles=[(sentinel_handle,)],
+    )
+    rigid = object.__new__(RigidObject)
+    rigid.uid = "cube"
+
+    sim = object.__new__(SimulationManager)
+    sim._spawn_scene = SimpleNamespace(builder=SimpleNamespace(result=scene))
+    sim._visual_objects = {"scan": visual}
+    sim._rigid_objects = {"cube": rigid}
+    sim._articulations = {}
+    sim._robots = {}
+    sim.sim_config = SimpleNamespace(
+        render_cfg=RenderCfg(gaussian=GaussianRenderCfg(enabled=True))
+    )
+    sim.sync_render_state = MagicMock()
+
+    capture_binding = sim.bind_gaussian_capture(["scan"])
+    assert capture_binding.native_binding == "capture-binding"
+    scene.bind_gaussian_capture.assert_called_once_with((sentinel_handle,))
+    pose_binding = sim.bind_gaussian_poses([visual])
+    assert pose_binding.native_binding == "pose-binding"
+    scene.bind_gaussian_poses.assert_called_once_with((sentinel_handle,))
+
+    with pytest.raises(ValueError, match="physics-free VisualObject"):
+        sim.bind_gaussian_capture(["cube"])
+    with pytest.raises(ValueError, match="physics-free VisualObject"):
+        sim.bind_gaussian_capture([rigid])
+    with pytest.raises(ValueError, match="at least one target"):
+        sim.bind_gaussian_poses([])
+
+    sim.sim_config = SimpleNamespace(
+        render_cfg=RenderCfg.for_gaussian(gaussian={"approach": "ray_tracing"})
+    )
+    with pytest.raises(NotImplementedError, match="splatting"):
+        sim.bind_gaussian_capture([visual])
+
+
+def test_bind_gaussian_poses_apply_persists_across_sync_for_single_multi_and_usd(
+    tmp_path,
+):
+    from embodichain.lab.sim import SimulationManager
+    from embodichain.lab.sim.cfg import RenderCfg
+    from embodichain.lab.sim.objects import VisualObject
+
+    # 1. Single-element VisualObject with non-zero arena origin and local element offset.
+    binding, scene, batch, roots, base_pose = _binding(tmp_path)
+    owner_poses = np.repeat(base_pose[None, ...].astype(np.float32), 4, axis=0)
+    elem_offset = np.eye(4, dtype=np.float32)
+    elem_offset[:3, 3] = [0.2, -0.1, 0.3]
+    binding.gaussian_local_poses[0][:] = elem_offset
+    binding.initial_gaussian_local_poses[0][:] = elem_offset
+    binding.sync()
+
+    visual = object.__new__(VisualObject)
+    visual.uid = "scan"
+    visual.device = torch.device("cpu")
+    visual._declared_num_instances = 4
+    visual._entities = [object() for _ in range(4)]
+    visual._spawn_result = scene
+    visual._visual_binding = binding
+
+    def _set_local_pose(pose: torch.Tensor, env_ids=None) -> None:
+        ids = list(range(4)) if env_ids is None else list(env_ids)
+        for idx, env in enumerate(ids):
+            owner_poses[env] = pose[idx].detach().cpu().numpy()
+
+    visual.get_local_pose = lambda to_matrix=False, env_ids=None: torch.as_tensor(
+        owner_poses[list(range(4)) if env_ids is None else list(env_ids)],
+        dtype=torch.float32,
+    )
+    visual.set_local_pose = MagicMock(side_effect=_set_local_pose)
+    binding.owner.get_local_pose = visual.get_local_pose
+
+    native_binding = SimpleNamespace(
+        apply_object_poses=MagicMock(
+            side_effect=lambda poses: SimpleNamespace(
+                world_poses=np.asarray(poses, dtype=np.float32)
+            )
+        )
+    )
+    scene.bind_gaussian_poses = MagicMock(return_value=native_binding)
+
+    sim = object.__new__(SimulationManager)
+    sim._spawn_scene = SimpleNamespace(
+        builder=SimpleNamespace(result=scene),
+        arena_names=binding.spawn.arena_names,
+    )
+    sim._visual_objects = {"scan": visual}
+    sim._rigid_objects = {}
+    sim._articulations = {}
+    sim._robots = {}
+    sim.sim_config = SimpleNamespace(
+        render_cfg=RenderCfg(gaussian=GaussianRenderCfg(enabled=True))
+    )
+    sim.sync_render_state = MagicMock(side_effect=binding.sync)
+
+    pose_binding = sim.bind_gaussian_poses([visual], env_ids=[2])
+    fitted_world = np.eye(4, dtype=np.float32)
+    fitted_world[:3, :3] = np.array(
+        [[0.0, -1.0, 0.0], [1.0, 0.0, 0.0], [0.0, 0.0, 1.0]], dtype=np.float32
+    )
+    fitted_world[:3, 3] = [2.4, -0.6, 1.25]
+    pose_binding.apply_object_poses(fitted_world[None, ...])
+    visual.set_local_pose.assert_called_once()
+    # A subsequent sync_render_state() must preserve the exact fitted world pose.
+    batch.apply.reset_mock()
+    sim.sync_render_state()
+    published = batch.apply.call_args.kwargs["world_poses"]
+    np.testing.assert_allclose(published[2], fitted_world, atol=1e-5)
+
+    # Native failure must not mutate the owning VisualObject pose.
+    visual.set_local_pose.reset_mock()
+    native_binding.apply_object_poses.side_effect = ValueError("detached required")
+    with pytest.raises(ValueError, match="detached required"):
+        pose_binding.apply_object_poses(fitted_world[None, ...])
+    visual.set_local_pose.assert_not_called()
+
+    # 2. Multi-element VisualObject updates only the bound element without moving siblings.
+    splat = tmp_path / "scan.ply"
+    multi_owner = SimpleNamespace(
+        uid="multi",
+        num_instances=2,
+        device=torch.device("cpu"),
+        cfg=VisualObjectCfg(
+            uid="multi",
+            visuals=[
+                VisualElementCfg(
+                    id="first", representation=GaussianSplatCfg(file_path=str(splat))
+                ),
+                VisualElementCfg(
+                    id="second", representation=GaussianSplatCfg(file_path=str(splat))
+                ),
+            ],
+        ),
+        _entities=[SimpleNamespace(path=f"arena_{i}/multi") for i in range(2)],
+    )
+    multi_poses = np.repeat(np.eye(4, dtype=np.float32)[None], 2, axis=0)
+    multi_poses[:, :3, 3] = [[0.0, 0.0, 0.5], [0.0, 0.0, 0.8]]
+    multi_owner.get_local_pose = lambda to_matrix=False, env_ids=None: torch.as_tensor(
+        multi_poses[list(range(2)) if env_ids is None else list(env_ids)],
+        dtype=torch.float32,
+    )
+    multi_batch = SimpleNamespace(apply=MagicMock())
+    multi_roots = np.repeat(np.eye(4, dtype=np.float32)[None], 2, axis=0)
+    multi_roots[1, 0, 3] = 3.0
+    multi_scene = SimpleNamespace(
+        topology_revision=1,
+        handles={},
+        clear_visual_meshes=MagicMock(),
+        create_gaussian_splat_batch=MagicMock(return_value=multi_batch),
+        get_arena=lambda arena: SimpleNamespace(
+            get_root_node=lambda: SimpleNamespace(
+                get_world_pose=lambda: multi_roots[int(arena[-1])]
+            )
+        ),
+        bind_gaussian_poses=MagicMock(
+            return_value=SimpleNamespace(
+                apply_object_poses=lambda poses: SimpleNamespace(
+                    world_poses=np.asarray(poses, dtype=np.float32)
+                )
+            )
+        ),
+    )
+    multi_spawn = SimpleNamespace(
+        arena_names=("arena_0", "arena_1"),
+        builder=SimpleNamespace(result=multi_scene),
+    )
+    multi_binding = _VisualBinding(multi_owner, multi_spawn)
+    for elem in multi_binding.elements:
+        for arena in multi_spawn.arena_names:
+            path = f"{arena}/{elem.name}"
+            multi_scene.handles[path] = SimpleNamespace(
+                path=path, get_resource_id=lambda: 7
+            )
+    multi_binding.sync()
+
+    multi_visual = object.__new__(VisualObject)
+    multi_visual.uid = "multi"
+    multi_visual.device = torch.device("cpu")
+    multi_visual._declared_num_instances = 2
+    multi_visual._entities = multi_owner._entities
+    multi_visual._spawn_result = multi_scene
+    multi_visual._visual_binding = multi_binding
+    multi_visual.get_local_pose = multi_owner.get_local_pose
+    multi_visual.set_local_pose = MagicMock()
+
+    sim_multi = object.__new__(SimulationManager)
+    sim_multi._spawn_scene = multi_spawn
+    sim_multi._visual_objects = {"multi": multi_visual}
+    sim_multi._rigid_objects = {}
+    sim_multi._articulations = {}
+    sim_multi._robots = {}
+    sim_multi.sim_config = SimpleNamespace(
+        render_cfg=RenderCfg(gaussian=GaussianRenderCfg(enabled=True))
+    )
+    sim_multi.sync_render_state = MagicMock(side_effect=multi_binding.sync)
+
+    multi_pose_binding = sim_multi.bind_gaussian_poses(
+        [multi_visual], env_ids=[1], element_id="first"
+    )
+    fitted_elem = np.eye(4, dtype=np.float32)
+    fitted_elem[:3, 3] = [3.5, 0.25, 1.4]
+    multi_pose_binding.apply_object_poses(fitted_elem[None, ...])
+    multi_visual.set_local_pose.assert_not_called()
+    multi_batch.apply.reset_mock()
+    sim_multi.sync_render_state()
+    published_multi = multi_batch.apply.call_args.kwargs["world_poses"]
+    # gaussian_rows order: (0, 0), (0, 1), (1, 0), (1, 1)
+    np.testing.assert_allclose(published_multi[1], fitted_elem, atol=1e-5)
+    # Sibling element (1, 1) stays at arena_1 root + owner pose.
+    np.testing.assert_allclose(
+        published_multi[3], multi_roots[1] @ multi_poses[1], atol=1e-5
+    )
+    # Resetting restores the element's initial transform.
+    multi_binding.reset([1])
+    sim_multi.sync_render_state()
+    restored_multi = multi_batch.apply.call_args.kwargs["world_poses"]
+    np.testing.assert_allclose(
+        restored_multi[1], multi_roots[1] @ multi_poses[1], atol=1e-5
+    )
+
+    # 3. USD-native VisualObject (no _visual_binding) updates owner local pose directly.
+    usd_entity = SimpleNamespace(path="arena_0/usd_scan", _gaussian_visuals=(object(),))
+    usd_scene = SimpleNamespace(
+        handles={usd_entity.path: usd_entity},
+        get_arena=lambda arena: SimpleNamespace(
+            get_root_node=lambda: SimpleNamespace(
+                get_world_pose=lambda: np.eye(4, dtype=np.float32)
+            )
+        ),
+        bind_gaussian_poses=MagicMock(
+            return_value=SimpleNamespace(
+                apply_object_poses=lambda poses: SimpleNamespace(
+                    world_poses=np.asarray(poses, dtype=np.float32)
+                )
+            )
+        ),
+    )
+    usd_visual = object.__new__(VisualObject)
+    usd_visual.uid = "usd_scan"
+    usd_visual.device = torch.device("cpu")
+    usd_visual._declared_num_instances = 1
+    usd_visual._entities = [usd_entity]
+    usd_visual._spawn_result = usd_scene
+    usd_visual._visual_binding = None
+    usd_visual.set_local_pose = MagicMock()
+
+    sim_usd = object.__new__(SimulationManager)
+    sim_usd._spawn_scene = SimpleNamespace(
+        builder=SimpleNamespace(result=usd_scene),
+        arena_names=("arena_0",),
+    )
+    sim_usd._visual_objects = {"usd_scan": usd_visual}
+    sim_usd._rigid_objects = {}
+    sim_usd._articulations = {}
+    sim_usd._robots = {}
+    sim_usd.sim_config = SimpleNamespace(
+        render_cfg=RenderCfg(gaussian=GaussianRenderCfg(enabled=True))
+    )
+    sim_usd.sync_render_state = MagicMock()
+
+    usd_pose = np.eye(4, dtype=np.float32)
+    usd_pose[:3, 3] = [0.3, -0.2, 0.9]
+    sim_usd.bind_gaussian_poses([usd_visual]).apply_object_poses(usd_pose[None, ...])
+    usd_visual.set_local_pose.assert_called_once()
+    applied_arg, applied_kwargs = usd_visual.set_local_pose.call_args
+    assert applied_kwargs["env_ids"] == [0]
+    np.testing.assert_allclose(applied_arg[0][0].numpy(), usd_pose, atol=1e-5)
+
+
+def test_camera_get_gaussian_sort_mode_supports_env_ids():
+    from embodichain.lab.sim.sensors import Camera
+
+    cam = object.__new__(Camera)
+    cam._is_destroyed = False
+    cam._num_instances = 3
+    cam._scene = SimpleNamespace(topology_revision=1)
+    cam._batch_revision = 1
+    cam._camera_batch = SimpleNamespace(fetch_gaussian_sort_mode=lambda: [0, 1, 0])
+    cam._camera_handles = ()
+    cam._gaussian_sort_modes = ["depth", "radial", "depth"]
+
+    assert cam.get_gaussian_sort_mode() == ("depth", "radial", "depth")
+    assert cam.get_gaussian_sort_mode(env_ids=[1]) == ("radial",)
+    assert cam.get_gaussian_sort_mode(env_ids=[2, 1]) == ("depth", "radial")
+    assert cam.get_gaussian_sort_mode(env_ids=[]) == ()
 
 
 @pytest.mark.requires_sim
@@ -1411,5 +1830,164 @@ def test_file_appearance_camera_mask_matches_logical_foreground(tmp_path):
         assert not bool(labels[0, 16, 16, 0])
         torch.testing.assert_close(owner.get_user_ids(), physical_ids)
     finally:
-        sim.destroy(exit_process=False)
-        SimulationManager.flush_cleanup_queue()
+        sim.close()
+
+
+def test_managed_gaussian_capture_public_api_resolves_cameras_and_targets():
+    from embodichain.lab.sim import SimulationManager
+    from embodichain.lab.sim.cfg import GaussianRenderCfg, RenderCfg
+    from embodichain.lab.sim.diff import (
+        GaussianAttributeOverride,
+        GaussianCameras,
+        GaussianCaptureInputs,
+        se3_exp,
+    )
+    from embodichain.lab.sim.objects import VisualObject
+    from embodichain.lab.sim.sensors import Camera
+
+    # 1. se3_exp returns identity at zero twist with finite gradients.
+    twist = torch.zeros((2, 6), dtype=torch.float32, requires_grad=True)
+    mats = se3_exp(twist)
+    assert mats.shape == (2, 4, 4)
+    torch.testing.assert_close(mats.detach(), torch.eye(4).unsqueeze(0).expand(2, 4, 4))
+    mats.sum().backward()
+    assert twist.grad is not None and torch.isfinite(twist.grad).all()
+    assert float(twist.grad.abs().sum().item()) > 0.0
+    with pytest.raises(ValueError, match="final dimension 6"):
+        se3_exp(torch.zeros((2, 3)))
+
+    # 2. GaussianCameras.from_look_at matches OpenCV world_to_optical convention.
+    K = torch.tensor(
+        [[64.0, 0.0, 32.0], [0.0, 64.0, 32.0], [0.0, 0.0, 1.0]], dtype=torch.float32
+    )
+    cams = GaussianCameras.from_look_at(
+        K=K,
+        eye=[(0.0, -1.5, 1.0), (0.0, -2.0, 1.0)],
+        target=(0.0, 0.0, 1.0),
+        width=64,
+        height=64,
+        env_ids=[0],
+        device="cpu",
+    )
+    assert cams.K.shape == (2, 3, 3)
+    assert cams.world_to_optical.shape == (2, 4, 4)
+    expected_w2o = torch.tensor(
+        [
+            [1.0, 0.0, 0.0, 0.0],
+            [0.0, 0.0, -1.0, 1.0],
+            [0.0, 1.0, 0.0, 1.5],
+            [0.0, 0.0, 0.0, 1.0],
+        ],
+        dtype=torch.float32,
+    )
+    torch.testing.assert_close(
+        cams.world_to_optical[0], expected_w2o, atol=1e-5, rtol=0
+    )
+
+    # 3. GaussianCameras.from_camera converts OpenGL camera pose to world_to_optical.
+    gl_c2w = np.array(
+        [
+            [1.0, 0.0, 0.0, 0.0],
+            [0.0, 0.0, -1.0, -1.5],
+            [0.0, 1.0, 0.0, 1.0],
+            [0.0, 0.0, 0.0, 1.0],
+        ],
+        dtype=np.float32,
+    )
+    fake_cam = object.__new__(Camera)
+    fake_cam._entities = [SimpleNamespace(get_world_pose=lambda: gl_c2w)]
+    fake_cam.num_instances = 1
+    fake_cam.cfg = SimpleNamespace(width=64, height=64, near=0.05, far=50.0)
+    fake_cam.get_intrinsics = lambda: K.unsqueeze(0)
+    sensor_cams = GaussianCameras.from_camera(fake_cam, device="cpu")
+    assert sensor_cams.env_ids == (0,)
+    assert sensor_cams.near == pytest.approx(0.05)
+    assert sensor_cams.far == pytest.approx(50.0)
+    torch.testing.assert_close(
+        sensor_cams.world_to_optical[0], expected_w2o, atol=1e-5, rtol=0
+    )
+
+    # 4. Managed GaussianCaptureBinding translates cameras, arenas, and target overrides.
+    h0 = SimpleNamespace(path="arena_0/scan__visual_0_appearance")
+    h1 = SimpleNamespace(path="arena_1/scan__visual_0_appearance")
+    captured_calls = []
+
+    native_binding = SimpleNamespace(
+        layout=SimpleNamespace(paths=(h0.path, h1.path)),
+        capture=lambda native_in: captured_calls.append(native_in) or "images",
+    )
+    scene = SimpleNamespace(
+        handles={h0.path: h0, h1.path: h1},
+        bind_gaussian_capture=MagicMock(return_value=native_binding),
+    )
+    visual = object.__new__(VisualObject)
+    visual.uid = "scan"
+    visual._declared_num_instances = 2
+    visual._entities = [object(), object()]
+    visual._spawn_result = scene
+    visual._visual_binding = SimpleNamespace(
+        elements=[
+            SimpleNamespace(gaussian=True, config=SimpleNamespace(id="appearance"))
+        ],
+        handles=[(h0, h1)],
+    )
+    sim = object.__new__(SimulationManager)
+    sim._spawn_scene = SimpleNamespace(
+        builder=SimpleNamespace(result=scene),
+        arena_names=("arena_0", "arena_1"),
+    )
+    sim._visual_objects = {"scan": visual}
+    sim._rigid_objects = {}
+    sim._articulations = {}
+    sim._robots = {}
+    sim.sim_config = SimpleNamespace(
+        render_cfg=RenderCfg(gaussian=GaussianRenderCfg(enabled=True))
+    )
+    sim.sync_render_state = MagicMock()
+
+    binding = sim.bind_gaussian_capture([visual])
+    gain = torch.tensor([1.0, 0.8, 0.9])
+    # Multiple bound envs for the same VisualObject require env_id disambiguation.
+    with pytest.raises(ValueError, match="matched 2 bound entries"):
+        binding.capture(
+            cameras=cams,
+            attributes=(GaussianAttributeOverride(target=visual, color_gain=gain),),
+        )
+
+    assert (
+        binding.capture(
+            cameras=cams,
+            attributes=(
+                GaussianAttributeOverride(target=visual, env_id=1, color_gain=gain),
+            ),
+        )
+        == "images"
+    )
+    native_call = captured_calls[-1]
+    assert native_call.cameras.arenas == ("arena_0", "arena_0")
+    assert len(native_call.attributes) == 1
+    assert native_call.attributes[0].target == h1.path
+    torch.testing.assert_close(native_call.attributes[0].color_gain, gain)
+
+    # Also supports GaussianCaptureInputs with a Camera sensor and integer/UID targets.
+    assert (
+        binding.capture(
+            GaussianCaptureInputs(
+                cameras=fake_cam,
+                attributes=(
+                    GaussianAttributeOverride(target="scan", env_id=0, color_gain=gain),
+                    GaussianAttributeOverride(target=1, color_gain=gain),
+                ),
+            )
+        )
+        == "images"
+    )
+    native_call2 = captured_calls[-1]
+    assert native_call2.cameras.arenas == ("arena_0",)
+    assert native_call2.attributes[0].target == h0.path
+    assert native_call2.attributes[1].target == h1.path
+
+    # Native DexSim inputs pass through untouched.
+    sentinel_native = object()
+    assert binding.capture(sentinel_native) == "images"
+    assert captured_calls[-1] is sentinel_native

@@ -138,6 +138,25 @@ def test_contact_acquisition_is_independent_of_media_capture(
     )
 
 
+@pytest.mark.parametrize("capture_media", [False, True])
+def test_capture_policy_respects_split_renderers(capture_media: bool) -> None:
+    import dexsim
+    from embodichain.lab.expansion.host import _configure_sensor_capture
+    from embodichain.lab.sim.cfg import RenderCfg
+
+    render = RenderCfg(renderer="fast-rt", offscreen_renderer="rt")
+    cfg = SimpleNamespace(
+        sensor=[],
+        robot=SimpleNamespace(sensors=[]),
+        sim_cfg=SimpleNamespace(render_cfg=render),
+    )
+    _configure_sensor_capture(cfg, capture_media=capture_media)
+    cfg.sim_cfg.render_cfg.apply_to_dexsim_config(dexsim.WorldConfig())
+    assert cfg.sim_cfg.render_cfg.offscreen_renderer == (
+        "rt" if capture_media else None
+    )
+
+
 def test_sampled_collision_rebinds_each_physical_base_after_scene_preparation(
     monkeypatch, tmp_path
 ):

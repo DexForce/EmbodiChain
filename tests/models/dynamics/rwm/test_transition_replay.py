@@ -147,12 +147,16 @@ def test_snapshot_restores_content_boundaries_and_rng_before_mutation():
     before = restored.state_dict()
     with pytest.raises(ValueError, match="layout"):
         restored.load_state_dict(invalid)
+    # Before the first wrap, the next write must follow the populated prefix.
+    with pytest.raises(ValueError, match="cursor"):
+        restored.load_state_dict(dict(state, size=1, cursor=0))
     after = restored.state_dict()
     for key in before["data"]:
         torch.testing.assert_close(
             before["data"][key], after["data"][key], atol=0, rtol=0
         )
-    assert before["cursor"] == after["cursor"]
+    assert (before["size"], before["cursor"]) == (after["size"], after["cursor"])
+    assert torch.equal(before["rng"], after["rng"])
 
 
 def test_memory_budget_and_invalid_sampling_fail_without_waits():
@@ -196,3 +200,131 @@ def test_auxiliary_fields_are_aligned_owned_budgeted_and_restorable():
         )
         torch.testing.assert_close(sample["policy_action"] + 100, sample["action"])
         assert not sample["policy_action"].requires_grad
+
+
+def test_intact_gather_preserves_order_and_can_prioritize_retained_starts() -> None:
+    replay = TransitionReplay(
+        6,
+        2,
+        3,
+        1,
+        seed=93,
+        extra_fields={"frame": (None, torch.long), "usable": (None, torch.bool)},
+    )
+    for i in range(8):
+        x = torch.full((2, 3), float(i))
+        replay.append(
+            x,
+            x[:, :1],
+            x + 1,
+            terminated=torch.tensor([i == 4, False]),
+            extras={
+                "frame": torch.full((2,), i),
+                "usable": torch.tensor([i != 3, True]),
+            },
+        )
+    before = replay.generator.get_state()
+    old = replay.sample_windows(128, 2)
+    selected = torch.where(old["valid"].all(1) & old["usable"].all(1))[0][:32]
+    after = replay.generator.get_state()
+    replay.generator.set_state(before)
+    actual = replay.sample_complete_windows(32, 2)
+    assert torch.equal(replay.generator.get_state(), after)
+    for k, v in actual.items():
+        torch.testing.assert_close(v, old[k][selected])
+    hard = replay.sample_complete_windows(
+        32, 2, preferred_frames=torch.arange(8) == 6, preferred_count=16
+    )
+    assert int((hard["state"][:, 0, 0] == 6).sum()) >= 16
+
+
+def test_complete_windows_reject_reference_jumps_within_one_episode() -> None:
+    """A new clip can interrupt H1 reference frames without an episode reset."""
+    replay = TransitionReplay(
+        5, 1, 3, 1, seed=4, extra_fields={"frame": (None, torch.long)}
+    )
+    for frame in (0, 1, 9, 10, 11):
+        state = torch.full((1, 3), float(frame))
+        replay.append(
+            state, state[:, :1], state + 1, extras={"frame": torch.tensor([frame])}
+        )
+    samples = replay.sample_complete_windows(64, 3, consecutive_frames=True)
+    expected = torch.tensor([9.0, 10.0, 11.0]).expand(64, -1)
+    torch.testing.assert_close(samples["state"][..., 0], expected)
+
+    missing = TransitionReplay(5, 2, 3, 1)
+    _append(missing, 0)
+    with pytest.raises(ValueError, match="recorded frames"):
+        missing.sample_complete_windows(1, 1, consecutive_frames=True)
+
+
+@pytest.mark.parametrize(
+    ("field", "dtype"), [("frame", torch.long), ("usable", torch.bool)]
+)
+def test_complete_windows_require_scalar_metadata_before_sampling(field, dtype):
+    replay = TransitionReplay(2, 2, 3, 1, extra_fields={field: (1, dtype)})
+    state = torch.zeros(2, 3)
+    replay.append(
+        state, state[:, :1], state, extras={field: torch.ones(2, 1, dtype=dtype)}
+    )
+    before = replay.generator.get_state()
+    with pytest.raises(ValueError, match="scalar"):
+        replay.sample_complete_windows(1, 1, consecutive_frames=field == "frame")
+    assert torch.equal(replay.generator.get_state(), before)
+
+
+def test_sdk_windows_apply_only_declared_selection_fields() -> None:
+    """Prefer valid consecutive sensor samples independently of tracking conventions."""
+    from embodichain.learning.dynamics.replay import (
+        ReplayWindowSampler,
+        TransitionReplay as DeviceReplay,
+    )
+
+    replay = DeviceReplay(
+        7,
+        1,
+        1,
+        1,
+        seed=9,
+        extra_fields={
+            "tick": (None, torch.int64),
+            "calibrated": (None, torch.bool),
+            "usable": (None, torch.bool),
+        },
+    )
+    for tick in (0, 1, 4, 5, 6, 7, 8):
+        state = torch.tensor([[float(tick)]])
+        replay.append(
+            state,
+            state,
+            state + 1,
+            extras={
+                "tick": torch.tensor([tick]),
+                "calibrated": torch.tensor([tick != 5]),
+                "usable": torch.tensor([False]),
+            },
+        )
+
+    # Of the preferred starts 1, 4 and 6, the first crosses a discontinuity,
+    # the second leads to an uncalibrated step and only the third is valid.
+    preferred = torch.zeros(9, dtype=torch.bool)
+    preferred[[1, 4, 6]] = True
+    sampler = ReplayWindowSampler(
+        replay,
+        1,
+        2,
+        valid_field="calibrated",
+        index_field="tick",
+        consecutive=True,
+        preferred_mask=preferred,
+        preferred_count=1,
+        fields=("tick",),
+    )
+    # Consider every two-step start once, independent of random oversampling.
+    starts = torch.arange(6)
+    rows, envs, enough = sampler.select(starts, torch.zeros_like(starts))
+    assert enough
+    sample = sampler.fetch(rows, envs, torch.tensor([0]))
+    assert set(sample) == {"valid", "tick"}
+    assert sample["valid"].all()
+    torch.testing.assert_close(sample["tick"], torch.tensor([[6, 7]]))

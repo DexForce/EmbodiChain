@@ -67,8 +67,9 @@ class Robot(Articulation):
     """A class representing a batch of robots in the simulation environment.
 
     Robot is a specific type of articulation that can have additional properties or methods.
+
     - `control_parts`: Specify the parts that can be controlled in a different manner. Different part may have
-        different joint ids, drive properties, pyhsical attributes, kinematic solvers or motion planners.
+      different joint IDs, drive properties, physical attributes, kinematic solvers or motion planners.
     - `solvers`: Specify the kinematic solvers for the robot.
     - `planners`: Specify the motion planner for the robot.
     """

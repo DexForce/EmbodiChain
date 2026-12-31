@@ -33,13 +33,11 @@ from __future__ import annotations
 import argparse
 import hashlib
 import json
-import os
 from pathlib import Path
 import shutil
 from urllib.request import urlopen
 import zipfile
 
-os.environ.setdefault("EMBODICHAIN_SIM_EXIT_PROCESS", "0")
 
 import numpy as np
 from PIL import Image
@@ -146,7 +144,7 @@ def main() -> None:
     print(f"Verified asset: {asset}", flush=True)
     if args.download_only:
         return
-    sim = SimulationManager(
+    with SimulationManager(
         SimulationManagerCfg(
             headless=True,
             device="cpu",
@@ -163,8 +161,7 @@ def main() -> None:
                 gaussian={"apply_display_srgb": args.apply_display_srgb},
             ),
         )
-    )
-    try:
+    ) as sim:
         if args.scene == "library-usd":
             assets = sim.add_usd("library", str(asset))
         else:
@@ -242,9 +239,6 @@ def main() -> None:
         text = json.dumps(normalized, indent=2, allow_nan=False)
         (args.output / f"{args.scene}.json").write_text(text + "\n")
         print(f"Saved valid capture to {args.output}", flush=True)
-    finally:
-        sim.destroy()
-        SimulationManager.flush_cleanup_queue()
 
 
 if __name__ == "__main__":

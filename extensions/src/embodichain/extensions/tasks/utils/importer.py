@@ -46,7 +46,8 @@ def import_packages(package_name: str, blacklist: list[str] | None = None) -> No
         package.__path__, prefix=package_name + "."
     ):
         if any(
-            name.endswith("." + b) or name == package_name + "." + b for b in blacklist
+            name.endswith("." + b) or name.startswith(f"{package_name}.{b}.")
+            for b in blacklist
         ):
             continue
         importlib.import_module(name)

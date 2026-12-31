@@ -151,7 +151,13 @@ def test_marvin_deployments_preflight_and_register(
     assert isinstance(cfg.sim_cfg.physics_config, DefaultPhysicsCfg)
     assert [camera.uid for camera in cfg.sensor] == ["cam_high"]
     assert cfg.sensor[0].enable_color
-    assert "init_qpos" not in payload["embodiment"].get("overrides", {})
+    embodiment_decl = payload["embodiment"]
+    embodiment_overrides = (
+        embodiment_decl.get("overrides", {})
+        if isinstance(embodiment_decl, dict)
+        else {}
+    )
+    assert "init_qpos" not in embodiment_overrides
     assert cfg.robot.init_qpos == TianjiMarvinCfg.from_dict({}).init_qpos
     assert physical.config["robot"]["init_qpos"] == cfg.robot.init_qpos
     assert [camera.uid for camera in cfg.robot.sensors] == [

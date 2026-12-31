@@ -310,7 +310,7 @@ def _run_franka_contact_episode() -> None:
             assert pairs <= allowed[stage], (stage, pairs - allowed[stage])
             assert any(pair.intersection(fingers) for pair in pairs), stage
     finally:
-        env.close(exit_process=False)
+        env.close()
 
 
 @pytest.mark.requires_sim

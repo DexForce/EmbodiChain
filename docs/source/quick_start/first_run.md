@@ -8,17 +8,33 @@ With the official extensions installed, you can also
 (first-run-scene)=
 ## Create your first scene
 
-From the repository root, run the scene tutorial.
+From the repository root, drop a cube onto a table. This first lesson runs
+100 physics steps on a CUDA GPU with Newton and DexUni.
+It needs no window, recording or asset downloads. For a CPU example,
+see the {doc}`simulation manager guide </overview/sim/sim_manager>`.
 
 ```bash
-python scripts/tutorials/sim/create_scene.py --headless
+python -m scripts.tutorials.basics.scene
 ```
 
-The terminal prints simulation step and FPS logs once the scene is running.
-Press `Ctrl+C` to stop. Omit `--headless` to open the DexSim viewer on a machine
-with a display, or add `--device cuda` to the headless command to select the GPU.
+The cube centre should settle near **0.425 m**. Continue with
+{doc}`/tutorial/basics/objects` to compare friction and shape, or start
+{doc}`/tutorial/robotics/index` to add a Panda arm. Browse
+[runnable examples](https://github.com/DexForce/EmbodiChain/blob/main/examples/README.md)
+for demos with an installed SDK.
 
-See {doc}`/tutorial/create_scene` for the code walkthrough.
+### Record a scene with mesh assets
+
+The {doc}`scene recording lesson </tutorial/data/video>` adds a chair.
+This separate script needs a working renderer and video encoder in headless mode.
+
+```bash
+python scripts/tutorials/sim/create_scene.py --headless --max_steps 1000
+```
+
+The script stops automatically and prints the recording path. If SDL reports
+no available video device on a headless server, try `SDL_VIDEODRIVER=dummy`
+with a compatible offscreen build. Omit `--headless` for the native viewer.
 
 ### Watch with WebRTC
 
@@ -56,11 +72,11 @@ deployment, then preview it on a machine with a display.
 ```bash
 embodichain run-task \
   --gym_config embodichain/extensions/tasks/configs/tasks/manipulation/repeated_pick_place/task.franka.yaml \
-  --preview
+  --physics newton --preview
 ```
 
-The preview opens the initialized scene so you can inspect the Franka robot
-and cube. Add `--web` to the command to watch the task in the WebRTC viewer.
+The deployment provides two environment variants. `--physics newton` selects
+the DexUni variant so you can inspect the Franka robot and cube. Add `--web` to the command to watch the task in the WebRTC viewer.
 See {doc}`/guides/run_task` for display and preview controls, or
 {doc}`/resources/assets` for asset setup. To run and edit the program, follow
 {doc}`/overview/task_program/quickstart`.

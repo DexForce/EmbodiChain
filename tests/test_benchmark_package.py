@@ -71,18 +71,16 @@ def _install_benchmark(workspace: Path, wheel: Path, extension_wheel: Path) -> P
         metadata = Parser().parsestr(archive.read(metadata_path).decode())
         extras = metadata.get_all("Provides-Extra", [])
         assert "assembly" not in extras
-        assert {"extensions", "geometry", "mcp", "policy-deploy", "rigidformer"} <= set(
-            extras
-        )
+        assert "extensions" not in extras
+        assert {"geometry", "mcp", "policy-deploy", "rigidformer"} <= set(extras)
         requirements = {
             Requirement(value) for value in metadata.get_all("Requires-Dist", [])
         }
         assert {
             Requirement('mcp>=2,<3; extra == "mcp"'),
             Requirement('trimesh>=4.9; extra == "geometry"'),
-            Requirement('embodichain-extensions; extra == "policy-deploy"'),
-            Requirement('embodichain-extensions; extra == "rigidformer"'),
         } <= requirements
+        assert not any(req.name == "embodichain-extensions" for req in requirements)
         assert {
             "mujoco",
             "mcp",
@@ -101,6 +99,11 @@ def _install_benchmark(workspace: Path, wheel: Path, extension_wheel: Path) -> P
             if req.marker is None or req.marker.evaluate({"extra": ""})
         )
         assert not any(name.startswith("embodichain/extensions/") for name in entries)
+        assert not any(name.startswith("embodichain/planning/") for name in entries)
+        assert not any(
+            name.startswith("embodichain/learning/inference/nmg/") for name in entries
+        )
+        assert "embodichain/learning/inference/executor.py" in entries
         assert "embodichain/cli/benchmark.py" in entries
         assert "embodichain/toolkits/assembly/native.py" in entries
         assert not any(
@@ -134,6 +137,7 @@ def _install_benchmark(workspace: Path, wheel: Path, extension_wheel: Path) -> P
             for name in entries
         )
         assert "embodichain/extensions/benchmarks/__init__.py" in entries
+        assert "embodichain/extensions/models/policy/nmg/__init__.py" in entries
         for resource in (
             "suite.yaml",
             "visual_check.yaml",
@@ -145,7 +149,13 @@ def _install_benchmark(workspace: Path, wheel: Path, extension_wheel: Path) -> P
                 f"embodichain/extensions/benchmarks/grasp_pose_generator/{resource}"
                 in entries
             )
-        assert "embodichain/extensions/benchmarks/motion_generation/api.py" in entries
+        assert (
+            "embodichain/extensions/benchmarks/motion_generation/runner.py" in entries
+        )
+        assert (
+            "embodichain/extensions/benchmarks/motion_generation/data/collision_spheres.json"
+            in entries
+        )
         assert (
             "embodichain/extensions/benchmarks/assembly/robot_reference.py" in entries
         )
@@ -202,6 +212,16 @@ sys.path.insert(0, sys.argv[1])
 from embodichain.robot_registry import list_robot_cfgs
 assert list_robot_cfgs() == ("DualArmRobot",)
 assert find_spec("embodichain.extensions") is None
+assert find_spec("embodichain.neural_planning") is None
+from embodichain import planner_registry
+assert "nmg" not in planner_registry.neural_provider_names()
+try:
+    planner_registry.create_neural_provider("nmg", {}, device="cpu")
+except RuntimeError as exc:
+    assert "-e ./extensions" in str(exc)
+else:
+    raise AssertionError("Core alone must not supply the official NMG provider")
+assert "torch" not in sys.modules
 assert not metadata.entry_points(group="embodichain.tasks")
 assert not metadata.entry_points(group="dexsim.newton_solvers")
 from embodichain.cli.benchmark import main
@@ -215,7 +235,7 @@ main(["motion-generation", "--help"])
         timeout=30,
     )
     assert core_only.returncode == 2, core_only.stdout + core_only.stderr
-    assert "pip install 'embodichain[extensions]'" in core_only.stderr
+    assert "pip install -e . -e ./extensions" in core_only.stderr
     site_packages = (
         target
         / "lib"
@@ -292,9 +312,12 @@ from embodichain.cli.benchmark import main as benchmark_cli
 benchmark_cli(["--help"])
 assert not any(name == "embodichain.extensions.benchmarks" or name.startswith("embodichain.extensions.benchmarks.") for name in sys.modules)
 from embodichain import planner_registry
-from embodichain.planning import _registry
-assert planner_registry is _registry
+assert Path(planner_registry.__file__).is_relative_to(target)
 assert "neural" in planner_registry.planner_type_names()
+assert "nmg" in planner_registry.neural_provider_names()
+assert "embodichain.extensions.models.policy.nmg" not in sys.modules
+from embodichain.extensions.models.policy.nmg.pretrained import PRETRAINED_BUNDLES
+assert {"franka", "piper"} <= PRETRAINED_BUNDLES.keys()
 assert "torch" not in sys.modules
 import embodichain.extensions.benchmarks.motion_generation as benchmark
 from embodichain.extensions.benchmarks.motion_generation import load_suite, run_benchmark
@@ -315,20 +338,14 @@ for source in Path(benchmark.__file__).parent.rglob("*.py"):
 resources = files(benchmark).joinpath("suites")
 suite_names = sorted(path.name[:-5] for path in resources.iterdir() if path.name.endswith(".yaml"))
 for name in suite_names:
-    suite = load_suite(name)
-    assert suite.name
-assert load_suite().name == "motion_panda_free_space_smoke"
-from embodichain.extensions.benchmarks.motion_generation import PlannerAdapter
-from embodichain.extensions.benchmarks.motion_generation.scenarios.atomic_grasps import parallel_jaw_sampler
-assert parallel_jaw_sampler(2)
-from embodichain.extensions.benchmarks.motion_generation.scenarios._placement_geometry import build_support_object_target_pose
+    loaded_suites = load_suite(name)
+    assert loaded_suites and loaded_suites[0].name
+assert load_suite("franka_smoke")[0].name == "franka_smoke"
+from embodichain.extensions.benchmarks.motion_generation import OfflinePlanner, OnlineController
+assert OfflinePlanner is not None and OnlineController is not None
 import torch
-from embodichain import neural_planning
-from embodichain.planning import _neural
-assert neural_planning is _neural
-assert build_support_object_target_pose(torch.eye(4), torch.device("cpu")).shape == (4, 4)
-from embodichain.extensions.benchmarks.motion_generation.artifacts import environment_metadata
-assert environment_metadata()["git_commit"] is None
+from embodichain.learning.inference import neural_planning
+assert Path(neural_planning.__file__).is_relative_to(target)
 from embodichain.data import get_data_class
 from embodichain.extensions.benchmarks.assembly import robot_reference
 assert Path(robot_reference.__file__).is_relative_to(target)
@@ -361,7 +378,7 @@ print("installed benchmark suites and CLI passed")
         timeout=90,
     )
     assert result.returncode == 0, result.stdout + result.stderr
-    assert "--algorithms" in result.stdout
+    assert "--methods" in result.stdout
     assert "installed benchmark suites and CLI passed" in result.stdout
     cli = subprocess.run(
         [str(target / "bin/embodichain"), "benchmark", "motion-generation", "--help"],
@@ -443,6 +460,13 @@ assert len(entries) == 1
 assert entries[0].value == 'embodichain.extensions.solvers.physics.nerd.provider:NeRDProvider'
 provider = entries[0].load()
 assert provider.capabilities.supported_control_fields == ('joint_f',)
+entries = [entry for entry in metadata.entry_points(group='dexsim.newton_solvers') if entry.name == 'newton_neural']
+assert len(entries) == 1
+assert entries[0].value == 'embodichain.extensions.solvers.physics.newton_neural.provider:NewtonNeuralProvider'
+provider = entries[0].load()
+assert provider.capabilities.reset
+assert provider.capabilities.cuda_graph
+assert 'newton_neural' not in sys.modules
 entries = [entry for entry in metadata.entry_points(group='dexsim.newton_solvers') if entry.name == 'worldparticle']
 assert len(entries) == 1
 assert entries[0].value == 'embodichain.extensions.solvers.physics.worldparticle.provider:WorldParticleProvider'
@@ -487,11 +511,21 @@ class NoSimulation(importlib.abc.MetaPathFinder):
 sys.meta_path.insert(0, NoSimulation())
 import torch
 from tensordict import TensorDict
+from embodichain.extensions.models.policy.nmg import ModelBundle, NeuralMotionGenerator
+from embodichain.extensions.models.policy.microduck_actor import MicroDuckActor
+from embodichain.extensions.models.policy.partymimic import PartyMimicPolicy
+from embodichain.planner_registry import create_neural_provider
+try:
+    create_neural_provider("nmg", {}, device="cpu")
+except ValueError as exc:
+    assert "exactly one" in str(exc)
+else:
+    raise AssertionError("Installed provider did not validate its bundle selection")
 from embodichain.learning.rl.policies import ActorCritic, ContactPrediction, TemporalActor, build_policy
 from embodichain.compute.geometry import signed_distance_to_polygon
 from embodichain.compute.kinematics import URDFGravityCompensation
 from embodichain.data.resources import snapshot_urdf_resources
-for cls in (ActorCritic, ContactPrediction, TemporalActor, signed_distance_to_polygon, URDFGravityCompensation, snapshot_urdf_resources):
+for cls in (ModelBundle, NeuralMotionGenerator, MicroDuckActor, PartyMimicPolicy, ActorCritic, ContactPrediction, TemporalActor, signed_distance_to_polygon, URDFGravityCompensation, snapshot_urdf_resources):
     assert Path(inspect.getfile(cls)).is_relative_to(target)
 policy = build_policy({
     'name': 'actor_critic',

@@ -27,6 +27,43 @@ EXAMPLE_TUTORIAL_ROOTS = (
 MANUAL_VISER_TUTORIAL = (
     PROJECT_ROOT / "scripts" / "tutorials" / "visualization" / "viser_scene.py"
 )
+HEADLESS_STANDALONE_LESSON_DIRS = (
+    PROJECT_ROOT / "scripts" / "tutorials" / "basics",
+    PROJECT_ROOT / "scripts" / "tutorials" / "robotics",
+    PROJECT_ROOT / "scripts" / "tutorials" / "data",
+    PROJECT_ROOT / "scripts" / "tutorials" / "advanced",
+)
+INTERACTIVE_CLI_HELPERS = (
+    "add_sim_args_to_parser",
+    "build_visualization_cfg_from_args",
+)
+
+
+def _is_explicit_headless_standalone_lesson(
+    path: Path, source: str, calls: list[ast.Call]
+) -> bool:
+    """Allow minimal headless standalone lessons to rely on default VisualizationCfg.
+
+    Interactive or CLI-configurable tutorials still must pass ``visualization=``
+    explicitly so ``--web`` and ``--viser`` stay wired.
+    """
+    if not any(
+        path.is_relative_to(directory) for directory in HEADLESS_STANDALONE_LESSON_DIRS
+    ):
+        return False
+    if any(helper in source for helper in INTERACTIVE_CLI_HELPERS):
+        return False
+    for call in calls:
+        headless_kw = next(
+            (keyword for keyword in call.keywords if keyword.arg == "headless"), None
+        )
+        if (
+            headless_kw is None
+            or not isinstance(headless_kw.value, ast.Constant)
+            or headless_kw.value.value is not True
+        ):
+            return False
+    return True
 
 
 def _simulation_manager_cfg_calls(tree: ast.AST) -> list[ast.Call]:
@@ -56,6 +93,8 @@ def test_simulation_examples_and_tutorials_are_viser_aware() -> None:
                 continue
             if path == MANUAL_VISER_TUTORIAL:
                 assert "VisualizationRuntime(" in source
+                continue
+            if _is_explicit_headless_standalone_lesson(path, source, calls):
                 continue
             for call in calls:
                 if not any(keyword.arg == "visualization" for keyword in call.keywords):

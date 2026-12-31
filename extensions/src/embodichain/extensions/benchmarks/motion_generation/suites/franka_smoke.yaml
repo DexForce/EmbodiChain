@@ -1,0 +1,89 @@
+# Copyright (c) 2026 The EmbodiChain Project Developers
+# SPDX-License-Identifier: Apache-2.0
+
+name: franka_smoke
+robot_id: franka
+seed: 2026
+description: 'Fast CI/regression smoke suite for franka (uniform B=4: 48 offline /
+  60 online rows).'
+online_sample_dt_s: 0.01
+online_max_steps_per_goal: 75
+warmup_cases: 1
+tracks:
+- id: reaching
+  kind: reaching
+  batch_size: 4
+  batches_per_stratum: 1
+  modalities:
+  - joint
+  - position
+  - orientation
+  - pose
+  goal_counts:
+  - 1
+  strata:
+  - interior
+  modes:
+  - offline
+  - online
+- id: multi_waypoint
+  kind: multi_waypoint
+  batch_size: 4
+  batches_per_stratum: 1
+  modalities:
+  - joint
+  - pose
+  goal_counts:
+  - 2
+  strata:
+  - interior
+  - short_approach
+  modes:
+  - offline
+  - online
+- id: tight_limits
+  kind: tight_limits
+  batch_size: 4
+  batches_per_stratum: 1
+  modalities:
+  - pose
+  goal_counts:
+  - 2
+  limit_scales:
+  - 1.0
+  - 0.5
+  - 0.25
+  include_single_joint_tight: false
+  modes:
+  - offline
+  - online
+- id: hold_stability
+  kind: hold_stability
+  batch_size: 4
+  batches_per_stratum: 1
+  modalities:
+  - pose
+  strata:
+  - motion_then_hold
+  - start_at_goal
+  hold_duration_s: 1.0
+  modes:
+  - online
+- id: dynamic_switch
+  kind: dynamic_switch
+  batch_size: 4
+  batches_per_stratum: 1
+  modalities:
+  - pose
+  switch_step: 6
+  modes:
+  - online
+- id: unreachable
+  kind: unreachable
+  batch_size: 4
+  batches_per_stratum: 1
+  modalities:
+  - pose
+  modes:
+  - offline
+  - online

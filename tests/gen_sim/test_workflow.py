@@ -1998,7 +1998,6 @@ def test_execution_commits_only_success_and_always_closes(
     from embodichain.gen_sim._run_execution import _execute_deployment
     from embodichain.lab.gym.envs import demo
     from embodichain.lab.gym.utils import gym_utils, registration
-    from embodichain.lab.sim import SimulationManager
 
     path = tmp_path / "task.yaml"
     path.write_text("id: execution-test\n")
@@ -2014,8 +2013,6 @@ def test_execution_commits_only_success_and_always_closes(
         "get_env_spec",
         lambda _: SimpleNamespace(make=lambda **kwargs: env),
     )
-    cleanup = Mock()
-    monkeypatch.setattr(SimulationManager, "flush_cleanup_queue", cleanup)
     result = SimpleNamespace(
         completed=outcome == "success",
         all_success=outcome == "success",
@@ -2040,8 +2037,7 @@ def test_execution_commits_only_success_and_always_closes(
         }
     assert env.reset.call_args_list[0].kwargs == {"options": {"save_data": False}}
     assert native_cfg.sim_cfg.device == "cuda:0"
-    env.close.assert_called_once_with(exit_process=False)
-    cleanup.assert_called_once_with()
+    env.close.assert_called_once_with()
 
 
 def test_run_cli_propagates_native_failure_as_nonzero_exit(

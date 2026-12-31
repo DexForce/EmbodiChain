@@ -216,8 +216,7 @@ def _run_visibility_worker(output: Path, clipping: bool) -> None:
         (output / "visibility.json").write_text(json.dumps(results, indent=2) + "\n")
     finally:
         fluid = camera = None
-        sim.destroy(exit_process=False)
-        SimulationManager.flush_cleanup_queue()
+        sim.close()
 
 
 if __name__ == "__main__":

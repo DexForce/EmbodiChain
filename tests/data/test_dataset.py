@@ -293,6 +293,89 @@ def test_get_data_path_accepts_dataset_root_without_subpath(
     assert dataset_module.get_data_path("SceneData") == str(extract_dir)
 
 
+@pytest.mark.no_sim
+@pytest.mark.parametrize(
+    "name,prefix,model",
+    [
+        ("FrankaRj45", "Franka", "Panda/Fr3Rj45V1.urdf"),
+        ("FrankaRopePads", "Franka", "Panda/Fr3RopePadsV1.urdf"),
+        ("KUKA", "KUKAV2", "KR6_R700_sixx/KR6_R700_sixx.urdf"),
+        ("Hans", "HansV2", "E05/E05.urdf"),
+        ("UniversalRobots", "UniversalRobotsV4", "UR5/UR5.urdf"),
+        ("RoboPartyRP1", "RoboPartyRP1", "rp1.urdf"),
+        ("RoboPartyRPO", "RoboPartyRPO", "rpo.urdf"),
+    ],
+)
+def test_offline_lookup_uses_prepared_model_directory(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, name: str, prefix: str, model: str
+) -> None:
+    """Shared, versioned and nested caches must work without the original archive."""
+    from embodichain.data._asset_registry import _asset_access
+
+    cls = dataset_module.get_data_class(name)
+    directory = tmp_path / "extract" / prefix
+    if name.startswith("RoboParty"):
+        directory /= f"{cls.repository}-{cls.revision}"
+    target = directory / model
+    target.parent.mkdir(parents=True)
+
+    def unexpected_download(*args, **kwargs):
+        pytest.fail("Offline asset resolution constructed a dataset")
+
+    monkeypatch.setattr(constants, "EMBODICHAIN_DEFAULT_DATA_ROOT", str(tmp_path))
+    monkeypatch.setattr(cls, "__init__", unexpected_download)
+    with _asset_access(offline=True):
+        if prefix == "Franka":
+            (target.parent / "PandaWithHand.urdf").touch()
+            with pytest.raises(FileNotFoundError, match=name):
+                dataset_module.get_data_path(name)
+        if name == "RoboPartyRP1":
+            for variant in cls.urdf_names:
+                (directory / variant).touch()
+        target.touch()
+        assert dataset_module.get_data_path(name) == str(directory)
+        assert dataset_module.get_data_path(f"{name}/{model}") == str(target)
+
+
+@pytest.mark.no_sim
+def test_offline_hand_and_listing_require_current_derivatives(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    from embodichain.data import download
+    from embodichain.data._asset_registry import _asset_access
+
+    name = "RoboPartyRPHand"
+    hand = dataset_module.get_data_class(name)
+    monkeypatch.setattr(download, "get_registry", lambda: {"eef": [(name, hand)]})
+    monkeypatch.setattr(constants, "EMBODICHAIN_DEFAULT_DATA_ROOT", str(tmp_path))
+    monkeypatch.setattr(download, "EMBODICHAIN_DEFAULT_DATA_ROOT", str(tmp_path))
+    root = tmp_path / "extract" / "RoboPartyRP1"
+    old = root / f"{hand.repository}-old"
+    old.mkdir(parents=True)
+    for side in ("left", "right"):
+        (old / f"rp_hand_{side}.urdf").touch()
+
+    def listed() -> bool:
+        download.cmd_list(SimpleNamespace(category="eef"))
+        return f"[✓] {name}" in capsys.readouterr().out
+
+    with _asset_access(offline=True):
+        assert not listed()
+        directory = root / f"{hand.repository}-{hand.revision}"
+        directory.mkdir()
+        (directory / "rp1_hand.urdf").touch()
+        assert not listed()
+        with pytest.raises(FileNotFoundError, match=name):
+            dataset_module.get_data_path(name)
+        for side in ("left", "right"):
+            (directory / f"rp_hand_{side}.urdf").touch()
+        assert listed()
+        assert dataset_module.get_data_path(name) == str(directory)
+        assert dataset_module.get_data_path(f"{name}/rp_hand_left.urdf") == str(
+            directory / "rp_hand_left.urdf"
+        )
+
+
 def _hold_dataset_download_lock(
     data_root: str,
     start_event,

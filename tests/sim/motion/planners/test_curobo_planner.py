@@ -2790,7 +2790,6 @@ def _make_curobo_engine(
 @pytest.mark.gpu
 @pytest.mark.slow
 def test_curobo_reuses_non_graph_backend():
-    from embodichain.lab.sim import SimulationManager
     from embodichain.lab.sim.atomic_skills import (
         SkillInvocation,
         EndEffectorPoseGoal,
@@ -2842,14 +2841,12 @@ def test_curobo_reuses_non_graph_backend():
         assert bool(success.item()), "second plan failed"
         assert len(planner._backend_cache) == 1
     finally:
-        sim.destroy()
-        SimulationManager.flush_cleanup_queue()
+        sim.close()
 
 
 @pytest.mark.gpu
 @pytest.mark.slow
 def test_curobo_uses_accelerator_with_cpu_physics():
-    from embodichain.lab.sim import SimulationManager
     from embodichain.lab.sim.atomic_skills import (
         SkillInvocation,
         EndEffectorPoseGoal,
@@ -2888,8 +2885,7 @@ def test_curobo_uses_accelerator_with_cpu_physics():
         assert bool(success.item()), "CPU-physics cuRobo plan failed"
         assert trajectory.device.type == "cpu"
     finally:
-        sim.destroy()
-        SimulationManager.flush_cleanup_queue()
+        sim.close()
 
 
 def test_curobo_assembly_generates_missing_velocities_and_zeros_failed_rows() -> None:

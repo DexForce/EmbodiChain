@@ -26,7 +26,14 @@ from typing import TYPE_CHECKING, Any
 import numpy as np
 from numpy.typing import ArrayLike, NDArray
 from scipy.spatial.transform import Rotation
+import torch
 import yaml
+
+from embodichain.learning.inference import (
+    TensorGraphExecutor,
+    TensorSignature,
+    TensorSpec,
+)
 
 if TYPE_CHECKING:
     from onnxruntime import InferenceSession
@@ -100,28 +107,47 @@ class PartyMimicPolicy:
     """
 
     def __init__(
-        self, session: InferenceSession, deployment: Mapping[str, Any]
+        self,
+        session: InferenceSession | TensorGraphExecutor,
+        deployment: Mapping[str, Any],
     ) -> None:
         """Bind the actor to its deployment metadata.
 
         Args:
-            session: ONNX Runtime session for the exported sparse5 actor.
+            session: CPU graph executor or an existing ONNX Runtime session.
             deployment: Parsed YAML from the official exporter.
         """
-        inputs = {
-            entry.name: (tuple(entry.shape), entry.type)
-            for entry in session.get_inputs()
-        }
-        outputs = {
-            entry.name: (tuple(entry.shape), entry.type)
-            for entry in session.get_outputs()
-        }
-        if inputs != {
-            name: (shape, "tensor(float)") for name, shape in _INPUTS.items()
-        }:
-            raise ValueError(f"Unexpected RP1 sparse5 ONNX inputs: {inputs}.")
-        if outputs != {"action": ((_JOINTS,), "tensor(float)")}:
-            raise ValueError(f"Unexpected RP1 sparse5 ONNX outputs: {outputs}.")
+        if isinstance(session, TensorGraphExecutor):
+            expected = TensorSignature(
+                inputs={
+                    name: TensorSpec(torch.float32, shape)
+                    for name, shape in _INPUTS.items()
+                },
+                outputs={"action": TensorSpec(torch.float32, (_JOINTS,))},
+            )
+            if (
+                session.capabilities.device.type != "cpu"
+                or session.signature != expected
+            ):
+                raise ValueError("Expected the RP1 sparse5 CPU graph signature")
+        else:
+            # Keep accepting caller-supplied ONNX Runtime sessions.
+            inputs = {
+                entry.name: (tuple(entry.shape), entry.type)
+                for entry in session.get_inputs()
+            }
+            outputs = {
+                entry.name: (tuple(entry.shape), entry.type)
+                for entry in session.get_outputs()
+            }
+            if inputs != {
+                name: (shape, "tensor(float)") for name, shape in _INPUTS.items()
+            }:
+                raise ValueError(f"Unexpected RP1 sparse5 ONNX inputs: {inputs}.")
+            if outputs != {"action": ((_JOINTS,), "tensor(float)")}:
+                raise ValueError(f"Unexpected RP1 sparse5 ONNX outputs: {outputs}.")
+        self._session = session
+        self._owned_executor: TensorGraphExecutor | None = None
 
         interface = deployment.get("interface", {})
         if interface.get("name") != "sparse5" or interface.get("goal_frames") != list(
@@ -144,7 +170,6 @@ class PartyMimicPolicy:
         if np.any(self.action_scale <= 0):
             raise ValueError("RP1 action scales must be positive.")
 
-        self._session = session
         self._proprio: NDArray[np.float32] | None = None
         self._root_history: NDArray[np.float32] | None = None
         self._last_action = np.zeros(_JOINTS, dtype=np.float32)
@@ -159,23 +184,24 @@ class PartyMimicPolicy:
         Returns:
             A policy backed by ONNX Runtime's CPU execution provider.
         """
-        try:
-            import onnxruntime as ort
-        except ImportError as exc:
-            raise ImportError("PartyMimic requires the onnxruntime package.") from exc
-
         path = Path(path)
         with path.with_suffix(".yaml").open(encoding="utf-8") as stream:
             deployment = yaml.safe_load(stream)
         if not isinstance(deployment, Mapping):
             raise ValueError("Expected a PartyMimic deployment YAML mapping.")
-        options = ort.SessionOptions()
-        options.intra_op_num_threads = 1
-        options.inter_op_num_threads = 1
-        session = ort.InferenceSession(
-            str(path), sess_options=options, providers=["CPUExecutionProvider"]
-        )
-        return cls(session, deployment)
+        executor = TensorGraphExecutor(path, format="onnx")
+        try:
+            policy = cls(executor, deployment)
+        except Exception:
+            executor.close()
+            raise
+        policy._owned_executor = executor
+        return policy
+
+    def close(self) -> None:
+        """Release a graph opened by :meth:`from_onnx`. Injected sessions stay caller-owned."""
+        if self._owned_executor is not None:
+            self._owned_executor.close()
 
     def joint_indices(self, simulation_joint_names: Sequence[str]) -> NDArray[np.intp]:
         """Return simulator indices in policy order, validating the RP1 joint set.
@@ -223,14 +249,15 @@ class PartyMimicPolicy:
         current, rotations = self._observation(state, poses, self._last_action)
         proprio = np.concatenate((self._proprio[1:], current[None]))
         root_history = np.concatenate((self._root_history[1:], rotations[None]))
-        (action,) = self._session.run(
-            ["action"],
-            {
-                "proprio": proprio.ravel(),
-                "root_quat_hist": root_history.ravel(),
-                "ref_kp": poses.ravel(),
-            },
-        )
+        inputs = {
+            "proprio": proprio.ravel(),
+            "root_quat_hist": root_history.ravel(),
+            "ref_kp": poses.ravel(),
+        }
+        if isinstance(self._session, TensorGraphExecutor):
+            action = self._session.run_numpy(inputs)["action"]
+        else:
+            (action,) = self._session.run(["action"], inputs)
         action = _finite(action, (_JOINTS,), "PartyMimic action")
         self._proprio = proprio
         self._root_history = root_history

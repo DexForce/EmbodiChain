@@ -1,5 +1,7 @@
 # Expansion Engine
 
+The [Expansion Engine overview](../../../docs/source/overview/generative_sim/expansion_engine.rst)
+covers scene, trajectory and appearance variation, execution and recovery.
 `embodichain.lab.expansion` owns offline cross-domain data production. Trajectory
 algorithms stay in `sim.motion.expansion`; scene and workspace algorithms stay in
 `sim.scene`. The old motion contract and session imports re-export the exact canonical types.
@@ -245,6 +247,10 @@ measured state plus explicitly labeled FK, and pure-visual children retain their
 physical parent's clock. Qualification requires admitted operator evidence, not
 just a requested profile or completed nominal episodes. Report completeness and
 capability acceptance are separate, including diagnostic unsupported combinations.
+
+The showcase's `--demo` route checks fresh, selected quick jobs and native
+replay receipts separately. The audit still writes the full verdict to
+`acceptance.json`. Existing quick and full modes retain their exit behavior.
 
 ## Offline distribution reports
 

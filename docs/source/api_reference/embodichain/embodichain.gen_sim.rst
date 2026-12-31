@@ -2,7 +2,7 @@ embodichain.gen_sim
 ===================
 
 GenSim provides APIs for asset and scene generation and semantic task planning.
-See :doc:`/features/generative_sim/index` for usage workflows.
+See :doc:`/overview/generative_sim/index` for usage workflows.
 
 .. toctree::
    :maxdepth: 1

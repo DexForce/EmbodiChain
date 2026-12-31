@@ -183,11 +183,11 @@ and drive targets, each iteration advances one physics step:
 
 ``sim.update()`` processes native and Viser interaction, advances physics, and
 publishes visualization state. No separate controller update is required.
-The tutorial paces the loop using ``physics_dt`` and releases resources with
-``sim.destroy()`` on Ctrl+C.
+The tutorial paces the loop using ``physics_dt``. Press Ctrl+C to return from
+the loop and let the simulation context release the gizmos and viewer.
 
 Gizmo Lifecycle Management
--------------------------
+--------------------------
 
 SimulationManager handles automatic robot control registration and cleanup.
 Closing a native window detaches input handlers; reopening it reuses existing

@@ -47,6 +47,28 @@ remeshing, simplification, and embedding. `attrs.surface_props` uses
 resolved to zero for volume descriptors. `attrs.contact_material` can specify
 a DexUni per-object contact material on SDK builds that support it.
 
+## Permanent indentation
+
+For tetrahedral solids on DexUni or DexUniCHA, set
+`TetrahedralModelCfg.attrs.plasticity` to
+`SoftBodyPlasticityCfg(tet_yield_strain=0.035, tet_hardening=0.2)`.
+For local yielding use one value per simulation tetrahedron in input order.
+Hardening must be nonnegative. A negative threshold leaves the corresponding
+tetrahedron elastic. Material-point volumes use their own MJMPM constitutive law.
+
+Run `python -m examples.sim.plasticity.clay_stamp` to compare two blocks
+after identical cylindrical dies lift away. The example measures the mean
+indentation of the original top nodes within 21 mm of each block's center.
+Add `--video output/clay.mp4` to record the native camera view or
+`--headless` for measurements only.
+`clay.reset(env_ids=[0])` restores that replica's initial geometry and
+plastic history. Other solids keep their shape and hardening state. The
+operation preserves the global step and time.
+
+In the {doc}`clay stamping tutorial </tutorial/advanced/plasticity>`,
+vary the yield strain and compare depths during loading, after release
+and after a single-object reset.
+
 ## Setup & Initialization
 
 This headless example uses an explicit tetrahedron to keep the four
@@ -63,7 +85,7 @@ from embodichain.lab.sim.cfg import (
 )
 from embodichain.lab.sim.shapes import MeshCfg
 
-sim = SimulationManager(
+with SimulationManager(
     SimulationManagerCfg(
         headless=True,
         physics_cfg=NewtonPhysicsCfg(
@@ -71,8 +93,7 @@ sim = SimulationManager(
         ),
         render_cfg=RenderCfg(renderer="no-render"),
     )
-)
-try:
+) as sim:
     soft = sim.add_deformable_object(
         VolumeDeformableObjectCfg(
             uid="soft_body",
@@ -87,9 +108,6 @@ try:
     sim.prepare()
     sim.update(step=1, render_final_step=False)
     state = soft.data.nodal_state_w  # (1, 4, 6)
-finally:
-    sim.destroy(exit_process=False)
-    SimulationManager.flush_cleanup_queue()
 ```
 
 For a file-backed mesh, set `shape=MeshCfg(fpath="body.obj")` and configure
@@ -126,7 +144,9 @@ soft.set_nodal_state(state, env_ids=[0])
 For a tetrahedral volume, use `get_surface_vertices()` and
 `get_surface_triangles()` for the rendered surface.
 `get_collision_surface_triangles()` indexes the simulated body nodes on its
-physical boundary. For a material-point volume, read `data.nodal_pos_w` for
+physical boundary. Use `soft.reset(env_ids=[3, 0])` to clear the selected
+tetrahedral replicas' plastic history without resetting other bodies.
+For a material-point volume, read `data.nodal_pos_w` for
 geometry and reset through `SimulationManager.reset_objects_state()` to
 restore the solver history.
 

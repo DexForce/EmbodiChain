@@ -209,16 +209,15 @@ if __name__ == "__main__":
         physics_cfg=physics_cfg_for_backend(args.physics),
         render_cfg=RenderCfg(renderer="fast-rt"),
     )
-    sim = SimulationManager(config)
+    with SimulationManager(config) as sim:
+        # Switch the UR variant via robot_type (ur3 / ur3e / ur5 / ur5e / ur10 / ur10e).
+        cfg = URRobotCfg.from_dict(
+            {"robot_type": "ur10e", "init_qpos": [0.0, -1.57, 1.57, -1.57, -1.57, 0.0]}
+        )
+        robot = sim.add_robot(cfg=cfg)
+        sim.prepare()
+        sim.open_window()
 
-    # Switch the UR variant via robot_type (ur3 / ur3e / ur5 / ur5e / ur10 / ur10e).
-    cfg = URRobotCfg.from_dict(
-        {"robot_type": "ur10e", "init_qpos": [0.0, -1.57, 1.57, -1.57, -1.57, 0.0]}
-    )
-    robot = sim.add_robot(cfg=cfg)
-    sim.prepare()
-    sim.open_window()
+        from IPython import embed
 
-    from IPython import embed
-
-    embed()  # noqa: F401
+        embed()  # noqa: F401

@@ -38,6 +38,11 @@ class Command:
 
 COMMANDS = (
     Command(
+        name="calibration",
+        target="embodichain.cli.calibration:main",
+        help="Fit, import, select poses or check drift for multi-arm profiles.",
+    ),
+    Command(
         name="doctor",
         target="embodichain.cli.doctor:main",
         help="Check SDK and official extension versions and import paths.",
@@ -141,6 +146,16 @@ COMMANDS = (
         name="list-robot",
         target="embodichain.cli.list_robot:main",
         help="List robot families, variants, independent control DOFs, and mimic joints.",
+    ),
+    Command(
+        name="list-policy",
+        target="embodichain.cli.playground:list_main",
+        help="List registered runnable policies (alias for 'playground list').",
+    ),
+    Command(
+        name="playground",
+        target="embodichain.cli.playground:main",
+        help="Discover, inspect, prepare, and run robot policies in the Playground.",
     ),
     Command(
         name="show-task",
@@ -289,7 +304,8 @@ def main(argv: Sequence[str] | None = None) -> None:
             )
         if error.name == "embodichain.extensions":
             parser.error(
-                "Install official providers with pip install 'embodichain[extensions]'."
+                "Install official providers with "
+                "'python -m pip install -e . -e ./extensions' from the repository root."
             )
         raise
 

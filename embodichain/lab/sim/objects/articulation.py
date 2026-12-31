@@ -16,6 +16,8 @@
 
 from __future__ import annotations
 
+from collections.abc import Iterator
+from contextlib import contextmanager
 import math
 from numbers import Integral
 
@@ -107,6 +109,7 @@ from embodichain.lab.sim.objects.backends._numeric_observations import (
 )
 from embodichain.lab.sim.objects.backends.newton import (
     _configure_newton_mimic_compliance,
+    _requires_mujoco_reset,
     _stabilize_newton_mimic_target_write,
     _supports_newton_position_targets,
 )
@@ -1003,6 +1006,12 @@ class Articulation(BatchEntity):
         result: Scene,
     ) -> None:
         """Initialize this declared facade from Spawn articulation handles."""
+        with self._spawn_binding(result):
+            finalize_articulation_spawn(self, result)
+
+    @contextmanager
+    def _spawn_binding(self, result: Scene) -> Iterator[None]:
+        """Keep declarations retryable until initial state publication succeeds."""
         if self.is_spawn_bound:
             raise RuntimeError(f"Articulation {self.uid!r} is already Spawn-bound.")
         if not self.is_declared:
@@ -1014,7 +1023,7 @@ class Articulation(BatchEntity):
         try:
             self._initialize_spawn_bound(result)
             self._apply_spawn_config()
-            finalize_articulation_spawn(self, result)
+            yield
         except Exception:
             self.__dict__.clear()
             self.__dict__.update(declared_state)
@@ -1687,9 +1696,7 @@ class Articulation(BatchEntity):
         if pose.dim() == 2 and pose.shape[1] == 7:
             target_pose = pose.to(device=self.device, dtype=torch.float32)
         elif pose.dim() == 3 and pose.shape[1:] == (4, 4):
-            xyz = pose[:, :3, 3]
-            quat = quat_from_matrix(pose[:, :3, :3])
-            target_pose = torch.cat((xyz, quat), dim=-1).to(
+            target_pose = self._pose_vector(pose).to(
                 device=self.device, dtype=torch.float32
             )
         else:
@@ -1846,6 +1853,64 @@ class Articulation(BatchEntity):
             link_pose[:, :3, 3] = xyz
             link_pose[:, :3, :3] = mat
         return link_pose
+
+    def _sleep_snapshot(
+        self,
+        field: str,
+        env_ids: Sequence[int] | torch.Tensor | None,
+        dtype: torch.dtype,
+    ) -> torch.Tensor:
+        from embodichain.lab.sim.common import _validated_env_ids
+
+        data = self.body_data
+        if data is None or not data.is_ready:
+            raise RuntimeError("Prepare the articulation before querying sleeping.")
+        view = data.articulation_view
+        if not isinstance(view, SceneArticulationView):
+            raise NotImplementedError(
+                "Sleep queries require a Scene-backed articulation."
+            )
+        batch = view.batch
+        if env_ids is not None:
+            rows = _validated_env_ids(env_ids, self.num_instances)
+            if not rows:
+                return torch.empty(0, dtype=dtype, device=self.device)
+            batch = batch.select(rows)
+        result = torch.empty(len(batch), dtype=dtype, device=self.device)
+        if getattr(batch, field)(result) < 0:
+            raise RuntimeError(f"Articulation batch {field} failed.")
+        return result
+
+    def is_sleeping(
+        self, env_ids: Sequence[int] | torch.Tensor | None = None
+    ) -> torch.Tensor:
+        """Query current sleep state in environment order.
+
+        Args:
+            env_ids: Unique environment indices, or all instances.
+
+        Returns:
+            A boolean per selected instance. On Newton, all movable trees must
+            sleep. Static articulations and disabled sleeping return false.
+        """
+        return self._sleep_snapshot("fetch_sleeping", env_ids, torch.bool)
+
+    def get_constraint_island(
+        self, env_ids: Sequence[int] | torch.Tensor | None = None
+    ) -> torch.Tensor:
+        """Read current Newton MuJoCo constraint islands with sleeping enabled.
+
+        Args:
+            env_ids: Unique environment indices, or all instances.
+
+        Returns:
+            One int64 key per instance, valid only for this step and scene.
+            A fully sleeping or static instance yields -1.
+
+        Raises:
+            RuntimeError: Sleeping is disabled or awake trees span multiple islands.
+        """
+        return self._sleep_snapshot("fetch_constraint_island", env_ids, torch.int64)
 
     def get_qpos(self, target: bool = False) -> torch.Tensor:
         """Get the current positions (qpos) or target positions (target_qpos) of the articulation.
@@ -2126,6 +2191,28 @@ class Articulation(BatchEntity):
             clear_dynamics=clear_dynamics,
             **fields,
         )
+        self._record_written_targets(
+            fields, local_env_ids, local_joint_ids, clamp_target_qpos=clamp_target_qpos
+        )
+        if (
+            (root_pose is not None or qpos is not None)
+            and not self._data.is_newton_backend
+            and not self._world.get_physics_scene().is_direct_gpu()
+        ):
+            # Direct root/joint writes update native kinematics, but CPU link
+            # transforms are published by World.update. Do not advance physics
+            # or publish target-only control commands here.
+            self._world.update(0.0)
+
+    def _record_written_targets(
+        self,
+        fields: dict[str, torch.Tensor],
+        local_env_ids: torch.Tensor,
+        local_joint_ids: torch.Tensor,
+        *,
+        clamp_target_qpos: bool,
+    ) -> None:
+        """Refresh interpolation and mimic bookkeeping after a successful write."""
         interpolated_targets = getattr(self, "_interpolated_targets", None)
         if interpolated_targets is not None and "target_qpos" in fields:
             interpolated_targets.set(
@@ -2142,15 +2229,6 @@ class Articulation(BatchEntity):
                     velocity=velocity,
                     clamp_target_qpos=clamp_target_qpos,
                 )
-        if (
-            (root_pose is not None or qpos is not None)
-            and not self._data.is_newton_backend
-            and not self._world.get_physics_scene().is_direct_gpu()
-        ):
-            # Direct root/joint writes update native kinematics, but CPU link
-            # transforms are published by World.update. Do not advance physics
-            # or publish target-only control commands here.
-            self._world.update(0.0)
 
     def set_qpos(
         self,
@@ -3077,17 +3155,66 @@ class Articulation(BatchEntity):
                 Newton clear across every articulation in selected worlds.
         """
         local_env_ids = self._all_indices if env_ids is None else env_ids
+        pose, qpos = self._reset_values(local_env_ids)
+        write_hold_targets = (
+            not self.body_data.is_newton_backend
+            or _supports_newton_position_targets(self._spawn_result)
+        )
+        if (
+            clear_dynamics
+            and self.body_data.is_newton_backend
+            and _requires_mujoco_reset(self._spawn_result)
+        ):
+            self.set_state(
+                env_ids=local_env_ids,
+                root_pose=self._pose_vector(pose),
+                qpos=qpos,
+                target_qpos=qpos if write_hold_targets else None,
+                clear_dynamics=True,
+            )
+            return
+        self.set_local_pose(pose, env_ids=local_env_ids)
+        self.set_qpos(qpos, target=False, env_ids=local_env_ids)
+        # Keep hold targets and mimic propagation for position-capable solvers;
+        # effort-only solvers use native reset bookkeeping without a command.
+        # Default clearing already writes hold targets and publishes kinematics.
+        default_clear = clear_dynamics and not self.body_data.is_newton_backend
+        if write_hold_targets and not default_clear:
+            self.set_qpos(qpos, target=True, env_ids=local_env_ids)
+
+        if clear_dynamics:
+            self.clear_dynamics(env_ids=local_env_ids)
+
+    @staticmethod
+    def _pose_vector(pose: torch.Tensor) -> torch.Tensor:
+        return torch.cat((pose[:, :3, 3], quat_from_matrix(pose[:, :3, :3])), dim=-1)
+
+    def _initial_joint_positions(self) -> torch.Tensor:
+        """Return initial positions in state order without resetting any properties."""
+        source = torch.as_tensor(
+            self.cfg.init_qpos, dtype=torch.float32, device=self.device
+        )
+        return self._project_reset_positions(self._source_qpos_to_state_order(source))
+
+    def _project_reset_positions(self, qpos: torch.Tensor) -> torch.Tensor:
+        """Keep rigid Newton followers on their constraint after any parent offset."""
+        if (
+            self.body_data.is_newton_backend
+            and not self._newton_mimic_compliance_configured
+        ):
+            return self._project_mimic_qpos(qpos)
+        return qpos
+
+    def _reset_values(
+        self, local_env_ids: Sequence[int] | torch.Tensor
+    ) -> tuple[torch.Tensor, torch.Tensor]:
+        """Restore properties and prepare root and joint positions before a state write."""
         num_instances = len(local_env_ids)
         self.cfg: ArticulationCfg
 
         binding = getattr(self, "_visual_binding", None)
         if binding is not None:
             binding.reset(local_env_ids)
-
-        write_hold_targets = (
-            not self.body_data.is_newton_backend
-            or _supports_newton_position_targets(self._spawn_result)
-        )
 
         self.restore_visual_material(env_ids=local_env_ids)
         self._restore_default_physical_properties(local_env_ids)
@@ -3122,31 +3249,9 @@ class Articulation(BatchEntity):
             )
             pose[:, :3, 3] = pos
             pose[:, :3, :3] = matrix_from_euler(rot, "XYZ")
-        self.set_local_pose(pose, env_ids=local_env_ids)
 
-        qpos = torch.as_tensor(
-            self.cfg.init_qpos, dtype=torch.float32, device=self.device
-        )
-        qpos = qpos.unsqueeze(0).repeat(num_instances, 1)
-        qpos = self._source_qpos_to_state_order(qpos)
-        if (
-            self.body_data.is_newton_backend
-            and not self._newton_mimic_compliance_configured
-        ):
-            # Native Newton mimic constraints can generate a large corrective
-            # impulse when initialized away from their equality manifold.
-            qpos = self._project_mimic_qpos(qpos)
-        self.set_qpos(qpos, target=False, env_ids=local_env_ids)
-        # Initialization uses clear_dynamics=False with no subsequent clear.
-        # Keep hold targets and mimic propagation for position-capable solvers;
-        # effort-only solvers use native reset bookkeeping without a command.
-        # Default clearing already writes hold targets and publishes kinematics.
-        default_clear = clear_dynamics and not self.body_data.is_newton_backend
-        if write_hold_targets and not default_clear:
-            self.set_qpos(qpos, target=True, env_ids=local_env_ids)
-
-        if clear_dynamics:
-            self.clear_dynamics(env_ids=local_env_ids)
+        qpos = self._initial_joint_positions().unsqueeze(0).repeat(num_instances, 1)
+        return pose, qpos
 
         if not default_clear:
             self._data.articulation_view.compute_kinematics(local_env_ids)

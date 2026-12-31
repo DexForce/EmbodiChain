@@ -158,5 +158,5 @@ unsupported-configuration rejection.
 WorldParticle's root MIT license and provenance are included in the model package.
 Its vendored ToMe merging component retains CC-BY-NC-4.0 (`LICENSE.tome`).
 Moving this code does not grant commercial redistribution permission. The model
-code currently ships with the `embodichain-extensions` wheel; this integration has not been
+code currently ships with the `embodichain-extensions` source package; this integration has not been
 commercially cleared. Weight/data rights also need independent release review.

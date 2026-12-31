@@ -15,10 +15,15 @@
 # ----------------------------------------------------------------------------
 from __future__ import annotations
 
+from typing import TYPE_CHECKING
+
 from embodichain.extensions.robots.franka.cfg import FrankaCfg
 from embodichain.utils import configclass
 
-__all__ = ["FrankaPandaCfg"]
+if TYPE_CHECKING:
+    from embodichain.lab.sim.cfg import RobotCfg
+
+__all__ = ["FrankaPandaCfg", "create_franka_native_hand_cfg"]
 
 
 @configclass
@@ -79,13 +84,32 @@ if __name__ == "__main__":
         physics_cfg=physics_cfg_for_backend(args.physics),
         render_cfg=RenderCfg(renderer="hybrid"),
     )
-    sim = SimulationManager(config)
+    with SimulationManager(config) as sim:
+        cfg = FrankaPandaCfg.from_dict({"robot_type": "panda"})
+        robot = sim.add_robot(cfg=cfg)
+        sim.prepare()
+        sim.open_window()
 
-    cfg = FrankaPandaCfg.from_dict({"robot_type": "panda"})
-    robot = sim.add_robot(cfg=cfg)
-    sim.prepare()
-    sim.open_window()
+        from IPython import embed
 
-    from IPython import embed
+        embed()  # noqa: F401
 
-    embed()  # noqa: F401
+
+def create_franka_native_hand_cfg(
+    overrides: dict[str, object] | None = None,
+) -> RobotCfg:
+    """Resolve the official explicit FR3/hand assembly without creating a Gym."""
+    from pathlib import Path
+
+    from embodichain.extensions.tasks.configs import get_config_path
+    from embodichain.lab.gym.utils.composition import resolve_gym_components
+    from embodichain.lab.sim.utility.cfg_utils import merge_robot_cfg
+    from embodichain.robot_registry import resolve_robot_cfg
+
+    path = get_config_path("components/embodiments/franka_panda.yaml")
+    physical = resolve_gym_components(
+        {"embodiment": {"component": str(path)}}, base_dir=Path(path).parent
+    )
+    values = dict(physical.config["robot"])
+    cfg = resolve_robot_cfg(values.pop("class_type"), values)
+    return merge_robot_cfg(cfg, dict(overrides or {}))

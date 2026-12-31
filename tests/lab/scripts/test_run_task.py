@@ -457,8 +457,8 @@ class _LifecycleTrackingEnv(_ResetTrackingEnv):
         self.events.append(("reset", options))
         return super().reset(options=options)
 
-    def close(self, *, exit_process=None) -> None:
-        self.events.append(("close", exit_process))
+    def close(self) -> None:
+        self.events.append("close")
 
 
 def _episode_result(
@@ -682,10 +682,6 @@ def test_cli_selects_configured_real2sim_owner_and_explicit_profile_override(
     monkeypatch.setattr(run_task.gymnasium, "make", lambda **_: env)
     monkeypatch.setattr(run_task, "main", lambda *args, **kwargs: None)
     monkeypatch.setattr(run_task, "_abort_and_close_env", lambda *args, **kwargs: None)
-    monkeypatch.setattr(
-        "embodichain.lab.sim.sim_manager.SimulationManager.flush_cleanup_queue",
-        lambda: None,
-    )
 
     run_task.cli([])
 
@@ -1171,9 +1167,9 @@ def test_close_preserves_staged_real2sim_submission_without_reset() -> None:
     env = _LifecycleTrackingEnv()
     owner = SimpleNamespace(pending_episode=object(), finalize=MagicMock())
     env._real2sim_collection_owner = owner
-    run_task._abort_and_close_env(env, exit_process=False)
+    run_task._abort_and_close_env(env)
     assert env.reset_options == []
-    assert env.events == [("close", False)]
+    assert env.events == ["close"]
     owner.finalize.assert_called_once()
 
 
@@ -1523,15 +1519,11 @@ def test_cli_aborts_before_closing_environment_once(monkeypatch) -> None:
     )
     monkeypatch.setattr(run_task.gymnasium, "make", lambda **kwargs: env)
     monkeypatch.setattr(run_task, "generate_function", lambda *args, **kwargs: True)
-    monkeypatch.setattr(
-        "embodichain.lab.sim.sim_manager.SimulationManager.flush_cleanup_queue",
-        lambda: None,
-    )
 
     run_task.cli([])
 
     abort_event = ("reset", {"save_data": False})
-    assert env.events == [abort_event, ("reset", None), abort_event, ("close", None)]
+    assert env.events == [abort_event, ("reset", None), abort_event, "close"]
 
 
 def test_cli_uses_loaded_program_with_scoped_renderer_default(
@@ -1574,10 +1566,6 @@ def test_cli_uses_loaded_program_with_scoped_renderer_default(
     monkeypatch.setattr(run_task, "build_env_cfg_from_args", build)
     monkeypatch.setattr(run_task.gymnasium, "make", make)
     monkeypatch.setattr(run_task, "main", lambda *args, **kwargs: None)
-    monkeypatch.setattr(
-        "embodichain.lab.sim.sim_manager.SimulationManager.flush_cleanup_queue",
-        lambda: None,
-    )
 
     run_task.cli([])
 
@@ -1590,8 +1578,8 @@ def test_close_durability_failure_is_not_swallowed() -> None:
     """A failed recorder barrier makes the runner fail after aborting pending data."""
     env = _LifecycleTrackingEnv()
 
-    def fail_close(*, exit_process=None) -> None:
-        env.events.append(("close", exit_process))
+    def fail_close() -> None:
+        env.events.append("close")
         raise OSError("dataset flush failed")
 
     env.close = fail_close
@@ -1601,7 +1589,7 @@ def test_close_durability_failure_is_not_swallowed() -> None:
 
     assert env.events == [
         ("reset", {"save_data": False}),
-        ("close", None),
+        "close",
     ]
 
 
@@ -1636,17 +1624,13 @@ def test_cli_preserves_main_error_and_disables_fast_exit(monkeypatch) -> None:
         "main",
         MagicMock(side_effect=RuntimeError("generation failed")),
     )
-    monkeypatch.setattr(
-        "embodichain.lab.sim.sim_manager.SimulationManager.flush_cleanup_queue",
-        lambda: None,
-    )
 
     with pytest.raises(RuntimeError, match="generation failed"):
         run_task.cli([])
 
     assert env.events == [
         ("reset", {"save_data": False}),
-        ("close", False),
+        "close",
     ]
 
 
@@ -1671,12 +1655,8 @@ def test_zero_system_exit_cannot_hide_cleanup_failure(monkeypatch) -> None:
     )
     monkeypatch.setattr(run_task.gymnasium, "make", lambda **kwargs: env)
     monkeypatch.setattr(run_task, "main", MagicMock(side_effect=SystemExit(0)))
-    monkeypatch.setattr(
-        "embodichain.lab.sim.sim_manager.SimulationManager.flush_cleanup_queue",
-        lambda: None,
-    )
 
-    def fail_close(*, exit_process=None) -> None:
+    def fail_close() -> None:
         raise OSError("dataset flush failed")
 
     env.close = fail_close

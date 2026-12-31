@@ -689,4 +689,4 @@ class OGBenchCubeEnv(BaseEnv):
 
     def close(self) -> None:
         """Release the owned simulator without terminating the host process."""
-        self.sim.destroy(exit_process=False)
+        self.sim.close()

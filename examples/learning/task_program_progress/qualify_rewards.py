@@ -24,7 +24,6 @@ from __future__ import annotations
 
 import argparse
 import json
-import os
 from pathlib import Path
 import time
 
@@ -77,7 +76,6 @@ def _qualification_result(report):
 
 def main() -> None:
     """Qualify a physical positive/negative fixture or preview a saved policy."""
-    os.environ.setdefault("EMBODICHAIN_SIM_EXIT_PROCESS", "0")
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument(
         "--case", choices=("supported", "floating", "empty_grip"), default="supported"
@@ -409,12 +407,14 @@ def main() -> None:
                 f"Reward qualification failed: {label}; see the saved report"
             )
     finally:
-        if recorder:
-            recorder.close()
-        if runtime:
-            runtime.close()
-        else:
-            env.close()
+        try:
+            if recorder:
+                recorder.close()
+        finally:
+            if runtime:
+                runtime.close()
+            else:
+                env.close()
 
 
 if __name__ == "__main__":

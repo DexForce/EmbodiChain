@@ -60,7 +60,6 @@ from embodichain.lab.scripts.run_task import (
     discover_task_packages,
     execute_init_hooks,
 )
-from embodichain.lab.sim import SimulationManager
 from embodichain.lab.sim.motion.expansion.real2sim_collision import (
     BoxCollisionBody,
     SampledRobotCollisionChecker,
@@ -450,20 +449,31 @@ def prepare(source_directory: Path, output: Path) -> None:
         collection={"target_episodes": 1, "max_attempts": 1},
     )
     task.pop("real2sim")
+    from embodichain.utils.config_paths import resolve_component_path
+
     task["environment"]["component"] = "environment.yaml"
-    task["embodiment"]["component"] = str(
-        resolve_config_path(
-            task["embodiment"]["component"], base_dir=official
+    raw_embodiment = task["embodiment"]
+    emb_ref = (
+        raw_embodiment["component"]
+        if isinstance(raw_embodiment, dict)
+        else raw_embodiment
+    )
+    resolved_emb = str(
+        resolve_component_path(
+            emb_ref, category="embodiments", base_dir=official
         ).resolve()
     )
+    if isinstance(raw_embodiment, dict):
+        raw_embodiment["component"] = resolved_emb
+    else:
+        task["embodiment"] = {"component": resolved_emb}
     task["task_program"] = dict(
         program="program.yaml",
         integration="integration.qualification.yaml",
         execution_policy="execution_policy.yaml",
     )
     write_yaml(output / "task.qualification.yaml", task)
-    env = make_environment(output / "task.qualification.yaml")
-    try:
+    with make_environment(output / "task.qualification.yaml") as env:
         env.reset(seed=0, options={"save_data": False})
         target = env.unwrapped
         bodies = tuple(
@@ -661,9 +671,6 @@ def prepare(source_directory: Path, output: Path) -> None:
                 calibration=calibration,
             ),
         )
-    finally:
-        env.unwrapped.close(exit_process=False)
-        SimulationManager.flush_cleanup_queue()
 
 
 def main() -> None:

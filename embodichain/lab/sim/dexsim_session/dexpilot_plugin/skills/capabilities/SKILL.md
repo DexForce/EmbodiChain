@@ -12,11 +12,20 @@ gripper control yourself.
 
 ## Tools
 
-- `list_capabilities`: each capability's `id`, description, `roles` and
-  `commands`; a command lists the roles it binds or the numeric `fields` it takes.
+- `list_capabilities(robot_id?, variant?, family?)`: lists both project
+  capability YAMLs and session-attachable EmbodiChain policies from
+  `embodichain.policy_registry`. Each entry includes `id`, `robot_id`,
+  `variants`, `family`, `execution_mode` (`continuous` or `episodic`), `roles`,
+  `commands`, and `needs_prepare`.
+- `prepare_capability(capability, device?)`: downloads and verifies weights for
+  a policy capability into the shared EmbodiChain policy cache.
 - `attach_capability(capability, robot, bindings)`: once per robot. `robot` is
   the articulation's Scene path; `bindings` maps roles to Scene paths.
 - `command_capability(capability, robot, command, bindings, values)`.
+- `execute_capability(capability, robot, command?, bindings?, values?, duration_s?, steps?)`:
+  commands and steps the simulation. For `episodic` skills/clips it steps until
+  `controllers_idle`; for `continuous` locomotion policies (e.g. velocity RL)
+  pass `duration_s` or `steps` so execution finishes cleanly.
 - `controller_status(robot)`, `reset_controller(robot)`, `detach_controller(robot)`.
 
 ## Steps

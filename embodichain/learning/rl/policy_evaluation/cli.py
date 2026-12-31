@@ -39,6 +39,7 @@ from embodichain.learning.rl.runtime import (
     build_gym_policy_runtime,
     build_learning_policy_runtime,
 )
+from embodichain.utils.config_paths import resolve_config_path
 from embodichain.utils.utility import load_config
 
 from .manifest import RunManifest
@@ -151,6 +152,19 @@ def run(args: argparse.Namespace) -> Path:
         return _run_profile(args, resolved)
     discover_task_packages()
     execute_init_hooks()
+    from embodichain.learning.rl._workflows import resolve_workflow
+
+    if "train" in resolved.configs:
+        recipe = load_config(resolved.configs["train"])
+        workflow = resolve_workflow(recipe)
+        if workflow is not None:
+            return workflow.evaluate_checkpoint(
+                recipe,
+                resolved.checkpoint,
+                _output_parent(args.output, resolved),
+                args,
+                pretrained=resolved.pretrained,
+            )
     _validate_native_options(args)
     if args.viewer:
         return _run_native_viewer(args, resolved)
@@ -193,7 +207,9 @@ def _resolve_input(args: argparse.Namespace) -> EvaluationInput:
             )
         configs = dict(manifest.configs)
         if args.config is not None:
-            configs["train"] = Path(args.config).expanduser().resolve()
+            configs["train"] = resolve_config_path(
+                Path(args.config).expanduser()
+            ).resolve()
         if args.gym_config is not None:
             configs["gym"] = Path(args.gym_config).expanduser().resolve()
         return EvaluationInput(
@@ -208,7 +224,7 @@ def _resolve_input(args: argparse.Namespace) -> EvaluationInput:
         raise ValueError("--checkpoint is required without RUN")
     configs = {}
     if args.config is not None:
-        configs["train"] = Path(args.config).expanduser().resolve()
+        configs["train"] = resolve_config_path(Path(args.config).expanduser()).resolve()
     if args.gym_config is not None:
         configs["gym"] = Path(args.gym_config).expanduser().resolve()
     if args.profile is None and "train" not in configs:
@@ -240,7 +256,8 @@ def _resolve_pretrained(args: argparse.Namespace) -> EvaluationInput:
             "--pretrained cannot be combined with RUN, --profile, --checkpoint, "
             "--config or --gym-config"
         )
-    _validate_native_options(args)
+    # A downloaded training recipe may select a headless motion workflow.
+    _validate_shared_options(args)
     run_path, source = download_pretrained_policy(
         args.pretrained, revision=args.revision, cache_dir=args.cache_dir
     )
@@ -280,7 +297,6 @@ def _run_native_headless(
         )
     finally:
         native.runtime.close()
-        _flush_simulator(native.uses_simulator)
     report = _headless_report(native, resolved, episodes, metrics, episode_outcomes)
     report["inputs"]["episode_allocation"] = getattr(
         args, "episode_allocation", "first_completed"
@@ -295,19 +311,16 @@ def _run_native_viewer(
     from .viewer import evaluate_native_viewer
 
     native = _build_native_runtime(args, resolved, viewer=True)
-    try:
-        result = evaluate_native_viewer(
-            native.runtime,
-            seed=native.seed,
-            episodes=args.episodes,
-            control_steps=args.control_steps,
-            duration=args.duration,
-            command=args.command,
-            keymap=args.keymap or "wasd",
-            termination_behavior=args.termination_behavior or "auto_reset",
-        )
-    finally:
-        _flush_simulator(True)
+    result = evaluate_native_viewer(
+        native.runtime,
+        seed=native.seed,
+        episodes=args.episodes,
+        control_steps=args.control_steps,
+        duration=args.duration,
+        command=args.command,
+        keymap=args.keymap or "wasd",
+        termination_behavior=args.termination_behavior or "auto_reset",
+    )
     return write_evaluation_report(
         _output_parent(args.output, resolved),
         _viewer_report(result, native, resolved),
@@ -435,7 +448,6 @@ def _build_native_runtime(
         runtime.policy.load_state_dict(_load_policy_state_dict(resolved.checkpoint))
     except Exception:
         runtime.close()
-        _flush_simulator(uses_simulator)
         raise
     return NativeRuntime(
         runtime=runtime,
@@ -448,7 +460,7 @@ def _build_native_runtime(
     )
 
 
-def _validate_native_options(args: argparse.Namespace) -> None:
+def _validate_shared_options(args: argparse.Namespace) -> None:
     if getattr(args, "web", False):
         budgets = (args.episodes, args.control_steps, args.duration)
         if all(value is None for value in budgets) or any(
@@ -479,6 +491,10 @@ def _validate_native_options(args: argparse.Namespace) -> None:
     ]
     if selected:
         raise ValueError(f"{', '.join(selected)} requires --profile")
+
+
+def _validate_native_options(args: argparse.Namespace) -> None:
+    _validate_shared_options(args)
     if not args.viewer and (
         args.control_steps is not None
         or args.duration is not None
@@ -523,13 +539,6 @@ def _simulation_device(
     if args.sim_device == "cpu":
         return torch.device("cpu")
     return inference_device
-
-
-def _flush_simulator(enabled: bool) -> None:
-    if enabled:
-        from embodichain.lab.sim.sim_manager import SimulationManager
-
-        SimulationManager.flush_cleanup_queue()
 
 
 def _output_parent(configured: str | None, resolved: EvaluationInput) -> Path:

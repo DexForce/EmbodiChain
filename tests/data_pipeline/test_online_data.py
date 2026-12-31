@@ -29,6 +29,7 @@ sim dependencies.
 from __future__ import annotations
 
 import multiprocessing as mp
+import pickle
 import json
 import os
 import time
@@ -38,7 +39,7 @@ import threading
 import unittest
 from types import SimpleNamespace
 from queue import Empty
-from unittest.mock import MagicMock
+from unittest.mock import MagicMock, patch
 
 import pytest
 
@@ -60,7 +61,6 @@ from embodichain.data_pipeline.datasets import (
 from embodichain.data_pipeline.engine.data import (
     OnlineDataEngine,
     OnlineDataEngineCfg,
-    _apply_worker_simulation_overrides,
     _populate_language_indices,
 )
 from embodichain.data_pipeline.engine.language import SharedLanguageRegistry
@@ -168,6 +168,9 @@ def test_custom_episode_runner_owns_reset_and_qualification(
     initialized.is_set.return_value = False
     initialized.set.side_effect = lambda: (close.set(), fill.set())
     env = MagicMock()
+    # A secondary close error must not hide the invalid worker result.
+    if outcome == "invalid":
+        env.close.side_effect = RuntimeError("recorder failed")
     env_cfg = SimpleNamespace(
         num_envs=1,
         sim_cfg=SimpleNamespace(
@@ -192,7 +195,8 @@ def test_custom_episode_runner_owns_reset_and_qualification(
 
     monkeypatch.setattr(registration, "execute_init_hooks", initialize_plugins)
 
-    def decode(config, *, manager_modules, source_path):
+    def decode(config, *, manager_modules, source_path, default_headless):
+        assert default_headless is True
         assert initialized_plugins == ["tasks", "init"]
         assert "ods_external_runner" in manager_modules
         assert source_path == "/frozen/task.json"
@@ -250,8 +254,14 @@ def test_custom_episode_runner_owns_reset_and_qualification(
             if outcome == "invalid"
             else (RuntimeError, "after 2 attempts")
         )
-        with pytest.raises(error, match=message):
+        with pytest.raises(error, match=message) as caught:
             engine_module._run_sim_worker(*args, **kwargs)
+        if outcome == "invalid":
+            # Verify the serialized worker channel, not just the local exception.
+            payload = bytes(args[6][: args[7].value])
+            forwarded = engine_module._error_from_envelope(pickle.loads(payload))
+            assert isinstance(forwarded, TypeError)
+            assert any("recorder failed" in note for note in forwarded.__notes__)
         initialized.set.assert_not_called()
     expected = [(0, 0)] if outcome == "invalid" else [(0, 0), (0, 1)]
     assert calls == expected
@@ -401,36 +411,56 @@ def test_sample_owns_nested_noncontiguous_images_across_source_replacement(
 
 
 @pytest.mark.no_sim
-def test_worker_overrides_preserve_newton_device_default() -> None:
-    """Worker rendering overrides must not replace Newton's typed config."""
-    from embodichain.lab.sim import SimulationManagerCfg
+@pytest.mark.parametrize("device", [None, "cpu"])
+def test_worker_defaults_preserve_newton_physics(device: str | None) -> None:
+    from embodichain.lab.gym.utils.gym_utils import config_to_cfg
     from embodichain.lab.sim.cfg import NewtonPhysicsCfg
 
-    sim_cfg = SimulationManagerCfg(
-        physics_cfg=NewtonPhysicsCfg(num_substeps=3),
+    raw = dict(
+        id="Worker-v0",
+        robot={"uid": "robot"},
+        env={},
+        physics="newton",
+        physics_config={"num_substeps": 3},
+        device=device,
     )
-
-    _apply_worker_simulation_overrides(
-        sim_cfg,
-        {"headless": True, "renderer": "hybrid", "gpu_id": 0},
-    )
-
+    sim_cfg = config_to_cfg(raw, default_headless=True).sim_cfg
     assert isinstance(sim_cfg.physics_cfg, NewtonPhysicsCfg)
-    assert sim_cfg.device == "cuda:0"
+    assert sim_cfg.device == (device or "cuda:0")
     assert sim_cfg.physics_cfg.num_substeps == 3
+    assert sim_cfg.headless
 
 
 @pytest.mark.no_sim
-def test_worker_overrides_apply_explicit_device() -> None:
-    """An authored worker device remains an explicit runtime override."""
-    from embodichain.lab.sim import SimulationManagerCfg
-    from embodichain.lab.sim.cfg import NewtonPhysicsCfg
+@pytest.mark.parametrize("override", [False, True])
+def test_worker_preserves_composed_launch_settings(
+    tmp_path: Path, override: bool
+) -> None:
+    from embodichain.lab.gym.utils.gym_utils import config_to_cfg
 
-    sim_cfg = SimulationManagerCfg(physics_cfg=NewtonPhysicsCfg())
-
-    _apply_worker_simulation_overrides(sim_cfg, {"device": "cpu"})
-
-    assert sim_cfg.device == "cpu"
+    component = dict(
+        environment_id="worker",
+        physics="newton",
+        simulation={},
+        env={},
+        headless=False,
+        renderer="no-render",
+    )
+    (tmp_path / "scene.yaml").write_text(json.dumps(component))
+    raw = dict(
+        id="Worker-v0",
+        robot={"uid": "robot"},
+        environment={"component": "scene.yaml"},
+        gpu_id=2,
+    )
+    if override:
+        raw.update(headless=True, renderer="hybrid")
+    sim_cfg = config_to_cfg(
+        raw, source_path=tmp_path / "run.yaml", default_headless=True
+    ).sim_cfg
+    assert sim_cfg.headless is override
+    assert sim_cfg.render_cfg.renderer == ("hybrid" if override else "no-render")
+    assert sim_cfg.gpu_id == 2
 
 
 def _make_fake_engine(
@@ -886,7 +916,6 @@ def _creator_death_simulation_worker(args, directory: str, mode: str) -> None:
     import psutil
 
     root = Path(directory)
-    os.environ.pop("EMBODICHAIN_SIM_EXIT_PROCESS", None)
 
     class Environment:
         def get_wrapper_attr(self, name):
@@ -1602,6 +1631,37 @@ class TestOnlineDataEngine:
 
         with pytest.raises(RuntimeError, match="current state is FAILED"):
             engine.start()
+
+    def test_failed_start_reaches_terminal_state_if_audit_copy_fails(self):
+        engine = self._use_created_engine()
+        _install_fake_starting_worker(engine, initialize=False)
+        engine.cfg.initialization_timeout = 0.01
+        with patch.object(
+            engine, "_release_worker_buffer", side_effect=MemoryError("audit copy")
+        ):
+            with pytest.raises(TimeoutError) as caught:
+                engine.start()
+        assert engine.state is OnlineDataEngineState.FAILED
+        assert any("audit copy" in note for note in caught.value.__notes__)
+        engine.stop()
+        assert engine._cleanup_complete
+
+    def test_stop_updates_previously_received_error_with_late_cleanup_note(self):
+        error = ValueError("collection error")
+        channels = (
+            self.engine._worker_error_buffer,
+            self.engine._worker_error_length,
+            self.engine._worker_failed_signal,
+            self.engine._state_value,
+        )
+        assert engine_module._publish_worker_error(*channels, error)
+        observed = self.engine._receive_worker_error()
+        error.add_note("finalizer failed")
+        assert engine_module._publish_worker_error(*channels, error)
+        with pytest.raises(ValueError) as caught:
+            self.engine.stop()
+        assert caught.value is observed
+        assert caught.value.__notes__ == ["finalizer failed"]
 
     def test_context_manager_starts_and_stops_engine(self) -> None:
         """Managed use always closes the worker when the block exits."""
@@ -2633,7 +2693,6 @@ def test_worker_lifecycle_publication_and_eviction_use_distinct_episode_ids(
         "embodichain.lab.gym.envs.demo",
         SimpleNamespace(execute_demo_episode=execute),
     )
-    monkeypatch.delenv("EMBODICHAIN_SIM_EXIT_PROCESS", raising=False)
     engine_module._run_sim_worker(
         OnlineDataEngineCfg(gym_config={"id": "Fake-v1", "num_envs": 1}),
         buffer,

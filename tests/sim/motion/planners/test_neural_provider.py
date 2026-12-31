@@ -24,7 +24,7 @@ from types import SimpleNamespace
 import pytest
 import torch
 
-from embodichain.neural_planning import (
+from embodichain.learning.inference.neural_planning import (
     NeuralModelSpec,
     NeuralPlanOutput,
     NeuralSceneBinding,
@@ -191,6 +191,77 @@ def test_selected_physical_rows_joint_order_and_synchronized_groups(scene):
     assert result["right"].positions.max() < 1
 
 
+def test_retiming_defaults_follow_scene_order_and_partial_requests(scene):
+    """The left arm exposes the model joints (a,b) in scene order (b,a)."""
+    planner, _, provider = scene
+    provider.model_spec = replace(
+        provider.model_spec,
+        velocity_limit_rad_s=(0.05, 0.5),
+        acceleration_limit_rad_s2=(0.3, 2.0),
+    )
+    provider.trajectory_options = NeuralTrajectoryOptions(constraints={})
+    base_plan = provider.plan
+
+    def move_a_only(request):
+        output = base_plan(request)
+        output.positions[:, 1, 1] = output.positions[:, 0, 1]
+        return output
+
+    provider.plan = move_a_only
+    target = [PlanState.from_qpos(torch.tensor([[0.0, 0.1]]).repeat(2, 1))]
+
+    def plan(limits):
+        return planner.plan(
+            target, NeuralPlanOptions(control_part="left", constraints=limits)
+        )
+
+    # A speed-only override must leave the acceleration default for a in column 1.
+    partial = plan({"velocity": [0.4, 0.4]})
+    explicit = plan({"velocity": [0.4, 0.4], "acceleration": [2.0, 0.3]})
+    assert partial.is_all_success()
+    torch.testing.assert_close(partial.duration, explicit.duration)
+    assert (plan(None).duration > partial.duration).all()
+
+
+def test_policy_limits_follow_packed_scene_rows_and_joint_order(scene):
+    """One arm opts in, the other retains the model defaults in the same batch."""
+    planner, robot, provider = scene
+    targets = {
+        part: [PlanState.from_qpos(torch.zeros(2, 2))] for part in robot.control_parts
+    }
+    opts = {
+        "left": NeuralPlanOptions(
+            constraints={"velocity": [5.0, 0.3]}, apply_limits_to_policy=True
+        ),
+        "right": NeuralPlanOptions(constraints={"velocity": 0.2}),
+    }
+    with pytest.raises(ValueError, match="does not support policy limits"):
+        planner.plan_multi_part(targets, opts)
+
+    provider.model_spec = replace(
+        provider.model_spec,
+        supports_policy_limits=True,
+        velocity_limit_rad_s=(1.0, 2.0),
+        acceleration_limit_rad_s2=(3.0, 4.0),
+    )
+    provider.trajectory_options = NeuralTrajectoryOptions(
+        constraints={"acceleration": [0.8, 1.5]}
+    )
+    planner.plan_multi_part(targets, opts, synchronize_waypoints=True)
+    # The scene uses (b, a). The robot caps b at 4.0 in the selected rows.
+    torch.testing.assert_close(
+        provider.request.velocity_limit,
+        torch.tensor([[0.3, 4.0]] * 2 + [[1.0, 2.0]] * 2),
+    )
+    torch.testing.assert_close(
+        provider.request.acceleration_limit,
+        torch.tensor([[1.5, 0.8]] * 2 + [[3.0, 4.0]] * 2),
+    )
+    opts["left"].constraints = {"velocity": [[-0.5, 0.3], [-1.0, 1.0]]}
+    with pytest.raises(ValueError, match="symmetric"):
+        planner.plan_multi_part(targets, opts)
+
+
 def test_reference_and_tcp_offsets_preserve_model_physical_semantics(scene):
     planner, robot, provider = scene
     provider.model_spec = replace(
@@ -213,6 +284,43 @@ def test_reference_and_tcp_offsets_preserve_model_physical_semantics(scene):
             [PlanState.from_xpos(pose)],
             NeuralPlanOptions(control_part="left", waypoint_modalities=["position"]),
         )
+
+
+def test_part_reference_offset_precedes_model_offset_for_goals_and_fk(scene):
+    planner, robot, provider = scene
+    provider.model_spec = replace(
+        provider.model_spec, reference_offset=(0.3, 0, 0, 0, 0, 0, 1)
+    )
+    # Rotate the right mount 90 degrees about Z. The model's +X offset
+    # therefore lies along scene +Y, independent of the selected arena.
+    mount = [0, 2, 0, 0, 0, 0.5**0.5, 0.5**0.5]
+    provider.scene_bindings["right"] = replace(
+        provider.scene_bindings["right"], reference_offset=mount
+    )
+    mount[1] = 99
+    base = robot.get_link_pose("base", (2, 0), True)
+    pose = base.clone()
+    pose[:, 0, 3] += 1
+    planner.plan_multi_part(
+        {part: [PlanState.from_xpos(pose)] for part in ("left", "right")},
+        synchronize_waypoints=True,
+    )
+    expected = torch.tensor([[0.7, 0, 0], [-2.3, -1, 0]]).repeat_interleave(2, dim=0)
+    torch.testing.assert_close(provider.request.goal_position[:, 0], expected)
+    reference, _ = planner.scene_transforms("right")
+    torch.testing.assert_close(reference @ base, provider.pose[2:])
+    torch.testing.assert_close(
+        provider.pose[2:, :3, 3], torch.tensor([[-2.3, 0, 0]]).expand(2, -1)
+    )
+
+
+@pytest.mark.parametrize(
+    "offset",
+    [IDENTITY[:-1], (float("nan"), *IDENTITY[1:]), (0,) * 7, (*IDENTITY[:-1], 2)],
+)
+def test_invalid_binding_reference_offset(offset):
+    with pytest.raises(ValueError, match="reference_offset"):
+        NeuralSceneBinding(reference_offset=offset)
 
 
 def test_mismatched_bindings_batches_goals_and_transforms_fail_at_boundary(scene):
@@ -344,6 +452,22 @@ def test_provider_discovery_loads_only_requested_entry_point(monkeypatch):
     result["nested"]["key"] = 2
     assert config["nested"]["key"] == 1
     assert loaded == ["requested"]
+
+
+def test_neural_provider_name_conflicts_require_an_explicit_choice(monkeypatch):
+    """Two installed providers with the same key cannot silently shadow each other."""
+    import embodichain.planner_registry as registry
+
+    def unexpected_load():
+        pytest.fail("An ambiguous provider should not be imported")
+
+    candidates = [SimpleNamespace(name="nmg", load=unexpected_load) for _ in range(2)]
+    monkeypatch.setattr(registry, "_PROVIDERS", {})
+    monkeypatch.setattr(registry.metadata, "entry_points", lambda **kw: candidates)
+    with pytest.raises(ValueError, match="Multiple entry points"):
+        create_neural_provider("nmg", {}, device="cpu")
+    register_neural_provider("nmg", lambda cfg, *, device: device)
+    assert create_neural_provider("nmg", {}, device="cpu") == "cpu"
 
 
 def test_tcp_links_accept_only_proven_fixed_joint_transforms(scene, tmp_path):

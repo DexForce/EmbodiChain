@@ -126,7 +126,7 @@ class Environment:
         self.actions = []
         self.episode_step = 0
         self.reset_seeds = []
-        self.exit_process_values = []
+        self.close_calls = 0
 
     def reset(self, seed=None):
         self.reset_seeds.append(seed)
@@ -148,8 +148,8 @@ class Environment:
             },
         )
 
-    def close(self, *, exit_process=None):
-        self.exit_process_values.append(exit_process)
+    def close(self):
+        self.close_calls += 1
 
     def _observation(self):
         return {
@@ -227,7 +227,7 @@ def test_viewer_reuses_task_actions_resets_and_metrics():
     assert env.action_manager.calls == 0
     torch.testing.assert_close(env.actions[0], torch.tensor([[-1.0]]))
     assert env.reset_seeds == [17, None]
-    assert env.exit_process_values == [False]
+    assert env.close_calls == 1
 
 
 def test_backspace_requests_one_reset_per_key_press():
@@ -308,7 +308,7 @@ def test_viewer_closes_resources_when_evaluator_creation_fails(
             duration=None,
         )
 
-    assert env.exit_process_values == [False]
+    assert env.close_calls == 1
     assert policy.training is True
     assert not policy.normalizer.training
 
@@ -446,4 +446,4 @@ def test_camera_initialization_failure_closes_original_environment():
         evaluate_native_viewer(
             _runtime(env), seed=1, episodes=1, control_steps=None, duration=None
         )
-    assert env.exit_process_values == [False]
+    assert env.close_calls == 1

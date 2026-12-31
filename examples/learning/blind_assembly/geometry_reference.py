@@ -30,7 +30,6 @@ import torch
 from embodichain.lab.gym.utils.gym_utils import build_env_cfg_from_args
 from embodichain.lab.gym.utils.registration import discover_task_packages, make
 from embodichain.lab.scripts.run_task import _create_parser
-from embodichain.lab.sim import SimulationManager
 
 __all__ = ["main"]
 
@@ -162,8 +161,7 @@ def main() -> None:
         "--filter-dataset-saving",
     ]
     cfg, deployment, _ = build_env_cfg_from_args(_create_parser().parse_args(flags))
-    env = make(deployment["id"], cfg=cfg).unwrapped
-    try:
+    with make(deployment["id"], cfg=cfg).unwrapped as env:
         env.reset(seed=seed, options={"save_data": False})
         # Preserve the solved terminal state for the measurements below.
         env._replay_no_auto_reset = True
@@ -197,9 +195,6 @@ def main() -> None:
         print(json.dumps(result))
         if not success:
             raise SystemExit(1)
-    finally:
-        env.close(exit_process=False)
-        SimulationManager.flush_cleanup_queue()
 
 
 if __name__ == "__main__":

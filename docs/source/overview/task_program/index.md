@@ -14,6 +14,7 @@ cube's resting position, and save one trajectory.**
 ```{toctree}
 :hidden:
 
+quickstart
 authoring
 recipes
 deployment
@@ -32,8 +33,9 @@ and a Place segment. You can change the repetition count, targets, step order,
 and language descriptions in **one local `program.yaml`**. An existing deployment
 supplies the scene, robot, available calls and execution settings.
 
-The {doc}`quickstart` uses `repeated_pick_place/task.franka.yaml`, a single
-Franka Panda in the Default physics environment, without trajectory expansion.
+The {doc}`quickstart` uses `repeated_pick_place/task.franka.yaml`, an FR3 arm
+and Panda hand in the Newton environment with DexUni. A short program
+override uses two checked placements without trajectory expansion.
 The complete original file is available as a
 {download}`download <../../../../extensions/src/embodichain/extensions/tasks/configs/tasks/manipulation/repeated_pick_place/task_program/program.yaml>`.
 
@@ -50,7 +52,7 @@ checkout is only needed for the separate maintainer checks.
 
 | Your goal | Start here | Continue with |
 |---|---|---|
-| Interpret an instruction and photograph into an unbound semantic task graph | {doc}`/features/generative_sim/task_engine` | {doc}`scene_registry` and {doc}`robot_profiles` for runtime binding |
+| Interpret an instruction and photograph into an unbound semantic task graph | {doc}`/overview/generative_sim/task_engine` | {doc}`scene_registry` and {doc}`robot_profiles` for runtime binding |
 | Customize a trajectory in an existing task | {doc}`quickstart` | {doc}`recipes` for common changes |
 | Write or generate a program | {doc}`authoring` | [Choose a YAML or JSON form](authoring.md#choosing-a-form) and [define segment checks](authoring.md#define-segments-and-their-outcomes) |
 | Use a coding agent to implement or debug a task | [Choose a repository skill](authoring.md#implement-a-task-with-repository-skills) | [Diagnose a failing deployment](troubleshooting.md#debug-with-a-repository-skill) |
@@ -72,10 +74,15 @@ the saved episode can be read. Passing these checks establishes position and
 stability for that run; it does not establish every possible physical property.
 See [assurance and acceptance](architecture.md#effect-assurance-is-mandatory).
 
-## Concise programs and demonstration skills
+## Concise programs, scaffolding, and demonstration skills
 
-See {doc}`authoring` for shorthand and explicit forms, named targets, measured
-holds, and named Demo Skills with automatic occurrence-bound sources.
+See {doc}`authoring` for concise YAML 1.2 shorthand (optional `targets`,
+inferred target kinds, identity/`yaw_deg`/`euler_xyz_deg` pose shorthands,
+built-in `simulation.*` call shorthands, and measured holds), named Demo Skills,
+and explicit AST forms. See {doc}`deployment` for named component references
+(`embodiment: franka_panda`, `execution_policy: open_loop`), smart
+`integration.yaml` defaults, and CLI scaffolding (`embodichain task-program init`,
+`list-components`, `inspect`, and `schema`).
 
 ## What stays with the integration?
 
@@ -91,7 +98,7 @@ execution; declaration coverage does not establish physical task success.
 
 For later workflows, see {doc}`/guides/offline_expert_datasets` for recording and
 consumption, {doc}`/guides/run_task` for expansion and launcher options, and
-{doc}`/features/generative_sim/index` for scene generation. These are optional follow-ups.
+{doc}`/overview/generative_sim/index` for scene generation. These are optional follow-ups.
 
 ## Previous architecture sections
 

@@ -41,7 +41,7 @@ RUN (curl -fL --retry 3 \
 # never makes one business environment load the other's DexSim/libpython.
 ENV LD_LIBRARY_PATH=/opt/embodichain/media/lib:$LD_LIBRARY_PATH
 COPY docker/locks/py311.txt docker/locks/py312.txt docker/locks/blender311.txt /opt/embodichain/locks/
-COPY docker/install-profile.sh docker/entrypoint.sh docker/verify.py docker/repair-bpy-wheel.py /opt/embodichain/
+COPY docker/LICENSING.md docker/install-profile.sh docker/entrypoint.sh docker/verify.py docker/repair-bpy-wheel.py /opt/embodichain/
 COPY docker/profile.sh /etc/profile.d/embodichain.sh
 
 FROM system AS dependencies

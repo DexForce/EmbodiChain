@@ -26,7 +26,24 @@ import sys
 import pytest
 import torch
 
-from embodichain.extensions.benchmarks.motion_generation.evaluation import TOLERANCES
+from collections.abc import Mapping
+from types import MappingProxyType
+
+TOLERANCES: Mapping[str, float] = MappingProxyType(
+    {
+        "primitive_position_m": 0.01,
+        "primitive_joint_l2_rad": 0.1,
+        "task_position_m": 0.01,
+        "task_rotation_rad": 0.1,
+        "grasp_contact_distance_m": 0.005,
+        "pick_min_lift_m": 0.04,
+        "press_min_stroke_ratio": 0.80,
+        "drop_margin_m": 0.15,
+        "handover_xy_m": 0.03,
+        "handover_z_lower_m": -0.10,
+        "handover_z_upper_m": 0.03,
+    }
+)
 
 _ROOT = Path(__file__).resolve().parents[3]
 _RIGID = {
@@ -280,10 +297,9 @@ def _run_placement(device: str) -> list[dict]:
     sys.argv.extend(["--device", device, "--no_vis_eef_axis"])
     observations = []
 
-    def measure():
-        scene.main()
-        sim = scene.SimulationManager.get_instance()
-        robot = sim.get_robot(sim.get_robot_uid_list()[0])
+    def measure(sim):
+        robot = scene.create_dual_robot(sim, args.robot)
+        scene.run_coordinated_placement_demo(args, sim, robot)
         pan = sim.get_rigid_object("pan")
         bread = sim.get_rigid_object("bread")
         left_open, _ = scene.get_hand_open_close_qpos(
@@ -326,7 +342,9 @@ def _run_placement(device: str) -> list[dict]:
             }
         )
 
-    scene.run_tutorial(measure)
+    args = scene.parse_arguments()
+    with scene._placement_simulation(args) as sim:
+        measure(sim)
     return observations
 
 

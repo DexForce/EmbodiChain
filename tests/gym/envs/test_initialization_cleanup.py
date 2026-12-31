@@ -21,6 +21,7 @@ from __future__ import annotations
 from types import SimpleNamespace
 from unittest.mock import Mock
 import random
+import threading
 
 import numpy as np
 import pytest
@@ -151,11 +152,9 @@ def test_preparation_seed_precedes_hook_and_is_reused_during_scene_setup(
 
 
 @pytest.mark.parametrize("phase", ["scene", "prepare", "robot"])
-def test_initialization_failure_destroys_owned_simulation(monkeypatch, phase):
+def test_initialization_failure_closes_owned_simulation(monkeypatch, phase):
     error = ValueError("invalid scene declaration")
-    sim = SimpleNamespace(profiler=Mock(), prepare=Mock(), destroy=Mock())
-    flush = Mock()
-    monkeypatch.setattr(module.SimulationManager, "flush_cleanup_queue", flush)
+    sim = SimpleNamespace(profiler=Mock(), prepare=Mock(), close=Mock())
 
     def setup_scene(env, **kwargs):
         env.sim = sim
@@ -169,8 +168,7 @@ def test_initialization_failure_destroys_owned_simulation(monkeypatch, phase):
     with pytest.raises(ValueError) as caught:
         module.BaseEnv(module.EnvCfg())
     assert caught.value is error
-    sim.destroy.assert_called_once_with(exit_process=False)
-    flush.assert_not_called()
+    sim.close.assert_called_once_with()
 
 
 def test_initialization_failure_before_simulation_creation_preserves_error(monkeypatch):
@@ -183,35 +181,35 @@ def test_initialization_failure_before_simulation_creation_preserves_error(monke
 
 def test_cleanup_failure_does_not_mask_initialization_error(monkeypatch):
     original = ValueError("invalid scene")
-    sim = SimpleNamespace(destroy=Mock())
+    sim = SimpleNamespace(close=Mock())
 
     def setup(env, **kwargs):
         env.sim = sim
         raise original
 
     monkeypatch.setattr(module.BaseEnv, "_setup_scene", setup)
-    flush = Mock()
-    monkeypatch.setattr(module.SimulationManager, "flush_cleanup_queue", flush)
-    sim.destroy.side_effect = RuntimeError("cleanup failed")
+    sim.close.side_effect = RuntimeError("cleanup failed")
     with pytest.raises(ValueError) as caught:
         module.BaseEnv(module.EnvCfg())
     assert caught.value is original
+    assert "cleanup failed" in original.__notes__[0]
 
 
 def test_post_base_initialization_failure_releases_simulation(monkeypatch):
     import embodichain.lab.gym.envs.embodied_env as embodied_module
 
-    sim = SimpleNamespace(destroy=Mock())
+    sim = SimpleNamespace(close=Mock())
 
     def base_init(env, cfg, **kwargs):
         env.cfg = cfg
         env.sim = sim
+        env._close_lock = threading.RLock()
+        env._closed = False
         env._num_envs = 1
         env.robot = SimpleNamespace(joint_names=["joint"])
         env.active_joint_ids = [0]
 
     monkeypatch.setattr(module.BaseEnv, "__init__", base_init)
-    monkeypatch.setattr(module.SimulationManager, "flush_cleanup_queue", Mock())
     original = ValueError("dataset initialization failed")
     monkeypatch.setattr(embodied_module, "DatasetManager", Mock(side_effect=original))
     cfg = embodied_module.EmbodiedEnvCfg(
@@ -220,7 +218,7 @@ def test_post_base_initialization_failure_releases_simulation(monkeypatch):
     with pytest.raises(ValueError) as caught:
         embodied_module.EmbodiedEnv(cfg)
     assert caught.value is original
-    sim.destroy.assert_called_once_with(exit_process=False)
+    sim.close.assert_called_once_with()
 
 
 @pytest.mark.parametrize("filter_dataset", [False, True])
@@ -231,7 +229,9 @@ def test_disabled_outcomes_preflight_respects_effective_dataset(
 
     def base_init(env, cfg, **kwargs):
         env.cfg = cfg
-        env.sim = SimpleNamespace(device=torch.device("cpu"), destroy=Mock())
+        env.sim = SimpleNamespace(device=torch.device("cpu"), close=Mock())
+        env._close_lock = threading.RLock()
+        env._closed = False
         env._num_envs = 1
         env.robot = SimpleNamespace(joint_names=["joint"])
         env.active_joint_ids = [0]
@@ -266,36 +266,26 @@ def test_simulation_instance_allocation_preserves_live_entries(monkeypatch):
 
 
 def test_native_teardown_waits_until_failed_constructor_unwinds(monkeypatch):
-    import gc
-    import queue
+    import weakref
 
-    events = []
-    pending = queue.Queue()
-    monkeypatch.setattr(module.SimulationManager, "_cleanup_queue", pending)
-    monkeypatch.setattr(module.SimulationManager, "_instances", {})
-    monkeypatch.setattr(module.SimulationManager, "wait_scene_destruction", Mock())
+    views = []
+    close = Mock()
 
     class NativeView:
-        def __del__(self):
-            events.append("release_view")
+        pass
 
-    def destroy(*, exit_process):
-        assert exit_process is False
-        events.append("queue_destroy")
-        pending.put(lambda: events.append("destroy_world"))
+    def release():
+        assert views[0]() is None, "failed setup still owns an unregistered native view"
 
     def setup(env, **kwargs):
-        env.sim = SimpleNamespace(destroy=destroy)
+        env.sim = SimpleNamespace(close=close)
         view = NativeView()
-        raise ValueError("camera attachment failed")
+        views.append(weakref.ref(view))
+        raise KeyboardInterrupt()
 
+    close.side_effect = release
     monkeypatch.setattr(module.BaseEnv, "_setup_scene", setup)
-    try:
+    with pytest.raises(KeyboardInterrupt) as caught:
         module.BaseEnv(module.EnvCfg())
-    except ValueError:
-        assert events == ["queue_destroy"]
-    else:
-        pytest.fail("Expected failed initialization")
-    gc.collect()
-    module.SimulationManager.flush_cleanup_queue()
-    assert events == ["queue_destroy", "release_view", "destroy_world"]
+    close.assert_called_once_with()
+    assert not getattr(caught.value, "__notes__", ())

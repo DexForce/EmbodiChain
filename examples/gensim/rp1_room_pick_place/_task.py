@@ -35,8 +35,11 @@ from embodichain.extensions.models.policy.partymimic import (
     sparse5_window,
 )
 from embodichain.utils import configclass
-from examples.learning.partymimic._reference import Reference, make_reference
-from examples.learning.partymimic._scene import write_mjcf
+from embodichain.extensions.playground.scenarios.partymimic._reference import (
+    Reference,
+    make_reference,
+)
+from embodichain.extensions.playground.scenarios.partymimic._scene import write_mjcf
 
 from ._scene_inputs import CONTROL_DT, object_parts, smooth, table_geom
 

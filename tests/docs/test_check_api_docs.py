@@ -268,7 +268,7 @@ def test_main_writes_missing_json_to_stdout(
     [
         (
             "embodichain.extensions.benchmarks.motion_generation",
-            {"run_benchmark", "PlannerAdapter"},
+            {"run_benchmark", "OfflinePlanner", "OnlineController"},
         ),
         (
             "embodichain.extensions.models.dynamics.nerd.model",

@@ -47,7 +47,7 @@ or installed in a higher-level planning runtime.
    ParallelJawGraspPoseGenerator
 
 Box-side grasp regions
-~~~~~~~~~~~~~~~~~~~~~
+~~~~~~~~~~~~~~~~~~~~~~
 
 Rectangular cartons can declare opposed object-Y faces, an inset along object-X
 and a height along object-Z. Projection selects the nearest legal longitudinal
@@ -168,7 +168,7 @@ ParallelJawGraspCollisionCfg
    :exclude-members: __init__, copy, replace, to_dict, validate
 
 FixedGripperCollisionGeometry
-~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
 This required geometry represents a declared pre-grasp joint state from actual
 URDF collision meshes. The loader preserves
@@ -408,11 +408,30 @@ retain their existing point populations.
 URDF Convex Decomposition
 -------------------------
 
-The :mod:`embodichain.toolkits.acd.urdf_modifider` module converts concave URDF
-collision meshes into CoACD-generated convex hulls. The high-level function can
-also scale the model and recompute inertial properties.
+Use :mod:`embodichain.toolkits.acd` to convert selected URDF collision
+meshes to CoACD pieces, compact single hulls or oriented boxes. The result
+summarizes the generated geometry and identifies the output URDF.
 
 .. currentmodule:: embodichain.toolkits.acd.urdf_modifider
+
+.. autosummary::
+   :nosignatures:
+
+   CollisionOptimizationResult
+   URDFCollisionOptimizeCfg
+   URDFModifider
+   generate_urdf_collision_convexes
+
+.. autoclass:: CollisionOptimizationResult
+   :members:
+
+.. autoclass:: URDFCollisionOptimizeCfg
+   :members:
+   :show-inheritance:
+
+.. autoclass:: URDFModifider
+   :members:
+   :show-inheritance:
 
 .. autofunction:: generate_urdf_collision_convexes
 

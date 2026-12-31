@@ -126,14 +126,15 @@ def _record(
     import torch
 
     from embodichain.lab.sim import SimulationManager, SimulationManagerCfg
-    from embodichain.lab.sim.cfg import DLSSCfg, RenderCfg
+    from embodichain.lab.sim.cfg import DLSSCfg, NewtonPhysicsCfg, RenderCfg
     from embodichain.lab.sim.sensors import CameraCfg
 
     width, height = _SIZE
     focal = demo.camera_focal_length
     center = demo.camera_height
-    sim = SimulationManager(
+    with SimulationManager(
         SimulationManagerCfg(
+            physics_cfg=NewtonPhysicsCfg(device="cpu"),
             headless=True,
             num_envs=1,
             robot_ik_gizmo=None,
@@ -142,8 +143,7 @@ def _record(
                 renderer="rt", dlss=DLSSCfg(frame_time_delta_ms=1000 / _FPS)
             ),
         )
-    )
-    try:
+    ) as sim:
         robot = sim.add_robot(cfg)
         camera = sim.add_sensor(
             CameraCfg(
@@ -227,9 +227,6 @@ def _record(
                 process.stdin.close()
             if status := process.wait():
                 raise subprocess.CalledProcessError(status, command)
-    finally:
-        sim.destroy(exit_process=False)
-        SimulationManager.flush_cleanup_queue()
 
 
 def main() -> None:
