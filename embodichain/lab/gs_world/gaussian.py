@@ -281,12 +281,15 @@ class GaussianRenderer:
             ):
                 record = self._managed_records[info.root_index]
                 if record.element_index is not None:
-                    state = record.visual._visual_binding.gaussian_state[
-                        record.element_index
-                    ]
+                    visual_binding = record.visual._visual_binding
+                    state = visual_binding.gaussian_state[record.element_index]
                     frozen._baseline_instances[visual] = {
                         key: value[record.env_id].copy() for key, value in state.items()
                     }
+                    frozen._baseline_instances[visual]["visible"] = bool(
+                        visual_binding.visibility[record.env_id]
+                        and state["visible"][record.env_id]
+                    )
         return frozen
 
     def initial_visual_to_object(

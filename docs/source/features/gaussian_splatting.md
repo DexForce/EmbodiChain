@@ -419,7 +419,11 @@ point tables. Conversion retains point order, per-environment row ranges and
 asset/object/element provenance. It preserves supplied pose, scale and appearance
 gradients. Base parameters are independent per visual by default; explicit
 per-attribute sharing groups use the first visual's parameter tensor. Supplied
-per-frame overrides remain explicit. Root poses stay independent of this sharing.
+per-frame color and opacity gains multiply the frozen instance gains, matching
+Scene capture and preserving their gradients. Conversion freezes the combined
+object and element visibility per environment, so hidden contributors retain
+zero opacity even if the live object is subsequently shown again.
+Root poses stay independent of this sharing.
 The original scene/asset data is not optimized by modifying these tables.
 
 `TensorGaussianRenderer(world, budget_bytes=...)` borrows the supplied World and

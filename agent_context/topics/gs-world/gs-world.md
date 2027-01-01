@@ -16,7 +16,9 @@ The converter reads checked original flat-PLY leaf geometry and snapshots its
 instance baseline. Its initial supported profile is configured SH0 assets with
 positive uniform instance placement. It preserves explicitly supplied tensor
 graphs, exposes independent base parameters and explicit sharing groups, and
-records source row ranges. Include every intended contributor explicitly.
+records source row ranges. Per-call gains multiply the frozen instance gains;
+the baseline visibility combines owner and element visibility per environment.
+Include every intended contributor explicitly.
 Numerical rigid placement and SE(3) kernels live in Compute without sim imports.
 
 Pose fitting is read-only and optimizes only selected rigid pose rows. Applying

@@ -316,9 +316,9 @@ class SceneToPointConverter:
             opacity = table.opacities if attrs.opacities is None else attrs.opacities
             color_gain, opacity_gain = self._gains[visual]
             if instance.color_gain is not None:
-                color_gain = instance.color_gain
+                color_gain = color_gain * instance.color_gain
             if instance.opacity_gain is not None:
-                opacity_gain = instance.opacity_gain
+                opacity_gain = opacity_gain * instance.opacity_gain
             opacity = opacity * opacity_gain
             if (
                 not torch.isfinite(opacity).all()

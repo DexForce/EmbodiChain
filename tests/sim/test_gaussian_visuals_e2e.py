@@ -1563,6 +1563,7 @@ def test_gs_world_explicit_membership_sharing_and_depth_semantics(tmp_path):
         GaussianTarget,
         GaussianViews,
         GaussianRenderState,
+        GaussianInstanceValues,
     )
     from embodichain.lab.gs_world.conversion import SceneToPointConverter
     from embodichain.lab.gs_world.tensor import (
@@ -1577,8 +1578,10 @@ def test_gs_world_explicit_membership_sharing_and_depth_semantics(tmp_path):
         sh = (np.asarray(rgb, dtype=np.float32) - 0.5) / 0.28209479177387814
         return GaussianSplatCfg(
             file_path=str(fixture),
-            point_opacities=np.array([opacity], dtype=np.float32),
+            point_opacities=np.array([opacity / 0.8], dtype=np.float32),
             sh_coefficients=sh.reshape(1, 1, 3),
+            color_gain=(0.5, 0.75, 0.25),
+            opacity_gain=0.8,
         )
 
     sim = SimulationManager(
@@ -1603,7 +1606,7 @@ def test_gs_world_explicit_membership_sharing_and_depth_semantics(tmp_path):
                 uid="front", init_pos=(0, 0, 1), visuals=asset([1, 0, 0], 0.3)
             )
         )
-        sim.add_visual_object(
+        back = sim.add_visual_object(
             VisualObjectCfg(
                 uid="back", init_pos=(0, 0, 3), visuals=asset([0, 1, 0], 3 / 7)
             )
@@ -1667,6 +1670,80 @@ def test_gs_world_explicit_membership_sharing_and_depth_semantics(tmp_path):
                 v for v in full.layout.visuals if v.target.object_uid == "back"
             ]
             a, b = back_keys
+            # Per-call gains multiply the published nonunit instance gains.
+            color = poses.new_tensor([0.6, 0.5, 0.4], requires_grad=True)
+            opacity = poses.new_tensor(0.5, requires_grad=True)
+            gained_frame = frame.with_value(
+                replace(
+                    frame.value,
+                    instances={
+                        a: GaussianInstanceValues(
+                            color_gain=color, opacity_gain=opacity
+                        )
+                    },
+                )
+            )
+            gained_points = converter.to_points(gained_frame)
+            torch.testing.assert_close(
+                gained_points.value.tables[0].rgb[1],
+                points.value.tables[0].rgb[1] * color,
+            )
+            torch.testing.assert_close(
+                gained_points.value.tables[0].opacities[1],
+                points.value.tables[0].opacities[1] * opacity,
+            )
+            gained_scene = full.render(gained_frame, views, ["rgb", "alpha"])
+            gained_tensor = tensor.render(gained_points, views, ["rgb", "alpha"])
+            for channel in ("rgb", "alpha"):
+                torch.testing.assert_close(
+                    gained_tensor.value[channel],
+                    gained_scene.value[channel],
+                    atol=2e-5,
+                    rtol=1e-4,
+                )
+                torch.testing.assert_close(
+                    gained_tensor.value[channel][1], complete.value[channel][1]
+                )
+            scene_gradients = torch.autograd.grad(
+                gained_scene.value["rgb"].sum() + gained_scene.value["alpha"].sum(),
+                (color, opacity),
+            )
+            tensor_gradients = torch.autograd.grad(
+                gained_tensor.value["rgb"].sum() + gained_tensor.value["alpha"].sum(),
+                (color, opacity),
+            )
+            for actual, expected in zip(tensor_gradients, scene_gradients, strict=True):
+                torch.testing.assert_close(actual, expected, atol=2e-5, rtol=1e-4)
+
+            # Owner visibility is per environment and frozen with the converter.
+            back.set_visual_visibility(False, env_ids=[0])
+            sim.sync_render_state()
+            hidden = SceneToPointConverter(full)
+            hidden_points = hidden.to_points(frame)
+            assert hidden_points.value.tables[0].opacities[1] == 0
+            torch.testing.assert_close(
+                hidden_points.value.tables[1].opacities,
+                points.value.tables[1].opacities,
+            )
+            hidden_scene = hidden.renderer.render(frame, views, ["rgb", "alpha"])
+            hidden_tensor = tensor.render(hidden_points, views, ["rgb", "alpha"])
+            for channel in ("rgb", "alpha"):
+                torch.testing.assert_close(
+                    hidden_tensor.value[channel],
+                    hidden_scene.value[channel],
+                    atol=2e-5,
+                    rtol=1e-4,
+                )
+            back.set_visual_visibility(True, env_ids=[0])
+            sim.sync_render_state()
+            assert hidden.to_points(frame).value.tables[0].opacities[1] == 0
+            torch.testing.assert_close(
+                hidden.renderer.render(frame, views, ["rgb"]).value["rgb"],
+                hidden_scene.value["rgb"],
+            )
+            torch.testing.assert_close(
+                full.render(frame, views, ["rgb"]).value["rgb"], scene.value["rgb"]
+            )
             converter.tables[a].sh.requires_grad_()
             before_b = complete.value["rgb"][1].clone()
             with torch.no_grad():
