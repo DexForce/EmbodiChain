@@ -1,0 +1,68 @@
+trainer:
+  renderer: no-render
+  gym_config: ../env.yaml
+  exp_name: diff_disassemble_ahac
+  num_envs: 512
+  device: cuda:0
+  seed: 11
+  iterations: 576
+  rollout_mode: adaptive_truncated_bptt
+  segment_length: 16
+  update_horizon: 16
+  deterministic_actions: false
+  clip_actions_to_space: true
+  action_adjoint_max_norm: 10.0
+  normalize_observations: true
+  enable_eval: true
+  eval_freq: 589824
+  num_eval_envs: 256
+  num_eval_episodes: 256
+  eval_seed: 610034
+  bptt_options:
+    min_segment_length: 4
+    contact_threshold: 0.4
+  use_cuda_graph: false
+  save_frequency_updates: 72
+policy:
+  name: actor_critic
+  actor_obs_normalization: false
+  critic_obs_normalization: false
+  initial_action_std: 0.3
+  actor:
+    type: mlp
+    network_cfg:
+      hidden_sizes:
+      - 256
+      - 128
+      activation: elu
+      last_activation: tanh
+  critic:
+    type: mlp
+    network_cfg:
+      hidden_sizes:
+      - 256
+      - 128
+      activation: elu
+algorithm:
+  name: apg_actor_critic
+  cfg:
+    optimizer:
+      name: adam
+      learning_rate: 0.0006
+    critic_optimizer:
+      name: adam
+      learning_rate: 0.003
+    gamma: 0.99
+    gae_lambda: 0.95
+    ent_coef: 0.0
+    critic_epochs: 8
+    critic_minibatches: 4
+    max_grad_norm: 1.0
+    critic_max_grad_norm: 1.0
+    normalize_return: true
+    update_critic_normalization: false
+    skip_nonfinite_updates: true
+    lr_scheduler:
+      name: cosine
+      kwargs:
+        eta_min: 0.0001

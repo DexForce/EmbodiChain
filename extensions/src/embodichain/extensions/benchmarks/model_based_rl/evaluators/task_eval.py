@@ -470,6 +470,11 @@ def evaluate_policy_checkpoint(
             agent_cfg["trainer"]["gym_config"], base_dir=agent_yaml.parent
         ).resolve()
     raw_env = yaml.safe_load(gym_path.read_text(encoding="utf-8"))
+    if raw_env.get("id") != task.env_id:
+        raise ValueError(
+            f"Expected {task.env_id} in {gym_path}, got {raw_env.get('id')!r}."
+        )
+    clip_actions = bool(agent_cfg["trainer"].get("clip_actions_to_space", False))
     eval_batch_envs = int(min(num_eval_envs, num_episodes))
     raw_env["num_envs"] = eval_batch_envs
     raw_env["device"] = device
@@ -500,12 +505,7 @@ def evaluate_policy_checkpoint(
     env = runtime.env
     policy = runtime.policy
     try:
-        try:
-            payload = torch.load(checkpoint_path, map_location="cpu", weights_only=True)
-        except Exception:
-            payload = torch.load(
-                checkpoint_path, map_location="cpu", weights_only=False
-            )
+        payload = torch.load(checkpoint_path, map_location="cpu", weights_only=True)
         state_dict = payload.get("policy") or payload.get("policy_state_dict")
         if state_dict is None:
             raise KeyError(
@@ -542,6 +542,7 @@ def evaluate_policy_checkpoint(
             seed=eval_seed,
             on_step=collector.on_step,
             observation_transform=obs_transform,
+            clip_actions_to_space=clip_actions,
             episode_allocation="balanced",
             on_scored_episode=collector.on_scored_episode,
         )
@@ -590,6 +591,7 @@ def evaluate_policy_checkpoint(
                         device=dev,
                         seed=eval_seed,
                         observation_transform=obs_transform,
+                        clip_actions_to_space=clip_actions,
                         episode_allocation="balanced",
                     )
                 finally:
@@ -625,6 +627,7 @@ def evaluate_policy_checkpoint(
                         device=dev,
                         seed=eval_seed,
                         observation_transform=obs_transform,
+                        clip_actions_to_space=clip_actions,
                         episode_allocation="balanced",
                     )
                 mf_results.append({**entry, "metrics": metrics})

@@ -39,6 +39,9 @@ _TASK_MODULES: tuple[str, ...] = (
     "embodichain.extensions.benchmarks.model_based_rl.tasks.articulated_manipulation.diff_franka_drawer",
     "embodichain.extensions.benchmarks.model_based_rl.tasks.articulated_manipulation.diff_so101_keyboard",
     # free_object_manipulation
+    "embodichain.extensions.benchmarks.model_based_rl.tasks.free_object_manipulation.diff_cube",
+    "embodichain.extensions.benchmarks.model_based_rl.tasks.free_object_manipulation.diff_openarm",
+    "embodichain.extensions.benchmarks.model_based_rl.tasks.free_object_manipulation.diff_sheet",
     "embodichain.extensions.benchmarks.model_based_rl.tasks.free_object_manipulation.diff_inhand_cube",
     "embodichain.extensions.benchmarks.model_based_rl.tasks.free_object_manipulation.diff_bimanual_flip",
     "embodichain.extensions.benchmarks.model_based_rl.tasks.free_object_manipulation.diff_allegro_reorient",
@@ -50,6 +53,13 @@ _TASK_MODULES: tuple[str, ...] = (
     "embodichain.extensions.benchmarks.model_based_rl.tasks.free_object_manipulation.diff_kuka_allegro_reorient",
     "embodichain.extensions.benchmarks.model_based_rl.tasks.free_object_manipulation.diff_kuka_allegro_reorient_camera",
     # assembly
+    "embodichain.extensions.benchmarks.model_based_rl.tasks.assembly.diff_forge_pin",
+    "embodichain.extensions.benchmarks.model_based_rl.tasks.assembly.diff_disassemble",
+    "embodichain.extensions.benchmarks.model_based_rl.tasks.assembly.diff_automate",
+    "embodichain.extensions.benchmarks.model_based_rl.tasks.assembly.diff_rizon4s",
+    "embodichain.extensions.benchmarks.model_based_rl.tasks.assembly.diff_ur10e_140",
+    "embodichain.extensions.benchmarks.model_based_rl.tasks.assembly.diff_ur10e_85",
+    "embodichain.extensions.benchmarks.model_based_rl.tasks.assembly.diff_gear",
     "embodichain.extensions.benchmarks.model_based_rl.tasks.assembly.diff_peg_insert",
 )
 

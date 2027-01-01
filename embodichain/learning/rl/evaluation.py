@@ -19,6 +19,7 @@
 from __future__ import annotations
 
 from collections.abc import Callable, Mapping
+from contextlib import ExitStack
 from copy import deepcopy
 from typing import Any, Literal
 
@@ -163,7 +164,9 @@ def evaluate_episodes(
 
     Args:
         policy: Policy evaluated with deterministic actions.
-        env: Vector environment with automatic row reset.
+        env: Vector environment with automatic row reset. If it provides an
+            ``evaluation_mode()`` context manager, enter it before reset and
+            keep it active throughout scoring (e.g. to disable a curriculum).
         num_episodes: Exact number of completed episodes to collect.
         device: Policy device.
         seed: Optional environment reset seed.
@@ -235,8 +238,12 @@ def evaluate_episodes(
             )
 
     previous_modes = [(module, module.training) for module in policy.modules()]
-    try:
+    with ExitStack() as stack:
+        stack.callback(_restore_module_modes, previous_modes)
         policy.eval()
+        evaluation_mode = getattr(env, "evaluation_mode", None)
+        if callable(evaluation_mode):
+            stack.enter_context(evaluation_mode())
         observation, _ = env.reset(seed=seed)
         while len(returns) < num_episodes:
             action = infer_policy_action(
@@ -325,8 +332,6 @@ def evaluate_episodes(
 
             current_return[done_indices] = 0.0
             current_length[done_indices] = 0
-    finally:
-        _restore_module_modes(previous_modes)
 
     result = {
         "eval/avg_reward": float(np.mean(returns)),

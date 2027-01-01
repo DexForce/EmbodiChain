@@ -22,7 +22,6 @@ import csv
 import json
 import math
 from pathlib import Path
-import sys
 from types import SimpleNamespace
 
 import pytest
@@ -82,9 +81,6 @@ def test_registry_covers_all_five_families_and_built_in_suites() -> None:
     assert registry["diff_quadruped"].ownership == "official_task"
 
     for spec in registry.values():
-        if spec.executor == "manipulation":
-            assert spec.config_dir is None
-            continue
         cfg_dir = resolve_task_config_dir(spec)
         assert (cfg_dir / "env.yaml").is_file()
 
@@ -102,6 +98,7 @@ def test_validate_suite_passes_for_all_builtin_dynamics_suites() -> None:
         "dynamics_standard",
         "dynamics_full",
         "dynamics_isaaclab",
+        "manipulation",
     ):
         issues = validate_suite(suite_id)
         assert issues == [], f"Unexpected validation issues in {suite_id}: {issues}"
@@ -737,6 +734,21 @@ def test_runner_eval_fingerprint_resume_best_selection_and_efficiency(
     assert Path(calls[-1][1]["checkpoint_path"]).name == "best.pt"
     assert rep4.runs[0]["checkpoint_tag"] == "best"
 
+    # A task-specific holdout changes scoring only, even when the seed is zero.
+    task = load_task_registry()["diff_cartpole"].replace(eval_seed=0)
+    replay = runner_mod.run_benchmark_suite(
+        suite,
+        output_dir=tmp_path,
+        eval_envs=8,
+        resume=True,
+        extra_tasks={task.task_id: task},
+    )
+    assert len(calls) == 6
+    assert calls[-1][0] == "--_eval-worker"
+    assert calls[-1][1]["eval_seed"] == 0
+    assert replay.runs[0]["provenance"]["eval_seed"] == 0
+    assert replay.runs[0]["provenance"]["val_seed"] == 2731
+
 
 def test_eval_only_exact_seed_matching_and_legacy_pre_shim_runs(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
@@ -850,48 +862,72 @@ def test_eval_only_exact_seed_matching_and_legacy_pre_shim_runs(
     assert Path(seen_eval_specs[0]["gym_config_override"]).is_file()
 
 
-def test_manipulation_protocol_and_checkpoint_scope(tmp_path: Path) -> None:
-    """Use the archived task streams and never apply one policy to multiple jobs."""
+def test_manipulation_budget_streams_and_criteria() -> None:
+    """Protect the paired protocol independently of the Gym implementation."""
+    import yaml
+
     suite = load_suite("manipulation")
     tasks = load_task_registry()
-    assert validate_suite(suite) == []
-    assert (suite.seeds, suite.eval_episodes) == ((11,), 256)
+    assert (suite.seeds, suite.eval_episodes, suite.eval_envs) == ((11,), 256, 256)
     assert suite.methods == ("apg", "shac", "ppo")
     assert {task: tasks[task].eval_seed for task in suite.tasks} == {
         "gear": 810036,
-        "forge_gear": 1400127,
         "ur10e_140": 810036,
         "ur10e_85": 810036,
         "rizon4s": 810036,
-        "pin": 2600122,
         "forge_pin": 810036,
-        "nut": 2100122,
-        "forge_nut": 2600122,
         "automate": 2100122,
         "disassemble": 2100122,
-        "nist": 810036,
         "cube": 1500128,
         "openarm": 810036,
         "sheet": 810036,
     }
-    assert tasks["pin"].primary_criterion.metric_key == "isaac_timeout"
-    assert tasks["forge_nut"].primary_criterion.metric_key == "isaac_timeout"
+    assert suite.val_seed == 610034
+    assert tasks["cube"].val_seed == 1500100
     assert tasks["cube"].primary_criterion.kind == "first_hit"
-    assert tasks["forge_gear"].primary_criterion.metric_key == "safe350"
-    assert tasks["forge_pin"].primary_criterion.metric_key == "safe_hits"
     assert tasks["openarm"].primary_criterion.hold_steps == 25
     assert tasks["sheet"].primary_criterion.hold_steps == 15
-    assert tasks["nist"].primary_criterion.metric_key == "strict_shared"
-    assert tasks["nist"].strict_criterion.metric_key == "strict"
+    for task_id in suite.tasks:
+        task = tasks[task_id]
+        cfg_dir = resolve_task_config_dir(task)
+        assert set(task.algorithms) == {"apg", "shac", "ahac", "ppo"}
+        for method in task.algorithms:
+            recipe = cfg_dir / "agents" / f"{method}.yaml"
+            cfg = yaml.safe_load(recipe.read_text(encoding="utf-8"))["trainer"]
+            horizon = cfg["buffer_size" if method == "ppo" else "update_horizon"]
+            sample_count = cfg["num_envs"] * horizon
+            assert cfg["iterations"] * sample_count == 4_718_592
+            assert (
+                cfg["save_frequency_updates"] * sample_count
+                == cfg["eval_freq"]
+                == 589_824
+            )
+            assert cfg.get("use_cuda_graph", False) is (method == "shac")
+            assert cfg["eval_seed"] == (
+                task.val_seed if task.val_seed is not None else suite.val_seed
+            )
+            assert cfg["num_eval_envs"] == cfg["num_eval_episodes"] == 256
+
+
+def test_external_checkpoint_requires_a_single_evaluation(tmp_path: Path) -> None:
     checkpoint = tmp_path / "existing.pt"
     checkpoint.write_bytes(b"archived")
-    args = ["run", "--suite", "manipulation", "--output", str(tmp_path / "out")]
+    args = [
+        "run",
+        "--suite",
+        "manipulation",
+        "--output",
+        str(tmp_path / "out"),
+        "--checkpoint",
+        str(checkpoint),
+    ]
+    single = ["--tasks", "gear", "--methods", "apg"]
     for flags in (
-        ["--eval-only", "--tasks", "gear", "--methods", "apg"],
-        ["--eval-only", "--checkpoint", str(checkpoint), "--tasks", "gear"],
-        ["--checkpoint", str(checkpoint)],
-        ["--tasks", "diff_peg_insert"],
-        ["--iterations", "2"],
+        single,
+        ["--eval-only", "--tasks", "gear"],
+        ["--eval-only", "--methods", "apg"],
+        ["--eval-only", *single, "--seeds", "11", "23"],
+        ["--eval-only", *single, "--checkpoint-selection", "best"],
     ):
         with pytest.raises(SystemExit) as exc:
             cli_main(args + flags)
@@ -899,94 +935,104 @@ def test_manipulation_protocol_and_checkpoint_scope(tmp_path: Path) -> None:
     assert not (tmp_path / "out").exists()
 
 
-def test_manipulation_cli_preserves_case_provenance_and_scores(
+def test_cli_external_checkpoint_scores_one_paired_batch(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """Run the CLI and worker with a stand-in for the simulator-dependent executor."""
+    """Run the real Gym evaluator on CPU, including checkpoint and trace scoring."""
+    import torch
+
     from embodichain.extensions.benchmarks.model_based_rl import runner
+    from embodichain.learning.rl import runtime
 
-    checkpoint = tmp_path / "existing.pt"
-    checkpoint.write_bytes(b"archived")
-    requests = []
+    class Policy(torch.nn.Module):
+        def __init__(self) -> None:
+            super().__init__()
+            self.bias = torch.nn.Parameter(torch.zeros(1))
 
-    def run_case(**kwargs: object) -> dict:
-        requests.append(kwargs)
-        if kwargs["task"] == "nist":
-            return {
-                "primary_success_rate": 175 / 193,
-                "strict_success_rate": 238 / 256,
-                "specialist_metrics": {
-                    "shared_episodes": 193,
-                    "held_out_episodes": 256,
-                },
-            }
-        return {
-            "primary_success_rate": 0.75,
-            "strict_success_rate": 0.75,
-            "specialist_metrics": {"ever": 0.875},
-            "total_steps": 0 if kwargs["eval_only"] else 512,
-        }
+        def get_action(self, batch, deterministic):
+            assert deterministic
+            return {"action": batch["obs"] + self.bias}
+
+    class Batch:
+        num_envs = 256
+        device = torch.device("cpu")
+        single_action_space = SimpleNamespace(low=[-0.1], high=[0.1])
+
+        def reset(self, *, seed):
+            assert seed == 1500128
+            self.first = True
+            return torch.full((256, 1), -2.0), {}
+
+        def step(self, action):
+            # A hit only on the first step must survive through termination.
+            assert torch.allclose(action, torch.full_like(action, 0.1))
+            success = torch.arange(256) < 192
+            done = torch.full((256,), not self.first)
+            info = {"hit": success & self.first, "success": success}
+            self.first = False
+            return (
+                torch.full((256, 1), -2.0),
+                torch.zeros(256),
+                done,
+                torch.zeros_like(done),
+                info,
+            )
+
+    def make_runtime(config, **kwargs):
+        assert kwargs["seed"] == 1500128
+        assert kwargs["num_envs"] == 256
+        assert kwargs["resolved_gym"]["id"] == "DiffCube-v1"
+        return SimpleNamespace(policy=Policy(), env=Batch(), close=lambda: None)
 
     def dispatch(flag: str, spec_path: Path) -> None:
+        assert flag == "--_eval-worker"
         assert cli_main([flag, str(spec_path)]) == 0
 
-    monkeypatch.setitem(
-        sys.modules,
-        "examples.learning.diff_mujoco_rl.benchmark_manipulation",
-        SimpleNamespace(run_case=run_case),
+    checkpoint = tmp_path / "policy.pt"
+    torch.save(
+        {
+            "policy": {"bias": torch.tensor([0.25])},
+            "observation_normalizer": {
+                "mean": torch.tensor([-2.0]),
+                "var": torch.tensor([1.0]),
+                "count": 8.0,
+                "normalize_mask": torch.tensor([True]),
+            },
+        },
+        checkpoint,
     )
+    monkeypatch.setattr(runtime, "build_gym_policy_runtime", make_runtime)
     monkeypatch.setattr(runner, "_run_subprocess", dispatch)
-    for task, method, stream in (
-        ("gear", "ppo", 810036),
-        ("pin", "apg", 2600122),
-        ("nist", "apg", 810036),
-    ):
-        out = tmp_path / task
-        evaluate = method == "apg"
-        flags = ["--eval-only", "--checkpoint", str(checkpoint)] if evaluate else []
-        assert (
-            cli_main(
-                [
-                    "run",
-                    "--suite",
-                    "manipulation",
-                    "--tasks",
-                    task,
-                    "--methods",
-                    method,
-                    "--device",
-                    "cpu",
-                    "--output",
-                    str(out),
-                    *flags,
-                ]
-            )
-            == 0
+    out = tmp_path / "report"
+    assert (
+        cli_main(
+            [
+                "run",
+                "--suite",
+                "manipulation",
+                "--tasks",
+                "cube",
+                "--methods",
+                "apg",
+                "--device",
+                "cpu",
+                "--output",
+                str(out),
+                "--eval-only",
+                "--checkpoint",
+                str(checkpoint),
+            ]
         )
-        request = requests[-1]
-        assert request["eval_only"] is evaluate
-        assert request["checkpoint"] == (checkpoint if evaluate else None)
-        assert request["iterations"] is request["num_envs"] is None
-        assert request["eval_seed"] == stream
-        report = json.loads((out / "results.json").read_text(encoding="utf-8"))
-        (record,) = report["runs"]
-        assert record["method_family"] == ("analytic" if evaluate else "model_free")
-        assert record["task_id"] == task and record["seed"] == 11
-        assert record["provenance"]["eval_seed"] == stream
-        assert record["checkpoint_path"] == (str(checkpoint) if evaluate else None)
-        assert record["total_steps"] == (0 if evaluate else 512)
-        if task == "nist":
-            with (out / "summary.csv").open(encoding="utf-8", newline="") as f:
-                (row,) = csv.DictReader(f)
-            assert float(row["nominal_success_mean"]) == pytest.approx(175 / 193)
-            assert float(row["strict_success_mean"]) == pytest.approx(238 / 256)
-            assert record["specialist_metrics"]["shared_episodes"] == 193
-            assert "193" in (out / "report.md").read_text(encoding="utf-8")
-        else:
-            assert (
-                record["primary_success_rate"] == record["strict_success_rate"] == 0.75
-            )
-            assert record["specialist_metrics"]["ever"] == 0.875
-        assert record["fidelity"]["status"] == "not_run"
-        assert (out / "summary.csv").is_file()
-        assert (out / "report.md").is_file()
+        == 0
+    )
+    report = json.loads((out / "results.json").read_text(encoding="utf-8"))
+    (record,) = report["runs"]
+    assert record["provenance"]["eval_seed"] == 1500128
+    assert record["checkpoint_path"] == str(checkpoint)
+    assert record["checkpoint_tag"] == "external"
+    assert record["total_steps"] == 0
+    assert record["primary_success_rate"] == record["strict_success_rate"] == 0.75
+    assert record["eval"]["nominal"]["eval/success_samples"] == 256
+    with (out / "summary.csv").open(encoding="utf-8", newline="") as f:
+        (row,) = csv.DictReader(f)
+    assert float(row["strict_success_mean"]) == 0.75

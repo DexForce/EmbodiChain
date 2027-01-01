@@ -1,216 +1,134 @@
-# These tasks use the differentiable manipulation example's native execution
-# and scoring protocol. They have no Gym env.yaml or agents/ recipes.
+# All tasks share the standard Gym runner. Seeds identify the paired evaluation streams.
 tasks:
   gear:
-    executor: manipulation
-    env_id: ManipulationGear-v1
+    env_id: DiffGear-v1
     family: assembly
     track: dynamics
     ownership: benchmark
-    algorithms: [apg, shac, ppo]
+    config_dir: tasks/configs/assembly/diff_gear
+    algorithms: &methods [apg, shac, ahac, ppo]
     eval_seed: 810036
-    primary_criterion: &gear_assembly {name: gear_assembly, kind: final_step, metric_key: strict}
+    primary_criterion: &gear_assembly {name: gear_assembly, kind: final_step}
     strict_criterion: *gear_assembly
-    specialist_metrics: [held_out_successes, held_out_episodes, terminal_task_success]
+    specialist_metrics: [terminal_task_success, gear_phase_success]
     isaac_reference_id: IsaacContrib-Factory-GearMesh-Direct
-  nut:
-    executor: manipulation
-    env_id: ManipulationNut-v1
-    family: assembly
-    track: dynamics
-    ownership: benchmark
-    algorithms: [apg, shac, ppo]
-    eval_seed: 2100122
-    primary_criterion: &nut_threading {name: nut_threading, kind: final_step, metric_key: strict}
-    strict_criterion: *nut_threading
-    specialist_metrics: [held_out_successes, held_out_episodes, reference_ever, reference_final, terminal_task_success]
-    isaac_reference_id: IsaacContrib-Factory-NutThread-Direct
-  pin:
-    executor: manipulation
-    env_id: ManipulationPin-v1
-    family: assembly
-    track: dynamics
-    ownership: benchmark
-    algorithms: [apg, shac, ppo]
-    eval_seed: 2600122
-    primary_criterion: &pin_insertion {name: pin_insertion, kind: final_step, metric_key: isaac_timeout}
-    strict_criterion: *pin_insertion
-    notes: Reference step 149, nominal step 150. PPO uses 64 steps per update, scheduled exploration and validation-based safeguards.
-    specialist_metrics: [held_out_successes, held_out_episodes, reference_ever, reference_final, terminal_task_success, reference_step, reference_nominal, both_endpoints_safe]
-    isaac_reference_id: IsaacContrib-Factory-PegInsert-Direct
-  automate:
-    executor: manipulation
-    env_id: ManipulationAutoMate-v1
-    family: assembly
-    track: dynamics
-    ownership: benchmark
-    algorithms: [apg, shac, ppo]
-    eval_seed: 2100122
-    primary_criterion: &automate_assembly {name: automate_assembly, kind: final_step, metric_key: strict}
-    strict_criterion: *automate_assembly
-    specialist_metrics: [held_out_successes, held_out_episodes, reference_ever, reference_final, terminal_task_success]
-    isaac_reference_id: IsaacContrib-AutoMate-Assembly-Direct
-  cube:
-    executor: manipulation
-    env_id: ManipulationCube-v1
-    family: free_object_manipulation
-    track: dynamics
-    ownership: benchmark
-    algorithms: [apg, shac, ppo]
-    eval_seed: 1500128
-    primary_criterion: &cube_lift {name: cube_lift, kind: first_hit, metric_key: hits}
-    strict_criterion: *cube_lift
-    specialist_metrics: [held_out_successes, held_out_episodes]
-    isaac_reference_id: IsaacContrib-Lift-Cube-Franka
-  forge_gear:
-    executor: manipulation
-    env_id: ManipulationForgeGear-v1
-    family: assembly
-    track: dynamics
-    ownership: benchmark
-    algorithms: [apg, shac, ppo]
-    eval_seed: 1400127
-    primary_criterion: &gear_release
-      name: safe_gear_release
-      kind: final_step
-      metric_key: safe350
-      description: Require safe assembly, uninterrupted hold and the full release test through step 350.
-    strict_criterion: *gear_release
-    notes: Average return is measured over 150 controls. Primary success requires the separate hold and release test through control 350.
-    specialist_metrics: [held_out_successes, held_out_episodes, terminal_task_success, safe150, safe250, p95_350_n]
-    isaac_reference_id: IsaacContrib-Forge-GearMesh-Direct
-  ur10e_140:
-    executor: manipulation
-    env_id: ManipulationGearUR10e2F140-v1
-    family: assembly
-    track: dynamics
-    ownership: benchmark
-    algorithms: [apg, shac, ppo]
-    eval_seed: 810036
-    primary_criterion: *gear_assembly
-    strict_criterion: *gear_assembly
-    specialist_metrics: [held_out_successes, held_out_episodes, terminal_task_success]
-    isaac_reference_id: IsaacContrib-Deploy-GearAssembly-UR10e-2F140
   ur10e_85:
-    executor: manipulation
-    env_id: ManipulationGearUR10e2F85-v1
+    env_id: DiffUr10e85-v1
     family: assembly
     track: dynamics
     ownership: benchmark
-    algorithms: [apg, shac, ppo]
+    config_dir: tasks/configs/assembly/diff_ur10e_85
+    algorithms: *methods
     eval_seed: 810036
     primary_criterion: *gear_assembly
     strict_criterion: *gear_assembly
-    specialist_metrics: [held_out_successes, held_out_episodes, terminal_task_success]
+    specialist_metrics: [terminal_task_success, gear_phase_success]
     isaac_reference_id: IsaacContrib-Deploy-GearAssembly-UR10e-2F85
-  rizon4s:
-    executor: manipulation
-    env_id: ManipulationGearRizon4s-v1
+  ur10e_140:
+    env_id: DiffUr10e140-v1
     family: assembly
     track: dynamics
     ownership: benchmark
-    algorithms: [apg, shac, ppo]
+    config_dir: tasks/configs/assembly/diff_ur10e_140
+    algorithms: *methods
     eval_seed: 810036
     primary_criterion: *gear_assembly
     strict_criterion: *gear_assembly
-    specialist_metrics: [held_out_successes, held_out_episodes, terminal_task_success]
+    specialist_metrics: [terminal_task_success, gear_phase_success]
+    isaac_reference_id: IsaacContrib-Deploy-GearAssembly-UR10e-2F140
+  rizon4s:
+    env_id: DiffRizon4s-v1
+    family: assembly
+    track: dynamics
+    ownership: benchmark
+    config_dir: tasks/configs/assembly/diff_rizon4s
+    algorithms: *methods
+    eval_seed: 810036
+    primary_criterion: *gear_assembly
+    strict_criterion: *gear_assembly
+    specialist_metrics: [terminal_task_success, gear_phase_success]
     isaac_reference_id: IsaacContrib-Deploy-GearAssembly-Rizon4s-Grav
   forge_pin:
-    executor: manipulation
-    env_id: ManipulationForgePin-v1
+    env_id: DiffForgePin-v1
     family: assembly
     track: dynamics
     ownership: benchmark
-    algorithms: [apg, shac, ppo]
+    config_dir: tasks/configs/assembly/diff_forge_pin
+    algorithms: *methods
     eval_seed: 810036
     primary_criterion: &safe_pin
       name: safe_pin_insertion
       kind: final_step
-      metric_key: safe_hits
       description: Require terminal insertion and no fixture load above the episode limit.
     strict_criterion: *safe_pin
-    specialist_metrics: [held_out_successes, held_out_episodes, terminal_task_success]
+    specialist_metrics: [coverage, overloaded]
     isaac_reference_id: IsaacContrib-Forge-PegInsert-Direct
-  forge_nut:
-    executor: manipulation
-    env_id: ManipulationForgeNut-v1
+  automate:
+    env_id: DiffAutomate-v1
     family: assembly
     track: dynamics
     ownership: benchmark
-    algorithms: [apg, shac, ppo]
-    eval_seed: 2600122
-    primary_criterion: &nut_timeout
-      name: nut_threading_timeout
-      kind: final_step
-      metric_key: isaac_timeout
-      description: Score the reference geometry at control step 449.
-    strict_criterion: *nut_timeout
-    notes: Reference step 449, nominal step 450, final geometry at 600. The joint metric also checks continuous hold and load limits.
-    specialist_metrics: [held_out_successes, held_out_episodes, reference_ever, reference_final, terminal_task_success, reference_step, reference_nominal, both_endpoints_safe]
-    isaac_reference_id: IsaacContrib-Forge-NutThread-Direct
-  disassemble:
-    executor: manipulation
-    env_id: ManipulationAutoMateDisassembly-v1
-    family: assembly
-    track: dynamics
-    ownership: benchmark
-    algorithms: [apg, shac, ppo]
+    config_dir: tasks/configs/assembly/diff_automate
+    algorithms: *methods
     eval_seed: 2100122
-    primary_criterion: &disassembly {name: disassembly, kind: final_step, metric_key: strict}
-    strict_criterion: *disassembly
-    specialist_metrics: [held_out_successes, held_out_episodes, terminal_task_success, reference_ever, reference_final]
-    isaac_reference_id: IsaacContrib-AutoMate-Disassembly-Direct
-  nist:
-    executor: manipulation
-    env_id: ManipulationNIST-v1
+    primary_criterion: &automate_assembly {name: automate_assembly, kind: final_step}
+    strict_criterion: *automate_assembly
+    specialist_metrics: [terminal_task_success, reference_ever, reference_final]
+    isaac_reference_id: IsaacContrib-AutoMate-Assembly-Direct
+  disassemble:
+    env_id: DiffDisassemble-v1
     family: assembly
     track: dynamics
     ownership: benchmark
-    algorithms: [apg, shac, ppo]
-    eval_seed: 810036
-    primary_criterion:
-      name: nist_shared
-      kind: final_step
-      metric_key: strict_shared
-      description: Score the 193 episodes representing the nine shared part presets.
-    strict_criterion:
-      name: nist_all
-      kind: final_step
-      metric_key: strict
-      description: Score the same terminal check across all 256 mixed-part episodes.
-    specialist_metrics: [held_out_successes, held_out_episodes, shared_successes, shared_episodes, terminal_task_success]
-    isaac_reference_id: IsaacContrib-Factory-Franka
-    notes: Primary success covers 193 episodes from the nine shared presets. Strict success covers all 256 episodes.
+    config_dir: tasks/configs/assembly/diff_disassemble
+    algorithms: *methods
+    eval_seed: 2100122
+    primary_criterion: &disassembly {name: disassembly, kind: final_step}
+    strict_criterion: *disassembly
+    specialist_metrics: [terminal_task_success, reference_ever, reference_final, carry_success]
+    isaac_reference_id: IsaacContrib-AutoMate-Disassembly-Direct
   openarm:
-    executor: manipulation
-    env_id: ManipulationOpenArmLift-v1
+    env_id: DiffOpenarm-v1
     family: free_object_manipulation
     track: dynamics
     ownership: benchmark
-    algorithms: [apg, shac, ppo]
+    config_dir: tasks/configs/free_object_manipulation/diff_openarm
+    algorithms: *methods
     eval_seed: 810036
     primary_criterion: &openarm_hold
       name: openarm_opposed_lift
       kind: sustained_hold
-      metric_key: opposed_hits
+      metric_key: opposed_lift
       hold_steps: 25
     strict_criterion: *openarm_hold
-    specialist_metrics: [held_out_successes, held_out_episodes, terminal_task_success]
+    specialist_metrics: [opposed_lift]
     isaac_reference_id: IsaacContrib-Lift-Cube-OpenArm
   sheet:
-    executor: manipulation
-    env_id: ManipulationSheetLift-v1
+    env_id: DiffSheet-v1
     family: free_object_manipulation
     track: dynamics
     ownership: benchmark
-    algorithms: [apg, shac, ppo]
+    config_dir: tasks/configs/free_object_manipulation/diff_sheet
+    algorithms: *methods
     eval_seed: 810036
     primary_criterion: &sheet_hold
       name: sheet_opposed_lift
       kind: sustained_hold
-      metric_key: opposed_hits
+      metric_key: opposed_lift
       hold_steps: 15
     strict_criterion: *sheet_hold
-    specialist_metrics: [held_out_successes, held_out_episodes, terminal_task_success]
+    specialist_metrics: [opposed_lift]
     isaac_reference_id: IsaacContrib-Lift-Cube-Franka
     notes: Uses a custom plate in the Franka Lift scene.
+  cube:
+    env_id: DiffCube-v1
+    family: free_object_manipulation
+    track: dynamics
+    ownership: benchmark
+    config_dir: tasks/configs/free_object_manipulation/diff_cube
+    algorithms: *methods
+    eval_seed: 1500128
+    val_seed: 1500100
+    primary_criterion: &cube_lift {name: cube_lift, kind: first_hit, metric_key: hit}
+    strict_criterion: *cube_lift
+    isaac_reference_id: IsaacContrib-Lift-Cube-Franka

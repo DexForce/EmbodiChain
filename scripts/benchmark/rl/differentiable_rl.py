@@ -96,7 +96,7 @@ class DifferentiableTaskSpec:
 def _build_legacy_tasks() -> dict[str, DifferentiableTaskSpec]:
     tasks: dict[str, DifferentiableTaskSpec] = {}
     for task_id, spec in load_task_registry().items():
-        if spec.track != "dynamics" or spec.executor != "gym":
+        if spec.track != "dynamics":
             continue
         algos = list(spec.algorithms)
         if "shac" in algos and "shac_eager" not in algos:

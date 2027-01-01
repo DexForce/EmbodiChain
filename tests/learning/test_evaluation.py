@@ -16,7 +16,8 @@
 
 from __future__ import annotations
 
-from contextlib import nullcontext
+from collections.abc import Iterator
+from contextlib import contextmanager, nullcontext
 import json
 import math
 from pathlib import Path
@@ -693,7 +694,22 @@ def test_balanced_evaluation_scores_fixed_quotas_despite_unequal_episode_lengths
 
 def test_episode_callback_omits_absent_success_and_restores_mode_on_failure() -> None:
     class UnlabelledEnv(_AsyncAutoResetEnv):
+        curriculum = True
+
+        @contextmanager
+        def evaluation_mode(self) -> Iterator[None]:
+            self.curriculum = False
+            try:
+                yield
+            finally:
+                self.curriculum = True
+
+        def reset(self, *, seed=None, options=None):
+            assert not self.curriculum
+            return super().reset(seed=seed, options=options)
+
         def step(self, action):
+            assert not self.curriculum
             observation, reward, done, truncated, info = super().step(action)
             del info["success"]
             return observation, reward, done, truncated, info
@@ -708,14 +724,16 @@ def test_episode_callback_omits_absent_success_and_restores_mode_on_failure() ->
         records.append(record)
         raise OSError("episode sink unavailable")
 
+    env = UnlabelledEnv()
     with pytest.raises(OSError, match="episode sink unavailable"):
         evaluate_episodes(
             policy=policy,
-            env=UnlabelledEnv(),
+            env=env,
             num_episodes=4,
             device="cpu",
             on_scored_episode=reject,
         )
+    assert env.curriculum
     assert not policy.training
     assert policy.normalizer.training
     assert len(records) == 1

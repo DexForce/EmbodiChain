@@ -69,7 +69,6 @@ def build_parser() -> argparse.ArgumentParser:
         "--_throughput-worker", type=Path, default=None, help=argparse.SUPPRESS
     )
 
-    parser.add_argument("--_manipulation-worker", type=Path, help=argparse.SUPPRESS)
     sub = parser.add_subparsers(dest="subcommand")
 
     # -- list ---------------------------------------------------------------
@@ -92,7 +91,9 @@ def build_parser() -> argparse.ArgumentParser:
     run_p.add_argument("--iterations", type=int, default=None)
     run_p.add_argument("--num-envs", type=int, default=None)
     run_p.add_argument("--eval-episodes", type=int, default=None)
-    run_p.add_argument("--eval-envs", type=int, default=32)
+    run_p.add_argument(
+        "--eval-envs", type=int, help="Override the suite evaluation batch size."
+    )
     run_p.add_argument(
         "--checkpoint-selection",
         choices=("latest", "best"),
@@ -102,12 +103,12 @@ def build_parser() -> argparse.ArgumentParser:
     run_p.add_argument(
         "--eval-only",
         action="store_true",
-        help="Re-evaluate existing runs under --output or one manipulation --checkpoint.",
+        help="Re-evaluate saved runs under --output or an explicit --checkpoint.",
     )
     run_p.add_argument(
         "--checkpoint",
         type=Path,
-        help="Evaluate one existing manipulation checkpoint with --eval-only.",
+        help="With --eval-only, score one checkpoint for a single task, method and seed.",
     )
     run_p.add_argument("--resume", action="store_true")
     run_p.add_argument("--save-traces", action="store_true")
@@ -160,11 +161,6 @@ def main(argv: Sequence[str] | None = None) -> int:
     parser = build_parser()
     args = parser.parse_args(list(argv) if argv is not None else None)
 
-    if args._manipulation_worker is not None:
-        from ._manipulation import _worker
-
-        _worker(args._manipulation_worker)
-        return 0
     if args._train_worker is not None:
         _train_worker(args._train_worker)
         return 0
@@ -194,8 +190,8 @@ def main(argv: Sequence[str] | None = None) -> int:
                     "family": t.family,
                     "track": t.track,
                     "ownership": t.ownership,
-                    "executor": t.executor,
                     "eval_seed": t.eval_seed,
+                    "val_seed": t.val_seed,
                     "algorithms": list(t.algorithms),
                 }
                 for tid, t in tasks.items()
@@ -211,7 +207,7 @@ def main(argv: Sequence[str] | None = None) -> int:
                 print(
                     f"  - {tid} ({info['env_id']}) "
                     f"[{info['family']} / {info['track']} / {info['ownership']}] "
-                    f"executor={info['executor']} algos={','.join(info['algorithms'])}"
+                    f"algos={','.join(info['algorithms'])}"
                 )
         return 0
 
@@ -269,8 +265,6 @@ def main(argv: Sequence[str] | None = None) -> int:
     if args.subcommand in ("audit-grad", "bench-perf"):
         selected = args.tasks or load_suite(args.suite).tasks
         registry = load_task_registry()
-        if any(registry[tid].executor != "gym" for tid in selected):
-            parser.error(f"{args.subcommand} supports Gym tasks only.")
 
     if args.subcommand == "audit-grad":
         from .evaluators.gradient import audit_task_gradients
