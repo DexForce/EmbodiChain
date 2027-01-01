@@ -48,10 +48,20 @@ _DENOISING_MODES: dict[DenoisingMode, RTRenderMode] = {
     "nrd": RTRenderMode.NRD_RELAX,
 }
 
-_TONE_MAPPING_TYPES: dict[str, ToneMappingType] = {
-    "modified-reinhard": ToneMappingType.MODIFIED_REINHARD,
-    "aces": ToneMappingType.ACES,
+_TONE_MAPPING_TYPE_ATTRS: dict[str, str] = {
+    "modified-reinhard": "MODIFIED_REINHARD",
+    "aces": "ACES",
+    "agx": "AGX",
+    "agx-medium-high-contrast": "AGX_MEDIUM_HIGH_CONTRAST",
 }
+
+_TONE_MAPPING_TYPES: dict[str, ToneMappingType] = {
+    name: value
+    for name, attr in _TONE_MAPPING_TYPE_ATTRS.items()
+    if (value := getattr(ToneMappingType, attr, None)) is not None
+}
+
+_OPTIX_TEMPORAL_MODES: tuple[str, ...] = ("disabled", "camera", "surface")
 
 _RENDERER_FLAGS = {
     "no-render": Renderer.NORENDER,
@@ -500,8 +510,15 @@ class RenderCfg:
     tone_mapping_enabled: bool = False
     """Whether to apply the selected tone-mapping curve to HDR RGB output."""
 
-    tone_mapping_type: Literal["modified-reinhard", "aces"] = "modified-reinhard"
-    """Final RGB tone mapper; the existing modified Reinhard default is retained."""
+    tone_mapping_type: Literal[
+        "modified-reinhard", "aces", "agx", "agx-medium-high-contrast"
+    ] = "modified-reinhard"
+    """Final RGB tone mapper; the existing modified Reinhard default is retained.
+
+    ``"agx"`` reproduces Blender 4.5.3 AgX (Look None) and
+    ``"agx-medium-high-contrast"`` applies the Medium High Contrast look; both
+    require DexSim 0.7.1+. Standalone NRD bypasses this stage.
+    """
 
     tone_mapping_exposure: float = 1.0
     """Fixed linear exposure multiplier applied before tone mapping."""
@@ -525,6 +542,19 @@ class RenderCfg:
         default="legacy", kw_only=True
     )
     """OfflineRT opaque glTF lobe sampling. Legacy preserves existing scenes."""
+
+    optix_temporal_mode: Literal["disabled", "camera", "surface"] = field(
+        default="disabled", kw_only=True
+    )
+    """OfflineRT OptiX temporal denoising motion guide mode.
+
+    ``"disabled"`` keeps spatial OptiX denoising (default). ``"camera"``
+    tracks camera motion only; ``"surface"`` tracks camera, rigid, deforming
+    mesh, and fluid motion. Applies only to OfflineRT using ``optix``
+    denoising with one offscreen camera per group
+    (``CameraCfg.independent_selection=True`` for multi-env or stereo
+    cameras). Requires DexSim 0.7.1+.
+    """
 
     offscreen_renderer: Literal["fast-rt", "rt"] | None = field(
         default=None, kw_only=True
@@ -651,6 +681,13 @@ class RenderCfg:
         """Validate rendering parameters."""
         if self.offline_lobe_sampling not in ("legacy", "energy", "mixture"):
             raise ValueError("offline_lobe_sampling must be legacy, energy or mixture.")
+        if (
+            type(self.optix_temporal_mode) is not str
+            or self.optix_temporal_mode not in _OPTIX_TEMPORAL_MODES
+        ):
+            raise ValueError(
+                "RenderCfg.optix_temporal_mode must be 'disabled', 'camera', or 'surface'."
+            )
         if self.offscreen_renderer is not None:
             if self.offscreen_renderer not in (
                 "fast-rt",
@@ -672,10 +709,11 @@ class RenderCfg:
             )
         if (
             type(self.tone_mapping_type) is not str
-            or self.tone_mapping_type not in _TONE_MAPPING_TYPES
+            or self.tone_mapping_type not in _TONE_MAPPING_TYPE_ATTRS
         ):
             raise ValueError(
-                "RenderCfg.tone_mapping_type must be 'modified-reinhard' or 'aces'."
+                "RenderCfg.tone_mapping_type must be 'modified-reinhard', 'aces', "
+                "'agx', or 'agx-medium-high-contrast'."
             )
         if self.spp < 1:
             logger.log_error("RenderCfg.spp must be at least 1.", ValueError)
@@ -778,13 +816,39 @@ class RenderCfg:
         world_config.raytrace_config.offline_lobe_sampling = getattr(
             dexsim.types.OfflineRTLobeSampling, self.offline_lobe_sampling.upper()
         )
+        if hasattr(world_config.raytrace_config, "optix_temporal_mode"):
+            temporal_enum = getattr(dexsim.types, "OptixTemporalMode", None)
+            native_temporal = (
+                getattr(temporal_enum, self.optix_temporal_mode.upper(), None)
+                if temporal_enum is not None
+                else None
+            )
+            if native_temporal is None:
+                if self.optix_temporal_mode != "disabled":
+                    raise NotImplementedError(
+                        f"RenderCfg.optix_temporal_mode={self.optix_temporal_mode!r} "
+                        "requires DexSim 0.7.1+."
+                    )
+            else:
+                world_config.raytrace_config.optix_temporal_mode = native_temporal
+        elif self.optix_temporal_mode != "disabled":
+            raise NotImplementedError(
+                f"RenderCfg.optix_temporal_mode={self.optix_temporal_mode!r} "
+                "requires DexSim 0.7.1+."
+            )
         world_config.raytrace_config.render_iterations_per_frame = self.spp
         world_config.raytrace_config.min_bounces = self.min_bounces
         world_config.raytrace_config.max_bounces = self.max_bounces
         world_config.postprocess_config.tone_mapping_enabled = self.tone_mapping_enabled
-        world_config.postprocess_config.tone_mapping_type = _TONE_MAPPING_TYPES[
-            self.tone_mapping_type
-        ]
+        native_tone_mapping = getattr(
+            ToneMappingType, _TONE_MAPPING_TYPE_ATTRS[self.tone_mapping_type], None
+        )
+        if native_tone_mapping is None:
+            raise NotImplementedError(
+                f"RenderCfg.tone_mapping_type={self.tone_mapping_type!r} "
+                "requires DexSim 0.7.1+."
+            )
+        world_config.postprocess_config.tone_mapping_type = native_tone_mapping
         world_config.postprocess_config.tone_mapping_exposure = (
             self.tone_mapping_exposure
         )

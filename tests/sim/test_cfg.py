@@ -1618,18 +1618,93 @@ def test_render_cfg_applies_renderer_and_sample_count() -> None:
     assert world_config.raytrace_config.render_iterations_per_frame == expected_spp
 
 
-def test_render_cfg_mapping_selects_aces() -> None:
-    """Serialized settings can select ACES without changing the exposure."""
+@pytest.mark.parametrize(
+    ("curve", "enum_attr"),
+    [
+        ("aces", "ACES"),
+        ("agx", "AGX"),
+        ("agx-medium-high-contrast", "AGX_MEDIUM_HIGH_CONTRAST"),
+    ],
+)
+def test_render_cfg_mapping_selects_tone_mapping_curve(
+    curve: str, enum_attr: str
+) -> None:
+    """Serialized settings select supported curves without changing exposure."""
+    expected = getattr(ToneMappingType, enum_attr, None)
     world_config = dexsim.WorldConfig()
     config = RenderCfg.from_dict(
-        {"tone_mapping_enabled": True, "tone_mapping_type": "aces"}
+        {"tone_mapping_enabled": True, "tone_mapping_type": curve}
     )
+
+    if expected is None:
+        with pytest.raises(NotImplementedError, match="DexSim 0.7.1"):
+            config.apply_to_dexsim_config(world_config)
+        return
 
     config.apply_to_dexsim_config(world_config)
 
     assert world_config.postprocess_config.tone_mapping_enabled is True
-    assert world_config.postprocess_config.tone_mapping_type == ToneMappingType.ACES
+    assert world_config.postprocess_config.tone_mapping_type == expected
     assert world_config.postprocess_config.tone_mapping_exposure == 1.0
+
+
+def test_render_cfg_agx_requires_supporting_sdk(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Selecting AgX raises NotImplementedError on SDKs without AgX enum members."""
+    from types import SimpleNamespace
+
+    from embodichain.lab.sim.cfg import rendering as rendering_mod
+
+    monkeypatch.setattr(
+        rendering_mod,
+        "ToneMappingType",
+        SimpleNamespace(
+            MODIFIED_REINHARD=ToneMappingType.MODIFIED_REINHARD,
+            ACES=ToneMappingType.ACES,
+        ),
+    )
+    config = RenderCfg(tone_mapping_enabled=True, tone_mapping_type="agx")
+    with pytest.raises(NotImplementedError, match="DexSim 0.7.1"):
+        config.apply_to_dexsim_config(dexsim.WorldConfig())
+
+
+@pytest.mark.parametrize("mode", ["disabled", "camera", "surface"])
+def test_render_cfg_forwards_optix_temporal_mode(mode: str) -> None:
+    """OfflineRT OptiX temporal mode forwards to WorldConfig.raytrace_config."""
+    world_config = dexsim.WorldConfig()
+    config = RenderCfg.from_dict({"renderer": "rt", "optix_temporal_mode": mode})
+    temporal_enum = getattr(dexsim.types, "OptixTemporalMode", None)
+    if (
+        not hasattr(world_config.raytrace_config, "optix_temporal_mode")
+        or temporal_enum is None
+    ):
+        if mode == "disabled":
+            config.apply_to_dexsim_config(world_config)
+        else:
+            with pytest.raises(NotImplementedError, match="DexSim 0.7.1"):
+                config.apply_to_dexsim_config(world_config)
+        return
+
+    config.apply_to_dexsim_config(world_config)
+    assert world_config.raytrace_config.optix_temporal_mode == getattr(
+        temporal_enum, mode.upper()
+    )
+
+
+def test_render_cfg_optix_temporal_mode_validation_and_sdk_guard(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Invalid temporal modes fail validation; older SDKs reject non-default modes."""
+    for invalid in ("unknown", None, True):
+        with pytest.raises(ValueError, match="optix_temporal_mode"):
+            RenderCfg(optix_temporal_mode=invalid)  # type: ignore[arg-type]
+
+    world_config = dexsim.WorldConfig()
+    monkeypatch.setattr(dexsim.types, "OptixTemporalMode", None, raising=False)
+    RenderCfg(optix_temporal_mode="disabled").apply_to_dexsim_config(world_config)
+    with pytest.raises(NotImplementedError, match="DexSim 0.7.1"):
+        RenderCfg(optix_temporal_mode="surface").apply_to_dexsim_config(world_config)
 
 
 def test_render_cfg_default_bounce_limits_preserve_native_defaults() -> None:

@@ -506,6 +506,57 @@ class Camera(BaseSensor):
                 occluded_alpha_scale=occluded_alpha_scale,
             )
 
+    def reset_history(
+        self,
+        env_ids: Sequence[int] | torch.Tensor | None = None,
+        *,
+        eye: Literal["left", "right"] | None = None,
+    ) -> None:
+        """Reset native temporal denoising histories at an explicit camera cut.
+
+        Queues a render-group reset of native OptiX ``TEMPORAL_AOV``, CUDA TAA,
+        and DLSS temporal histories before the next capture (NRD retains its
+        history; backends without temporal history ignore the request). For
+        per-environment or per-eye independent history resets—and for OfflineRT
+        ``optix_temporal_mode`` with multiple environments or stereo views—set
+        ``CameraCfg.independent_selection=True`` so each view owns its own
+        single-camera group.
+
+        Args:
+            env_ids: Environment indices, or all instances when omitted.
+            eye: Optional stereo eye selector (``"left"`` or ``"right"``) for
+                :class:`StereoCamera`.
+
+        Raises:
+            ValueError: If ``env_ids`` or ``eye`` is invalid.
+            RuntimeError: If the camera is destroyed or unbound.
+            NotImplementedError: If the installed DexSim build lacks
+                ``reset_history()``.
+        """
+        if self._is_destroyed or not self._camera_handles:
+            raise RuntimeError("Camera is destroyed")
+        selected, _ = _normalize_render_rows(env_ids, self.num_instances)
+        rows = self._overlay_rows(
+            list(range(self.num_instances)) if selected is None else selected, eye
+        )
+        if not rows:
+            return
+        if not hasattr(self._camera_handles[rows[0]], "reset_history"):
+            raise NotImplementedError(
+                "Camera temporal history reset requires DexSim 0.7.1+."
+            )
+        lease = getattr(self, "_camera_lease", None)
+        groups = lease.camera_groups if lease is not None else None
+        seen_groups: set[int] = set()
+        for row in rows:
+            if groups is not None and row < len(groups):
+                gid = id(groups[row])
+                if gid in seen_groups:
+                    continue
+                seen_groups.add(gid)
+            self._camera_handles[row].reset_history()
+        self._capture_metadata = None
+
     def set_gaussian_sort_mode(
         self,
         mode: Literal["depth", "radial"] | Sequence[Literal["depth", "radial"]],

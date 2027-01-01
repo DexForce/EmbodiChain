@@ -11,6 +11,7 @@ path-depth limits, and NRD settings used by
 | :--- | :--- | :--- | :--- |
 | `renderer` | `str` | `"auto"` | Startup renderer. Choose `auto`, `no-render`, `hybrid`, `fast-rt`, or `rt`. |
 | `offline_lobe_sampling` | `str` | `"legacy"` | Select `legacy`, `energy` or `mixture` on eligible opaque glTF surfaces in OfflineRT RAW or OptiX mode. |
+| `optix_temporal_mode` | `str` | `"disabled"` | OfflineRT OptiX temporal denoising motion guide mode (`disabled`, `camera`, or `surface`; requires DexSim 0.7.1+ and one offscreen camera per group). |
 | `offscreen_renderer` | `str` or `None` | `None` | Start cameras with `fast-rt` or `rt` independently of the window. Omit to follow the window. |
 | `pipeline_residency` | `str` or `None` | `None` | Unified pipeline policy for `fast-rt` and `rt`. See {doc}`pipelines`. |
 | `spp` | `int` | `1` | Samples per pixel for ray-traced rendering. Must be at least `1`. |
@@ -18,7 +19,7 @@ path-depth limits, and NRD settings used by
 | `max_bounces` | `int` | `8` | Maximum traced path depth, counting the primary segment. Must be positive and at least `min_bounces`. |
 | `denoising` | `DenoisingCfg` | `DenoisingCfg()` | Independent `window`/`offscreen` choices: `off`, `optix`, `dlss`, or `nrd`. |
 | `tone_mapping_enabled` | `bool` | `False` | Apply the selected tone curve to RGB output. |
-| `tone_mapping_type` | `str` | `"modified-reinhard"` | Choose `modified-reinhard` or `aces` for HDR RGB. |
+| `tone_mapping_type` | `str` | `"modified-reinhard"` | Choose `modified-reinhard`, `aces`, `agx`, or `agx-medium-high-contrast` for HDR RGB (`agx*` requires DexSim 0.7.1+; bypassed by standalone NRD). |
 | `tone_mapping_exposure` | `float` | `1.0` | Fixed linear exposure multiplier used before tone mapping. |
 | `dlss` | `DLSSCfg` | `DLSSCfg()` | NVIDIA DLSS settings. See {doc}`dlss`. |
 | `nrd` | `NRDCfg` | `NRDCfg()` | NVIDIA NRD settings for the public `nrd` path. |

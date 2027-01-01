@@ -119,3 +119,10 @@ When rendering 3D Gaussian Splatting scenes:
 - **Capability inspection**: call `camera.get_gaussian_capabilities()` to query
   supported outputs (such as `gaussian_normals` and `gaussian_instance_ids`)
   and native capture limits for the prepared camera group.
+- **Temporal history reset at camera cuts**: call
+  `camera.reset_history(env_ids=..., eye=...)` on DexSim 0.7.1+ to discard
+  native OptiX `TEMPORAL_AOV`, CUDA TAA, and DLSS temporal histories for the
+  render group(s) owning the selected views before the next capture (NRD
+  retains its history). Set `CameraCfg(independent_selection=True)` when
+  per-environment/per-eye resets or OfflineRT `RenderCfg.optix_temporal_mode`
+  (`"camera"` / `"surface"`) require one offscreen camera per group.

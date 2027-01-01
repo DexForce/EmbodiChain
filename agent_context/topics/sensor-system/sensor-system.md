@@ -132,6 +132,9 @@ The pool then creates one target per view. `StereoCamera` expands rows in
 left-then-right order. Shared training buffers reject partial selections.
 Invalidate captures by group membership. Gaussian capture tracks one group
 per camera and rejects independent per-arena targets in multi-arena scenes.
+`Camera.reset_history(env_ids=..., eye=...)` queues a render-group temporal
+history reset (OptiX `TEMPORAL_AOV`, CUDA TAA, and DLSS; NRD unchanged) on
+DexSim 0.7.1+, deduplicated by camera group.
 
 Camera/StereoCamera intrinsics and local pose writes use Scene camera batches,
 preserving CPU/CUDA selection order, negative indices and last-write-wins
