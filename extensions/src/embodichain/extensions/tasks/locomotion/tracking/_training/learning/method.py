@@ -87,6 +87,10 @@ class TrackingMethod:
         ]
         if networks:
             algorithm.optimizer = HiddenMuon(networks, algorithm.optimizer)
+            if hasattr(algorithm, "_configured_group_lrs"):
+                algorithm._configured_group_lrs = tuple(
+                    float(group["lr"]) for group in algorithm.optimizer.param_groups
+                )
         bind_parameters(learner.model, learner.optimizer)
         bind_parameters(actor, algorithm.optimizer)
         self.optimizers = {

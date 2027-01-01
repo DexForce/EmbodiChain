@@ -138,7 +138,11 @@ class APG(BaseAlgorithm[DifferentiableRollout]):
         self.cfg = cfg
         self.policy = policy
         self.device = torch.device(cfg.device)
-        self._setup_optimization(cfg, self._optimization_parameters())
+        self._setup_optimization(
+            cfg,
+            self._optimization_parameters(),
+            modules=self._optimization_modules(),
+        )
         self._update_active = False
         self._update_valid = True
         self._discount: torch.Tensor | None = None
@@ -154,6 +158,9 @@ class APG(BaseAlgorithm[DifferentiableRollout]):
 
     def _optimization_parameters(self) -> tuple[torch.nn.Parameter, ...]:
         return tuple(self.policy.parameters())
+
+    def _optimization_modules(self) -> torch.nn.Module:
+        return self.policy
 
     def update(self, rollout: DifferentiableRollout) -> Dict[str, float]:
         """Apply one pathwise-gradient update from a rollout segment."""

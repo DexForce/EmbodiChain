@@ -17,7 +17,7 @@ including partial construction. Training and evaluation share that boundary.
 | Algorithm type, rollout kind and registry | `embodichain/learning/rl/algo/` |
 | Policy API, registry and observation groups | `embodichain/learning/rl/policies/` |
 | Standard collection/storage | `embodichain/learning/rl/collector/`, `buffer/` |
-| Standard trainer and optimizer scheduling | `embodichain/learning/rl/utils/trainer.py`, `utils/optimizer.py` |
+| Standard trainer and optimizer scheduling | `embodichain/learning/rl/utils/trainer.py`, `embodichain/learning/optim/` (re-exported via `utils/{config,optimizer}.py`) |
 | Differentiable collection/training | `embodichain/learning/rl/differentiable_trainer.py`, `bptt.py`, `_truncated_bptt_cuda_graph.py`, `collector/` |
 | Completed-episode evaluation | `embodichain/learning/rl/evaluation.py` |
 | Checkpoint, manifest and policy Viewer | `embodichain/learning/rl/checkpoint.py`, `policy_evaluation/` |

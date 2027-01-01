@@ -65,7 +65,7 @@ class GRPO(BaseAlgorithm[TensorDict]):
         self.cfg = cfg
         self.policy = policy
         self.device = torch.device(cfg.device)
-        self._setup_optimization(cfg, policy.parameters())
+        self._setup_optimization(cfg, policy.parameters(), modules=policy)
         if self.cfg.kl_coef > 0.0:
             raw_policy = getattr(policy, "module", policy)
             self.ref_policy = deepcopy(raw_policy).to(self.device).eval()

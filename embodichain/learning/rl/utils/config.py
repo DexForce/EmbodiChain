@@ -16,32 +16,10 @@
 
 from __future__ import annotations
 
-from typing import Any
-
+from embodichain.learning.optim.config import LRSchedulerCfg, OptimizerCfg
 from embodichain.utils import configclass
 
 __all__ = ["AlgorithmCfg", "LRSchedulerCfg", "OptimizerCfg"]
-
-
-@configclass
-class OptimizerCfg:
-    """Policy optimizer configuration."""
-
-    name: str = "adam"
-    learning_rate: float = 3e-4
-    kwargs: dict[str, Any] = dict()
-
-
-@configclass
-class LRSchedulerCfg:
-    """Optional LR scheduler. ``name=None`` disables scheduling.
-
-    Horizon keys (``total_iters`` / ``T_max``) may be omitted and bound later by
-    ``BaseAlgorithm.bind_schedule``.
-    """
-
-    name: str | None = None
-    kwargs: dict[str, Any] = dict()
 
 
 @configclass

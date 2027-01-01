@@ -249,12 +249,10 @@ def deployment(recipe: dict) -> Deployment:
     return Deployment(gym, corpus)
 
 
-def _validate_optimizer(block: dict, path: str, *, muon: bool = False) -> None:
+def _validate_optimizer(block: dict, path: str) -> None:
     name = block["name"].lower()
-    if name not in ("adam", "adamw") or (muon and name != "adam"):
-        raise ValueError(
-            f"{path}.name requires Adam with Muon, otherwise Adam or AdamW"
-        )
+    if name not in ("adam", "adamw"):
+        raise ValueError(f"{path}.name requires Adam or AdamW")
     kwargs = block["kwargs"]
     if block["learning_rate"] <= 0 or kwargs["eps"] <= 0 or kwargs["weight_decay"] < 0:
         raise ValueError(
@@ -269,16 +267,8 @@ def _validate_components(config: dict) -> None:
     policy = config["policy"]["cfg"]
     algorithm = config["algorithm"]["cfg"]
     muon = method["muon"]
-    _validate_optimizer(
-        wm["optimizer"],
-        "workflow.method.world_model.optimizer",
-        muon=muon["world_model"],
-    )
-    _validate_optimizer(
-        algorithm["optimizer"],
-        "algorithm.cfg.optimizer",
-        muon=muon["actor_encoder"] or muon["actor_decoder"],
-    )
+    _validate_optimizer(wm["optimizer"], "workflow.method.world_model.optimizer")
+    _validate_optimizer(algorithm["optimizer"], "algorithm.cfg.optimizer")
     _validate_optimizer(algorithm["critic_optimizer"], "algorithm.cfg.critic_optimizer")
     for component, path, widths in (
         ("world_model", "workflow.method.world_model.hidden_dims", wm["hidden_dims"]),

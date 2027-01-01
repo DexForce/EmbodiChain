@@ -28,58 +28,124 @@ from embodichain.utils.cuda_graph import CUDAGraphCallable
 __all__ = ["HiddenMuon", "enable_muon_graph"]
 
 
+def _require_torch_muon() -> type[torch.optim.Optimizer]:
+    muon_cls = getattr(torch.optim, "Muon", None)
+    if muon_cls is None:
+        raise RuntimeError("HiddenMuon requires torch.optim.Muon (PyTorch >= 2.10).")
+    return muon_cls
+
+
 class HiddenMuon(torch.optim.Optimizer):
-    """Muon on interior linear matrices, Adam elsewhere, one checkpoint schema.
+    """Muon on interior linear matrices, Adam/AdamW elsewhere, one checkpoint schema.
 
     Both optimizers share the outer parameter groups and state. The standard
     learner owns clipping, nonfinite checks, counters and serialization.
 
     Args:
         networks: Networks whose interior linear layers use Muon.
-        adam: Fresh single-group optimizer owning the full parameter set.
+        adam: Fresh single-group Adam or AdamW optimizer owning the full
+            parameter set.
+        muon_lr: Optional learning rate for the Muon parameter group. Defaults
+            to ``adam``'s learning rate.
+        weight_decay: Weight decay applied to the Muon parameter group.
+        momentum: Momentum coefficient for Muon.
+        nesterov: Whether Muon uses Nesterov momentum.
+        ns_coefficients: Newton-Schulz polynomial coefficients for Muon.
+        eps: Numerical epsilon for Newton-Schulz orthogonalization.
+        ns_steps: Number of Newton-Schulz iterations.
+        adjust_lr_fn: PyTorch Muon learning-rate scaling mode
+            (``"match_rms_adamw"``, ``"original"``, or ``None``).
+        include_input_layer: When ``True``, apply Muon to input and hidden
+            linear matrices (``[:-1]``) rather than interior layers only
+            (``[1:-1]``), keeping only the final output linear head on Adam/AdamW.
     """
 
     # Preserve the fully qualified wire identity used in schema 8 learner state.
     checkpoint_type = "embodichain.extensions.tasks.locomotion.tracking._training.learning.optimizers.HiddenMuon"
 
-    def __init__(self, networks: Sequence[nn.Module], adam: torch.optim.Adam) -> None:
+    def __init__(
+        self,
+        networks: Sequence[nn.Module],
+        adam: torch.optim.Adam | torch.optim.AdamW,
+        *,
+        muon_lr: float | None = None,
+        weight_decay: float = 0.0,
+        momentum: float = 0.95,
+        nesterov: bool = True,
+        ns_coefficients: tuple[float, float, float] = (3.4445, -4.775, 2.0315),
+        eps: float = 1e-7,
+        ns_steps: int = 5,
+        adjust_lr_fn: str | None = "match_rms_adamw",
+        include_input_layer: bool = False,
+    ) -> None:
+        muon_cls = _require_torch_muon()
         if (
-            not isinstance(adam, torch.optim.Adam)
+            not isinstance(adam, (torch.optim.Adam, torch.optim.AdamW))
             or len(adam.param_groups) != 1
             or adam.state
         ):
-            raise ValueError("Hidden Muon requires one fresh Adam parameter group")
+            raise ValueError(
+                "Hidden Muon requires one fresh Adam/AdamW parameter group"
+            )
         group = dict(adam.param_groups[0])
+        if not isinstance(include_input_layer, bool):
+            raise TypeError("include_input_layer must be a boolean.")
         hidden = []
         for net in networks:
-            hidden.extend(
-                [m.weight for m in net.modules() if isinstance(m, nn.Linear)][1:-1]
+            linear_weights = [
+                m.weight for m in net.modules() if isinstance(m, nn.Linear)
+            ]
+            selected = (
+                linear_weights[:-1] if include_input_layer else linear_weights[1:-1]
             )
+            hidden.extend(weight for weight in selected if weight.requires_grad)
         matrices = set(hidden)
         if (
             not matrices
             or len(matrices) != len(hidden)
             or not matrices.issubset(group["params"])
         ):
+            layer_scope = "input/hidden" if include_input_layer else "interior"
             raise ValueError(
-                "Muon requires interior matrices in the Adam parameter group"
+                f"Muon requires {layer_scope} matrices in the Adam parameter group"
             )
-        muon = torch.optim.Muon(
-            hidden, lr=group["lr"], weight_decay=0.0, adjust_lr_fn="match_rms_adamw"
+        muon = muon_cls(
+            hidden,
+            lr=group["lr"] if muon_lr is None else muon_lr,
+            weight_decay=weight_decay,
+            momentum=momentum,
+            nesterov=nesterov,
+            ns_coefficients=ns_coefficients,
+            eps=eps,
+            ns_steps=ns_steps,
+            adjust_lr_fn=adjust_lr_fn,
         )
         # Muon follows network order, which can differ from Adam's input order.
         params = group["params"]
         group["params"] = [p for p in params if p not in matrices]
+        if not group["params"]:
+            raise ValueError(
+                "Hidden Muon requires at least one non-Muon parameter for the base optimizer"
+            )
         if "param_names" in group:
             names = dict(zip(params, group["param_names"], strict=True))
             muon.param_groups[0]["param_names"] = [names[p] for p in hidden]
             group["param_names"] = [names[p] for p in group["params"]]
-        adam = torch.optim.Adam([group])
+        adam_cls = (
+            torch.optim.AdamW
+            if group.get("decoupled_weight_decay", False)
+            else torch.optim.Adam
+        )
+        adam = adam_cls([group])
         super().__init__(muon.param_groups + adam.param_groups, {})
         self._try_graph_step: Callable[[], bool] | None = None
         self._bind(muon, adam)
 
-    def _bind(self, muon: torch.optim.Muon, adam: torch.optim.Adam) -> None:
+    def _bind(
+        self,
+        muon: torch.optim.Optimizer,
+        adam: torch.optim.Adam | torch.optim.AdamW,
+    ) -> None:
         self._muon = muon
         self._adam = adam
         self._muon.state = self.state
@@ -88,8 +154,14 @@ class HiddenMuon(torch.optim.Optimizer):
 
     def __setstate__(self, state: dict[str, Any]) -> None:
         super().__setstate__(state)
+        muon_cls = _require_torch_muon()
         muon, adam = self.param_groups
-        self._bind(torch.optim.Muon([muon]), torch.optim.Adam([adam]))
+        adam_cls = (
+            torch.optim.AdamW
+            if adam.get("decoupled_weight_decay", False)
+            else torch.optim.Adam
+        )
+        self._bind(muon_cls([muon]), adam_cls([adam]))
 
     @torch.no_grad()
     def step(self, closure: Callable[[], float] | None = None) -> float | None:
@@ -112,7 +184,7 @@ class HiddenMuon(torch.optim.Optimizer):
 
 
 class _Update:
-    """Replay the expensive Muon direction and fused Adam with current gradients and rates."""
+    """Replay the expensive Muon direction and fused Adam/AdamW with current gradients and rates."""
 
     def __init__(self, owner: Any) -> None:
         self.owner = owner
@@ -189,7 +261,7 @@ def enable_muon_graph(opt: torch.optim.Optimizer) -> None:
         opt.graph_status = "eager (Muon capture kernels unavailable)"
         return
     if not opt.param_groups[1]["fused"]:
-        opt.graph_status = "eager (requires fused Adam)"
+        opt.graph_status = "eager (requires fused Adam/AdamW)"
         return
     graph = None
     opt.graph_status = "eager (no optimizer step yet)"

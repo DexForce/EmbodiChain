@@ -318,6 +318,10 @@ class ActorCritic(Policy):
         actor_parameters = (*actor_parameters, *extra)
         return actor_parameters, critic_parameters
 
+    def _optimization_modules(self) -> tuple[nn.Module, ...]:
+        """Expose separate actor and critic trees for module-aware optimizers."""
+        return (self.actor, self.critic)
+
     def _value(self, observation: torch.Tensor) -> torch.Tensor:
         """Evaluate the critic after applying its observation normalizer."""
         return self.critic(self.critic_obs_normalizer(observation)).squeeze(-1)

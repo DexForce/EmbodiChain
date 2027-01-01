@@ -252,6 +252,10 @@ class TemporalActor(nn.Module):
         }
         self.head = MLP(self.frame_dim + latent_dim, action_dim, cfg.hidden_sizes)
 
+    def _optimization_modules(self) -> tuple[nn.Module, ...]:
+        """Expose only the MLP head so convolutional encoder projections stay on Adam."""
+        return (self.head,)
+
     def features(self, obs: torch.Tensor) -> tuple[torch.Tensor, torch.Tensor]:
         """Extract the decision vector and auxiliary latent without advancing history.
 
