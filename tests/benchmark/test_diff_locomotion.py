@@ -357,7 +357,7 @@ def test_algorithm_and_suite_configs_resolve_faithfully() -> None:
     assert v2_shac["optimizer"] == "muon"
     assert v2_shac["critic_optimizer"] == "adam"
     assert v2_shac["muon_lr_mult"] == 5.0
-    assert v2_shac["input_whitening_interval"] == 10
+    assert "input_whitening_interval" not in v2_shac
     assert v2_shac["fo_desired_kl"] == 0.25
     assert v2_shac["fo_desired_kl_final"] == 0.025
     assert v2_shac["fo_kl_hard_limit"] == 0.60

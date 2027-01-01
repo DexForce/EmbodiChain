@@ -76,8 +76,13 @@ def _optimizer_cfg(name: str, lr: float, *, muon_lr_mult: float = 1.0) -> Optimi
     if name == "muon":
         return OptimizerCfg(
             name="muon",
-            learning_rate=float(lr),
-            kwargs={"muon_lr_mult": float(muon_lr_mult)},
+            learning_rate=float(lr) * float(muon_lr_mult),
+            kwargs={
+                "adam_lr": float(lr),
+                "base_optimizer": "adam",
+                "include_input_layer": True,
+                "adjust_lr_fn": "match_rms_adamw",
+            },
         )
     return OptimizerCfg(name=name, learning_rate=float(lr))
 
@@ -118,6 +123,8 @@ def _trainer(record: RunRecorder, total_steps: int) -> DifferentiableTrainer:
         apg_extra = {}
         if getattr(args, "fo_desired_kl", None) is not None:
             apg_extra["fo_desired_kl"] = float(args.fo_desired_kl)
+        if getattr(args, "fo_desired_kl_final", None) is not None:
+            apg_extra["fo_desired_kl_final"] = float(args.fo_desired_kl_final)
         if getattr(args, "fo_kl_hard_limit", None) is not None:
             apg_extra["fo_kl_hard_limit"] = float(args.fo_kl_hard_limit)
         algo = APG(
@@ -181,12 +188,10 @@ def _trainer(record: RunRecorder, total_steps: int) -> DifferentiableTrainer:
             sdk_settings["critic_clip_coef"] = float(args.critic_clip_coef)
         if getattr(args, "fo_desired_kl", None) is not None:
             sdk_settings["fo_desired_kl"] = float(args.fo_desired_kl)
+        if getattr(args, "fo_desired_kl_final", None) is not None:
+            sdk_settings["fo_desired_kl_final"] = float(args.fo_desired_kl_final)
         if getattr(args, "fo_kl_hard_limit", None) is not None:
             sdk_settings["fo_kl_hard_limit"] = float(args.fo_kl_hard_limit)
-        if int(getattr(args, "input_whitening_interval", 0)) > 0:
-            sdk_settings["input_whitening_interval"] = int(
-                args.input_whitening_interval
-            )
         if use_native_sched:
             sdk_settings["schedule_critic_learning_rate"] = True
 
@@ -255,6 +260,7 @@ def _trainer(record: RunRecorder, total_steps: int) -> DifferentiableTrainer:
         else:
             raise ValueError(f"Unsupported method: {args.method!r}")
 
+    algo.bind_schedule(total_updates=est_upds)
     trainer_cfg = DifferentiableTrainerCfg(
         segment_length=seg_len,
         update_horizon=upd_horizon,
@@ -311,7 +317,7 @@ def train_differentiable(
     trainer.collector.reset(
         seed=int(args.seed if rollout_seed is None else rollout_seed)
     )
-    record.evaluate(trainer.eval_policy, trainer.observation_normalizer, 0, 0, {})
+    record.evaluate(trainer.policy, trainer.observation_normalizer, 0, 0, {})
     next_eval = eval_interval
     est_upds = _estimate_total_updates(args, int(env.num_envs), total_steps)
     warmup = _effective_warmup(args, variant)
@@ -329,15 +335,7 @@ def train_differentiable(
         else None
     )
 
-    fo_kl_start = getattr(args, "fo_desired_kl", None)
-    fo_kl_end = getattr(args, "fo_desired_kl_final", None)
     while trainer.global_step < total_steps:
-        if fo_kl_start is not None and fo_kl_end is not None:
-            frac = min(1.0, float(trainer.num_updates) / max(1.0, float(est_upds)))
-            cur_kl = float(fo_kl_end) + 0.5 * (
-                float(fo_kl_start) - float(fo_kl_end)
-            ) * (1.0 + math.cos(math.pi * frac))
-            algo.cfg.fo_desired_kl = cur_kl
         train_m = trainer.update_once()
         env_steps = trainer.global_step
         upd = trainer.num_updates
@@ -354,7 +352,7 @@ def train_differentiable(
         if env_steps >= next_eval or env_steps >= total_steps or prefix:
             torch.cuda.synchronize()
             record.evaluate(
-                trainer.eval_policy,
+                trainer.policy,
                 trainer.observation_normalizer,
                 env_steps,
                 upd,

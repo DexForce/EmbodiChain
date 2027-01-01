@@ -91,7 +91,6 @@ VALID_TRAIN_ARG_KEYS: frozenset[str] = frozenset(
         "optimizer",
         "critic_optimizer",
         "muon_lr_mult",
-        "input_whitening_interval",
         "shac_bng_limit",
         "shac_bng_relative_clip",
         "shac_bng_damping",

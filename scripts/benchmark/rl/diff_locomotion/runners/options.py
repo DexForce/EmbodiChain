@@ -168,7 +168,7 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--graph-chunk-steps", type=int, default=None)
     p.add_argument("--action-adjoint-clip-quantile", type=float, default=None)
     p.add_argument("--advance-rng", action="store_true", default=False)
-    # PR #1493 Muon optimizer and periodic Cholesky input whitening
+    # PR #1500/#1493 shared Muon optimizer (native torch.optim.Muon)
     p.add_argument(
         "--optimizer",
         choices=["adam", "adamw", "muon"],
@@ -180,7 +180,6 @@ def build_parser() -> argparse.ArgumentParser:
         default="adam",
     )
     p.add_argument("--muon-lr-mult", type=float, default=1.0)
-    p.add_argument("--input-whitening-interval", type=int, default=0)
     # PR #1492 bounded natural-gradient SHAC (shac_bng) controls
     p.add_argument("--shac-bng-limit", type=float, default=0.02)
     p.add_argument("--shac-bng-relative-clip", type=float, default=3.0)
