@@ -391,10 +391,14 @@ python examples/sim/gaussian_scenes.py --scene garden
 
 ## GS-World: observe, fit, then explicitly apply
 
-The engine-independent contracts, scene bundle schemas, numerical Gaussian
-geometry kernels, point-table builder, and pose-fitting algorithms live in the
-shared [`gs-world-core`](https://github.com/gs-world/gs-world-core) package
-(`import gs_world`), which EmbodiChain depends on and re-exports under
+The engine-independent 4-layer contracts (`WorldState`, `RigidBodyState`,
+`ArticulationState`, `DeformableEntityState`, `LightState`, `CameraViews`,
+`RenderOptions`, `RenderCapabilities`, `RenderImages`, `DifferentiableDenoiser`,
+`MeshRenderState`, `HybridRenderState`), multi-modal scene bundle schemas,
+numerical Gaussian geometry kernels, point-table builder, and pose-fitting
+algorithms live in the shared
+[`gs-world-core`](https://github.com/gs-world/gs-world-core) package
+(`import gs_world`), which EmbodiChain depends on and re-exports lazily under
 `embodichain.lab.gs_world` alongside its DexSim-backed adapters. Importing the
 public contracts does not construct a World or load `dexsim` or `torch`. Motion
 and Physics advance state explicitly; rendering and pose fitting do not advance
@@ -447,6 +451,16 @@ rendered with either point backend discovered via `gs_world.renderers`:
   without needing a DexSim Session (note that `gsplat` does not declare
   `"intrinsics"` gradients).
 
+Both `GaussianRenderer.render` and `TensorGaussianRenderer.render` accept an
+optional keyword-only `options: RenderOptions | None = None` while remaining
+fully compatible with 3-argument calls; deterministic splatting rejects
+non-default `spp != 1`, ReSTIR flags, dual-seed `adjoint_seed`, and non-pinhole
+or rolling-shutter `CameraViews`. `GaussianRenderer.capabilities` reports
+`input_representation="managed_scene"`, and `TensorGaussianRenderer.capabilities`
+reports `input_representation="gaussian_points"` and
+`supports_deformable_refit=True` while preserving `"intrinsics"` in
+`differentiable_fields`.
+
 Both point renderers return premultiplied RGB/alpha in the authored numeric
 domain plus `weighted_depth` (sum of camera-axis Z times compositing weight)
 and `expected_depth` (that sum divided by accumulated weight when
@@ -475,29 +489,38 @@ scale/appearance overrides are not committed. Partial native failures raise
 outcomes and managed reconciliation status; global rollback is not implied.
 Rebind before continuing after a changed element relationship.
 
-### Ingesting calibrated `SceneBundle` assets (`load_scene_bundle`)
+### Ingesting calibrated `SceneBundle` assets (`load_scene_bundle`) & exporting `WorldState`
 
-To bring an upstream `gs_world.scene.SceneBundle` (from `LocalSceneProvider` or
-an external generative/reconstruction provider) into `SimulationManager`, call
+To bring an upstream multi-modal `gs_world.scene.SceneBundle` (from
+`LocalSceneProvider` or an external generative/reconstruction provider) into
+`SimulationManager`, call
 `embodichain.lab.gs_world.load_scene_bundle(sim, bundle, ...)`:
 
 - **R1 frame & scale guardrail**: requires
   `bundle.calibration.target_convention == "z_up_right_handed"` and verifies
-  SHA-256 digests for all referenced PLY layers and collision meshes. When
-  `bundle.calibration.scale_status == "arbitrary_up_to_scale"` and either
-  static colliders (`load_colliders=True` with non-empty `bundle.colliders`) or
-  `bundle.movable_objects` are present, `load_scene_bundle` raises `ValueError`
-  by default; calibrate the bundle first or explicitly opt in with
-  `allow_approximate_physics=True`.
-- **Atomic calibration**: applies `bundle.calibration` (uniform scale and rigid
-  rotation/translation) identically across static background `VisualObject`
-  3DGS layers, optional static kinematic `RigidObject` collision proxies
-  (`render_enabled=False`), and calibrated `movable_objects` (dynamic rigid
-  bodies with local 3DGS skins when colliders are provided, or physics-free
-  `VisualObject`s otherwise).
+  SHA-256 digests for all referenced PLY layers, visual meshes, and collision
+  meshes before mutating `SimulationManager`. When
+  `bundle.calibration.scale_status == "arbitrary_up_to_scale"` and static
+  colliders (`load_colliders=True` with non-empty `bundle.colliders`),
+  `bundle.movable_objects`, or any `dynamic_class == "deformable"` asset are
+  present, `load_scene_bundle` raises `ValueError` by default; calibrate the
+  bundle first or explicitly opt in with `allow_approximate_physics=True`.
+- **Atomic multi-modal calibration**: applies `bundle.calibration` (uniform
+  scale and rigid rotation/translation) identically across static background
+  `VisualObject` 3DGS `layers`, static PBR `MeshCfg` `visual_meshes` (skipping
+  duplicate UIDs already claimed), optional static kinematic `RigidObject`
+  collision proxies (`render_enabled=False`), and calibrated `movable_objects`
+  supporting 3DGS-only, Mesh-only (`layer=None, visual_mesh=...`), or
+  3DGS+Mesh representations.
 - Returns a `LoadedSceneBundle` exposing `background_targets`,
-  `movable_targets`, `visual_targets`, `collider_uids`, `visual_objects`, and
-  `rigid_objects`, ready to pass directly into `sim.create_gaussian_renderer(...)`.
+  `movable_targets`, `visual_targets`, `collider_uids`, `visual_mesh_uids`,
+  `visual_objects`, and `rigid_objects`, ready to pass directly into
+  `sim.create_gaussian_renderer(...)`.
+
+To snapshot simulator poses, joint states, and deformable geometry without
+stepping physics, call `embodichain.lab.gs_world.export_world_state(sim, ...)`
+to extract a canonical `StateFrame[WorldState]` (`RigidBodyState`,
+`ArticulationState`, and `DeformableEntityState`).
 
 The conversion profile currently qualifies configured flat-PLY SH0 assets and
 positive uniform fixed/instance scales. It explicitly rejects unsupported

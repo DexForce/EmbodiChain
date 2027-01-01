@@ -17,6 +17,7 @@ from gs_world.ply_io import write_gaussian_ply
 from gs_world.scene import (
     CollisionGeometryRef,
     GaussianLayerRef,
+    MeshVisualRef,
     SceneBundle,
     SceneCalibration,
     SceneObjectProposal,
@@ -28,7 +29,9 @@ from embodichain.lab.gs_world import (
     PinholeViews,
     StateFrame,
     VisualPoseApplier,
+    WorldState,
     apply_visual_poses,
+    export_world_state,
     fit_object_pose,
     load_scene_bundle,
 )
@@ -296,7 +299,8 @@ def _stub_sim_cfgs():
         uid: str
         init_local_pose: Any
         body_scale: tuple[float, float, float]
-        visuals: Any
+        visuals: Any = None
+        shape: Any = None
 
     @dataclass
     class _GaussianSplatCfg:
@@ -305,6 +309,11 @@ def _stub_sim_cfgs():
     @dataclass
     class _MeshCfg:
         fpath: str
+
+    @dataclass
+    class _VisualElementCfg:
+        id: str
+        representation: Any
 
     @dataclass
     class _MassPropertiesCfg:
@@ -339,6 +348,7 @@ def _stub_sim_cfgs():
         _RigidBodyPhysicsCfg,
         _MassPropertiesCfg,
         _RigidBodyMaterialCfg,
+        _VisualElementCfg,
     )
 
 
@@ -434,4 +444,356 @@ def test_load_scene_bundle_r1_guardrail_and_calibration(tmp_path, monkeypatch):
     loaded_vis = load_scene_bundle(sim_vis, visual_only)
     assert loaded_vis.approximate_physics_allowed is False
     assert loaded_vis.collider_uids == ()
+    assert loaded_vis.visual_mesh_uids == ()
     assert loaded_vis.background_targets == (GaussianTarget("room_bg", 0),)
+
+
+def test_load_scene_bundle_multimodal_and_deformable_r1_guardrail(
+    tmp_path, monkeypatch
+):
+    ply_path = tmp_path / "bg.ply"
+    write_gaussian_ply(
+        ply_path,
+        positions=np.array([[0.0, 0.0, 0.5]], dtype=np.float32),
+        scales=np.array([[0.05, 0.05, 0.05]], dtype=np.float32),
+        quaternions=np.array([[1.0, 0.0, 0.0, 0.0]], dtype=np.float32),
+        opacities=np.array([0.8], dtype=np.float32),
+        sh=np.zeros((1, 1, 3), dtype=np.float32),
+    )
+    room_mesh_path = tmp_path / "room_pbr.obj"
+    room_mesh_path.write_text("v 0 0 0\nv 1 0 0\nv 0 1 0\nf 1 2 3\n", encoding="utf-8")
+    obj_mesh_path = tmp_path / "box_pbr.obj"
+    obj_mesh_path.write_text("v 0 0 0\nv 0 1 0\nv 0 0 1\nf 1 2 3\n", encoding="utf-8")
+    col_mesh_path = tmp_path / "box_col.obj"
+    col_mesh_path.write_text("v 0 0 0\nv 1 0 0\nv 0 0 1\nf 1 2 3\n", encoding="utf-8")
+
+    provenance = SceneProvenance(
+        provider="local",
+        model_version="2.0",
+        license="Apache-2.0",
+        created_at="2026-01-01T00:00:00Z",
+    )
+    cal_verified = SceneCalibration(
+        source_convention="z_up_right_handed",
+        target_convention="z_up_right_handed",
+        scale_status="metric_verified",
+        uniform_scale=1.5,
+        translation_3=(0.5, -0.5, 1.0),
+    )
+    cal_uncal = SceneCalibration(
+        source_convention="z_up_right_handed",
+        target_convention="z_up_right_handed",
+        scale_status="arbitrary_up_to_scale",
+    )
+
+    bg_layer = GaussianLayerRef(
+        layer_id="room_bg",
+        ply_path=Path("bg.ply"),
+        sha256=compute_file_sha256(ply_path),
+        point_count=1,
+        sh_degree=0,
+    )
+    dup_mesh = MeshVisualRef(
+        mesh_id="room_bg",
+        mesh_path=Path("room_pbr.obj"),
+        sha256=compute_file_sha256(room_mesh_path),
+        vertex_count=3,
+        face_count=1,
+    )
+    pbr_mesh = MeshVisualRef(
+        mesh_id="room_pbr",
+        mesh_path=Path("room_pbr.obj"),
+        sha256=compute_file_sha256(room_mesh_path),
+        vertex_count=3,
+        face_count=1,
+    )
+    mesh_only_vis = SceneObjectProposal(
+        object_uid="cube_mesh_vis",
+        layer=None,
+        visual_mesh=MeshVisualRef(
+            mesh_id="cube_mesh_vis_asset",
+            mesh_path=Path("box_pbr.obj"),
+            sha256=compute_file_sha256(obj_mesh_path),
+            vertex_count=3,
+            face_count=1,
+        ),
+        collider=None,
+    )
+    mesh_only_phys = SceneObjectProposal(
+        object_uid="cube_mesh_phys",
+        layer=None,
+        visual_mesh=MeshVisualRef(
+            mesh_id="cube_mesh_phys_asset",
+            mesh_path=Path("box_pbr.obj"),
+            sha256=compute_file_sha256(obj_mesh_path),
+            vertex_count=3,
+            face_count=1,
+        ),
+        collider=CollisionGeometryRef(
+            collider_id="cube_col",
+            mesh_path=Path("box_col.obj"),
+            sha256=compute_file_sha256(col_mesh_path),
+            provenance="provider_native",
+        ),
+        mass_kg=0.5,
+    )
+    hybrid_vis = SceneObjectProposal(
+        object_uid="hybrid_obj",
+        layer=GaussianLayerRef(
+            layer_id="hybrid_gs",
+            ply_path=Path("bg.ply"),
+            sha256=compute_file_sha256(ply_path),
+            point_count=1,
+            sh_degree=0,
+            role="movable_object",
+        ),
+        visual_mesh=MeshVisualRef(
+            mesh_id="hybrid_mesh",
+            mesh_path=Path("box_pbr.obj"),
+            sha256=compute_file_sha256(obj_mesh_path),
+            vertex_count=3,
+            face_count=1,
+        ),
+        collider=None,
+    )
+
+    bundle = SceneBundle(
+        bundle_id="multimodal_bundle",
+        root_dir=tmp_path,
+        provenance=provenance,
+        calibration=cal_verified,
+        layers=(bg_layer,),
+        visual_meshes=(dup_mesh, pbr_mesh),
+        movable_objects=(mesh_only_vis, mesh_only_phys, hybrid_vis),
+    )
+
+    monkeypatch.setattr(scene_ingest, "_import_sim_cfgs", _stub_sim_cfgs)
+    sim = _MockSimManager(num_envs=2)
+    loaded = load_scene_bundle(sim, bundle)
+
+    assert loaded.background_targets == (
+        GaussianTarget("room_bg", 0),
+        GaussianTarget("room_bg", 1),
+    )
+    # Only hybrid_obj has a 3DGS layer without a collider; mesh-only object is excluded.
+    assert loaded.movable_targets == (
+        GaussianTarget("hybrid_obj", 0),
+        GaussianTarget("hybrid_obj", 1),
+    )
+    # dup_mesh ("room_bg") is skipped since layer "room_bg" already claimed that UID.
+    assert loaded.visual_mesh_uids == ("room_pbr", "cube_mesh_vis", "hybrid_obj")
+    assert set(loaded.visual_objects) == {
+        "room_bg",
+        "room_pbr",
+        "cube_mesh_vis",
+        "hybrid_obj",
+    }
+    assert set(loaded.rigid_objects) == {"cube_mesh_phys"}
+    assert sim.visual_cfgs["room_pbr"].shape.fpath == str(room_mesh_path)
+    assert sim.visual_cfgs["cube_mesh_vis"].shape.fpath == str(obj_mesh_path)
+    assert len(sim.visual_cfgs["hybrid_obj"].visuals) == 2
+    assert sim.rigid_cfgs["cube_mesh_phys"].shape.fpath == str(col_mesh_path)
+    assert len(sim.rigid_cfgs["cube_mesh_phys"].visuals) == 1
+    assert sim.rigid_cfgs["cube_mesh_phys"].visuals[0].representation.fpath == str(
+        obj_mesh_path
+    )
+
+    # Tampering with a visual_mesh digest fails BEFORE mutating SimulationManager.
+    bad_sim = _MockSimManager(num_envs=1)
+    tampered_mesh = MeshVisualRef(
+        mesh_id="bad_mesh",
+        mesh_path=Path("room_pbr.obj"),
+        sha256="0" * 64,
+        vertex_count=3,
+        face_count=1,
+    )
+    tampered_bundle = SceneBundle(
+        bundle_id="tampered_mesh_bundle",
+        root_dir=tmp_path,
+        provenance=provenance,
+        calibration=cal_verified,
+        layers=(bg_layer,),
+        visual_meshes=(tampered_mesh,),
+    )
+    with pytest.raises(ValueError, match="SHA-256"):
+        load_scene_bundle(bad_sim, tampered_bundle)
+    assert not bad_sim.visual_cfgs and not bad_sim.rigid_cfgs
+
+    # R1 guardrail rejects uncalibrated deformable visual_meshes unless opted in.
+    deformable_mesh = MeshVisualRef(
+        mesh_id="cloth_mesh",
+        mesh_path=Path("room_pbr.obj"),
+        sha256=compute_file_sha256(room_mesh_path),
+        vertex_count=3,
+        face_count=1,
+        dynamic_class="deformable",
+        deformable_topology="surface_mesh",
+    )
+    deformable_bundle = SceneBundle(
+        bundle_id="deformable_uncal",
+        root_dir=tmp_path,
+        provenance=provenance,
+        calibration=cal_uncal,
+        visual_meshes=(deformable_mesh,),
+    )
+    deform_sim = _MockSimManager(num_envs=1)
+    with pytest.raises(ValueError, match="arbitrary_up_to_scale"):
+        load_scene_bundle(deform_sim, deformable_bundle)
+    assert not deform_sim.visual_cfgs and not deform_sim.rigid_cfgs
+
+    loaded_deform = load_scene_bundle(
+        deform_sim, deformable_bundle, allow_approximate_physics=True
+    )
+    assert loaded_deform.approximate_physics_allowed is True
+    assert loaded_deform.visual_mesh_uids == ("cloth_mesh",)
+
+
+def test_export_world_state_bridge():
+    class _MockRigidLocal:
+        def __init__(self, poses: torch.Tensor) -> None:
+            self._poses = poses
+
+        def get_local_pose(self, to_matrix: bool = False) -> torch.Tensor:
+            assert to_matrix is True
+            return self._poses
+
+    class _MockRigidPose:
+        def __init__(self, poses: torch.Tensor) -> None:
+            self._poses = poses
+
+        def get_pose(self, to_matrix: bool = False) -> torch.Tensor:
+            assert to_matrix is True
+            return self._poses
+
+    class _MockArticulation:
+        def __init__(self, qpos: torch.Tensor, qvel: torch.Tensor | None) -> None:
+            self._qpos = qpos
+            self._qvel = qvel
+
+        def get_qpos(self) -> torch.Tensor:
+            return self._qpos
+
+        def get_qvel(self) -> torch.Tensor | None:
+            return self._qvel
+
+    class _MockDeformableMesh:
+        def __init__(self, verts: torch.Tensor) -> None:
+            self._verts = verts
+
+        def get_vertices(self) -> torch.Tensor:
+            return self._verts
+
+    class _MockDeformableParticles:
+        def __init__(self, pos: torch.Tensor, vel: torch.Tensor) -> None:
+            self._pos = pos
+            self._vel = vel
+
+        def get_particles(self) -> torch.Tensor:
+            return self._pos
+
+        def get_particle_velocities(self) -> torch.Tensor:
+            return self._vel
+
+    class _MockWorldSim:
+        def __init__(self) -> None:
+            self.num_envs = 3
+            self.step_count = 0
+            pose_a = torch.eye(4, dtype=torch.float32).repeat(3, 1, 1)
+            pose_a[:, 0, 3] = torch.tensor([1.0, 2.0, 3.0])
+            pose_b = torch.eye(4, dtype=torch.float32).repeat(3, 1, 1)
+            pose_b[:, 1, 3] = torch.tensor([-1.0, -2.0, -3.0])
+            self._rigids = {
+                "mug": _MockRigidLocal(pose_a),
+                "tray": _MockRigidPose(pose_b),
+            }
+            self._arts = {
+                "drawer": _MockArticulation(
+                    torch.tensor([[0.1], [0.2], [0.3]]),
+                    torch.tensor([[0.01], [0.02], [0.03]]),
+                )
+            }
+            self._robots = {
+                "franka": _MockArticulation(
+                    torch.tensor([[1.0, 2.0], [3.0, 4.0], [5.0, 6.0]]),
+                    torch.tensor([[0.1, 0.2], [0.3, 0.4], [0.5, 0.6]]),
+                )
+            }
+            self._deformables = {
+                "cloth": _MockDeformableMesh(
+                    torch.arange(3 * 4 * 3, dtype=torch.float32).reshape(3, 4, 3)
+                ),
+                "dough": _MockDeformableParticles(
+                    torch.arange(3 * 5 * 3, dtype=torch.float32).reshape(3, 5, 3),
+                    torch.ones((3, 5, 3), dtype=torch.float32) * 0.5,
+                ),
+            }
+
+        def get_rigid_object(self, uid: str) -> Any:
+            return self._rigids.get(uid)
+
+        def get_articulation(self, uid: str) -> Any:
+            return self._arts.get(uid)
+
+        def get_robot(self, uid: str) -> Any:
+            return self._robots.get(uid)
+
+        def get_deformable_object(self, uid: str) -> Any:
+            return self._deformables.get(uid)
+
+        def step(self) -> None:
+            self.step_count += 1
+
+    sim = _MockWorldSim()
+    frame = export_world_state(
+        sim,
+        rigid_uids=("mug", "tray"),
+        articulation_uids=("drawer", "franka"),
+        deformable_uids=("cloth", "dough"),
+        env_ids=(2, 0),
+        stream="sim/eval",
+        step=7,
+        time_s=0.14,
+    )
+    assert sim.step_count == 0
+    assert (frame.stream, frame.step, frame.time_s) == ("sim/eval", 7, 0.14)
+    state = frame.value
+    assert isinstance(state, WorldState)
+    assert state.env_ids == (2, 0)
+
+    assert state.rigids is not None
+    assert state.rigids.entity_ids == ("mug", "tray")
+    assert state.rigids.poses.shape == (2, 2, 4, 4)
+    torch.testing.assert_close(
+        state.rigids.pose_of("mug")[:, 0, 3], torch.tensor([3.0, 1.0])
+    )
+    torch.testing.assert_close(
+        state.rigids.pose_of("tray")[:, 1, 3], torch.tensor([-3.0, -1.0])
+    )
+
+    assert state.articulations is not None
+    assert state.articulations.robot_ids == ("drawer", "franka")
+    assert state.articulations.qpos.shape == (2, 3)
+    torch.testing.assert_close(
+        state.articulations.qpos, torch.tensor([[0.3, 5.0, 6.0], [0.1, 1.0, 2.0]])
+    )
+    assert state.articulations.qvel is not None
+    torch.testing.assert_close(
+        state.articulations.qvel, torch.tensor([[0.03, 0.5, 0.6], [0.01, 0.1, 0.2]])
+    )
+
+    assert set(state.deformables) == {"cloth", "dough"}
+    assert state.deformables["cloth"].mesh_vertices is not None
+    assert state.deformables["cloth"].mesh_vertices.shape == (2, 4, 3)
+    torch.testing.assert_close(
+        state.deformables["cloth"].mesh_vertices[0],
+        sim._deformables["cloth"]._verts[2],
+    )
+    assert state.deformables["dough"].particle_positions is not None
+    assert state.deformables["dough"].particle_positions.shape == (2, 5, 3)
+    assert state.deformables["dough"].particle_velocities is not None
+    assert state.deformables["dough"].particle_velocities.shape == (2, 5, 3)
+
+    with pytest.raises(KeyError, match="missing_body"):
+        export_world_state(sim, rigid_uids=("missing_body",))
+    with pytest.raises(TypeError, match="rigid_uids"):
+        export_world_state(sim, rigid_uids="mug")  # type: ignore[arg-type]

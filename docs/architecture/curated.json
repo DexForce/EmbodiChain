@@ -4092,8 +4092,8 @@
         {
           "path": "embodichain/lab/gs_world/scene_ingest.py",
           "symbol": "load_scene_bundle",
-          "start_line": 112,
-          "end_line": 112,
+          "start_line": 130,
+          "end_line": 130,
           "excerpt": "def load_scene_bundle("
         }
       ],

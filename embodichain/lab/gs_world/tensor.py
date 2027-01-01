@@ -13,10 +13,10 @@ from gs_world.gaussian_types import (
     GaussianPointSource,
     GaussianPointState,
     GaussianPointTable,
-    GaussianRenderCapabilities,
     GaussianViews,
+    RenderCapabilities,
 )
-from gs_world.protocols import StateFrame
+from gs_world.protocols import CameraViews, RenderOptions, StateFrame
 
 if TYPE_CHECKING:
     import torch
@@ -66,9 +66,9 @@ class TensorGaussianRenderer:
         self._closed = False
 
     @property
-    def capabilities(self) -> GaussianRenderCapabilities:
+    def capabilities(self) -> RenderCapabilities:
         """Return standard profile outputs and first-order differentiable inputs."""
-        return GaussianRenderCapabilities(
+        return RenderCapabilities(
             (
                 "positions",
                 "scales",
@@ -86,6 +86,12 @@ class TensorGaussianRenderer:
             ("float32",),
             False,
             True,
+            input_representation="gaussian_points",
+            supported_camera_models=("pinhole",),
+            supports_rolling_shutter=False,
+            supports_deformable_refit=True,
+            supports_dynamic_shadows_gi=False,
+            supports_dual_seed_adjoint=False,
         )
 
     def require(
@@ -112,10 +118,29 @@ class TensorGaussianRenderer:
         view: StateFrame[GaussianPointState | BatchedGaussianPointState],
         cameras: GaussianViews,
         channels: Sequence[str],
+        *,
+        options: RenderOptions | None = None,
     ) -> StateFrame[GaussianImages]:
         """Render grouped environments and restore all original camera rows."""
         if self._closed:
             raise RuntimeError("Tensor renderer is closed")
+        if options is not None:
+            if not isinstance(options, RenderOptions):
+                raise TypeError("options must be a RenderOptions instance or None")
+            if options.spp != 1:
+                raise ValueError(
+                    "TensorGaussianRenderer only supports deterministic spp=1, "
+                    f"got spp={options.spp}"
+                )
+            if options.enable_restir or options.enable_param_space_restir:
+                raise ValueError(
+                    "TensorGaussianRenderer does not support enable_restir or "
+                    "enable_param_space_restir"
+                )
+            if options.adjoint_seed is not None:
+                raise ValueError(
+                    "TensorGaussianRenderer does not support dual-seed adjoint_seed"
+                )
         if not isinstance(view, StateFrame) or not isinstance(
             view.value, (GaussianPointState, BatchedGaussianPointState)
         ):
@@ -124,6 +149,16 @@ class TensorGaussianRenderer:
             )
         if not isinstance(cameras, GaussianViews):
             raise TypeError("Expected explicit GaussianViews")
+        if isinstance(cameras.cameras, CameraViews):
+            if cameras.cameras.camera_model != "pinhole":
+                raise ValueError(
+                    "TensorGaussianRenderer only supports camera_model='pinhole', "
+                    f"got {cameras.cameras.camera_model!r}"
+                )
+            if cameras.cameras.shutter_end_world_to_optical is not None:
+                raise ValueError(
+                    "TensorGaussianRenderer does not support rolling-shutter cameras"
+                )
         if not channels or len(set(channels)) != len(channels):
             raise ValueError("Select nonempty, unique output channels")
         self.require(outputs=channels)

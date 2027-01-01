@@ -22,7 +22,7 @@ from collections.abc import Sequence
 from copy import copy
 from typing import TYPE_CHECKING, Any
 
-from .protocols import StateFrame
+from .protocols import CameraViews, RenderOptions, StateFrame
 from .gaussian_types import (
     GaussianImages,
     GaussianInstanceValues,
@@ -199,6 +199,7 @@ class GaussianRenderer:
             caps.supported_dtypes,
             caps.supports_mesh_occlusion,
             caps.supports_geometry_gradients,
+            input_representation="managed_scene",
         )
 
     def validate(self) -> None:
@@ -427,17 +428,46 @@ class GaussianRenderer:
         view: StateFrame[GaussianRenderState],
         cameras: GaussianViews,
         channels: Sequence[str],
+        *,
+        options: RenderOptions | None = None,
     ) -> StateFrame[GaussianImages]:
         """Render one state from multiple cameras with first-order autograd."""
+        if options is not None:
+            if not isinstance(options, RenderOptions):
+                raise TypeError("options must be a RenderOptions instance or None")
+            if options.spp != 1:
+                raise ValueError(
+                    "GaussianRenderer only supports deterministic spp=1, "
+                    f"got spp={options.spp}"
+                )
+            if options.enable_restir or options.enable_param_space_restir:
+                raise ValueError(
+                    "GaussianRenderer does not support enable_restir or "
+                    "enable_param_space_restir"
+                )
+            if options.adjoint_seed is not None:
+                raise ValueError(
+                    "GaussianRenderer does not support dual-seed adjoint_seed"
+                )
         self.validate()
-        from dexsim.render.gaussian import GaussianCameras
-
-        if not isinstance(view.value, GaussianRenderState) or not isinstance(
-            cameras, GaussianViews
+        if (
+            not isinstance(view, StateFrame)
+            or not isinstance(view.value, GaussianRenderState)
+            or not isinstance(cameras, GaussianViews)
         ):
             raise TypeError(
                 "Use a GaussianRenderState frame and explicit GaussianViews"
             )
+        if isinstance(cameras.cameras, CameraViews):
+            if cameras.cameras.camera_model != "pinhole":
+                raise ValueError(
+                    "GaussianRenderer only supports camera_model='pinhole', "
+                    f"got {cameras.cameras.camera_model!r}"
+                )
+            if cameras.cameras.shutter_end_world_to_optical is not None:
+                raise ValueError(
+                    "GaussianRenderer does not support rolling-shutter cameras"
+                )
         if not channels or len(set(channels)) != len(channels):
             raise ValueError("Select nonempty, unique channels")
         self.require(outputs=channels)
@@ -453,6 +483,8 @@ class GaussianRenderer:
             if cameras.view_ids is not None
             else tuple(range(len(arenas)))
         )
+        from dexsim.render.gaussian import GaussianCameras
+
         cam = GaussianCameras(
             cameras.intrinsics,
             cameras.world_to_optical,

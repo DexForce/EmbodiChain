@@ -8,20 +8,30 @@ Backward-compatible re-export of :mod:`gs_world.protocols`.
 from __future__ import annotations
 
 from gs_world.protocols import (
+    BvhPolicy,
+    CameraModel,
+    CameraViews,
+    DifferentiableDenoiser,
     FieldDecoder,
     JointFeedback,
     Motion,
     Physics,
     PinholeViews,
     Renderer,
+    RenderOptions,
     StateDecoder,
     StateFrame,
     VisualPoseApplier,
 )
 
 __all__ = [
+    "CameraModel",
+    "BvhPolicy",
     "StateFrame",
     "PinholeViews",
+    "CameraViews",
+    "RenderOptions",
+    "DifferentiableDenoiser",
     "JointFeedback",
     "Motion",
     "Physics",

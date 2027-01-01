@@ -39,7 +39,7 @@ Differentiable SE(3) increments for translation/axis-angle twists, re-exported f
 embodichain.lab.gs_world
 ------------------------
 
-Public composition entry points built on ``gs-world-core``. Imports stay lightweight; constructing an adapter loads its backend. Scene states bind managed visuals, explicit point states carry their own environment membership, and ``load_scene_bundle`` enforces R1–R4 scene ingestion guards.
+Public composition entry points built on ``gs-world-core``. Imports stay lightweight; constructing an adapter loads its backend. Scene states bind managed visuals, explicit point states carry their own environment membership, ``load_scene_bundle`` enforces R1–R4 multi-modal scene ingestion guards, and ``export_world_state`` provides a read-only bridge to canonical ``WorldState`` frames.
 
 .. currentmodule:: embodichain.lab.gs_world
 
@@ -50,6 +50,9 @@ Public composition entry points built on ``gs-world-core``. Imports stay lightwe
    Motion
    Physics
    PinholeViews
+   CameraViews
+   RenderOptions
+   DifferentiableDenoiser
    Renderer
    StateDecoder
    StateFrame
@@ -58,6 +61,8 @@ Public composition entry points built on ``gs-world-core``. Imports stay lightwe
    GaussianViews
    GaussianRenderState
    GaussianImages
+   RenderImages
+   RenderCapabilities
    GaussianRenderer
    GaussianPointTable
    GaussianPointState
@@ -69,10 +74,19 @@ Public composition entry points built on ``gs-world-core``. Imports stay lightwe
    fit_object_pose
    fit_object_poses_batched
    apply_visual_poses
+   create_renderer
    create_point_renderer
    SceneBundle
    LoadedSceneBundle
    load_scene_bundle
+   export_world_state
+   WorldState
+   RigidBodyState
+   ArticulationState
+   DeformableEntityState
+   LightState
+   MeshRenderState
+   HybridRenderState
 
 .. automodule:: embodichain.lab.gs_world
    :members:
@@ -119,15 +133,19 @@ Backward-compatible re-exports of ``gs_world.gaussian_types``: logical target an
 
 .. autosummary::
 
+   STANDARD_AOV_CHANNELS
+   InputRepresentation
    GaussianTarget
    GaussianVisual
    GaussianRenderLayout
    GaussianPointValues
    GaussianInstanceValues
+   RenderCapabilities
    GaussianRenderCapabilities
    GaussianRenderState
    GaussianRigidBinding
    GaussianViews
+   RenderImages
    GaussianImages
    GaussianChannelInfo
    GaussianPointSource
@@ -137,7 +155,7 @@ Backward-compatible re-exports of ``gs_world.gaussian_types``: logical target an
 
 .. automodule:: embodichain.lab.gs_world.gaussian_types
    :members:
-   :exclude-members: GaussianTarget, GaussianViews, GaussianRenderState, GaussianImages, GaussianPointTable, GaussianPointState, BatchedGaussianPointState
+   :exclude-members: GaussianTarget, GaussianViews, GaussianRenderState, GaussianImages, RenderImages, RenderCapabilities, GaussianPointTable, GaussianPointState, BatchedGaussianPointState
    :imported-members:
 
 embodichain.lab.gs_world.pose_fit
@@ -170,8 +188,13 @@ Backward-compatible re-exports of value-only motion, physics, decoding, observat
 
 .. autosummary::
 
+   CameraModel
+   BvhPolicy
    StateFrame
    PinholeViews
+   CameraViews
+   RenderOptions
+   DifferentiableDenoiser
    JointFeedback
    Motion
    Physics
@@ -182,13 +205,13 @@ Backward-compatible re-exports of value-only motion, physics, decoding, observat
 
 .. automodule:: embodichain.lab.gs_world.protocols
    :members:
-   :exclude-members: FieldDecoder, JointFeedback, Motion, Physics, PinholeViews, Renderer, StateDecoder, StateFrame, VisualPoseApplier
+   :exclude-members: FieldDecoder, JointFeedback, Motion, Physics, PinholeViews, CameraViews, RenderOptions, DifferentiableDenoiser, Renderer, StateDecoder, StateFrame, VisualPoseApplier
    :imported-members:
 
 embodichain.lab.gs_world.scene_ingest
 -------------------------------------
 
-Calibrated ``SceneBundle`` ingestion into ``SimulationManager`` with R1 coordinate/scale guardrails (rejecting ``arbitrary_up_to_scale`` physics ingestion unless ``allow_approximate_physics=True``), SHA-256 verification, and atomic similarity placement across 3DGS layers, static colliders, and movable objects.
+Calibrated multi-modal ``SceneBundle`` ingestion into ``SimulationManager`` with R1 coordinate/scale guardrails (rejecting ``arbitrary_up_to_scale`` physics or deformable ingestion unless ``allow_approximate_physics=True``), SHA-256 verification across 3DGS layers, visual meshes, and colliders, atomic similarity placement, plus read-only ``export_world_state`` extraction into ``StateFrame[WorldState]``.
 
 .. currentmodule:: embodichain.lab.gs_world.scene_ingest
 
@@ -196,10 +219,11 @@ Calibrated ``SceneBundle`` ingestion into ``SimulationManager`` with R1 coordina
 
    LoadedSceneBundle
    load_scene_bundle
+   export_world_state
 
 .. automodule:: embodichain.lab.gs_world.scene_ingest
    :members:
-   :exclude-members: LoadedSceneBundle, load_scene_bundle
+   :exclude-members: LoadedSceneBundle, load_scene_bundle, export_world_state
    :imported-members:
 
 embodichain.lab.gs_world.tensor

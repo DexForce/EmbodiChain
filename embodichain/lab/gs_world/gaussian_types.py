@@ -8,6 +8,7 @@ Backward-compatible re-export of :mod:`gs_world.gaussian_types`.
 from __future__ import annotations
 
 from gs_world.gaussian_types import (
+    STANDARD_AOV_CHANNELS,
     BatchedGaussianPointState,
     GaussianChannelInfo,
     GaussianImages,
@@ -23,18 +24,25 @@ from gs_world.gaussian_types import (
     GaussianTarget,
     GaussianViews,
     GaussianVisual,
+    InputRepresentation,
+    RenderCapabilities,
+    RenderImages,
 )
 
 __all__ = [
+    "STANDARD_AOV_CHANNELS",
+    "InputRepresentation",
     "GaussianTarget",
     "GaussianVisual",
     "GaussianRenderLayout",
     "GaussianPointValues",
     "GaussianInstanceValues",
+    "RenderCapabilities",
     "GaussianRenderCapabilities",
     "GaussianRenderState",
     "GaussianRigidBinding",
     "GaussianViews",
+    "RenderImages",
     "GaussianImages",
     "GaussianChannelInfo",
     "GaussianPointSource",

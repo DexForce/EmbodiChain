@@ -19,25 +19,45 @@ from embodichain.compute.geometry.gaussian import (
 from embodichain.compute.geometry.lie import se3_exp
 import embodichain.lab.gs_world as ec_gs_world
 from embodichain.lab.gs_world import (
+    ArticulationState,
     BatchedGaussianPointState,
+    CameraViews,
+    DeformableEntityState,
+    DifferentiableDenoiser,
     FieldDecoder,
+    HybridRenderState,
+    LightState,
+    MeshRenderState,
     PinholeViews,
     PointTableBuilder,
+    RenderCapabilities,
+    RenderImages,
+    RenderOptions,
+    RigidBodyState,
     SceneBundle,
     StateFrame,
     VisualPoseApplier,
+    WorldState,
     apply_visual_poses,
     create_point_renderer,
+    create_renderer,
+    export_world_state,
     fit_object_pose,
     fit_object_poses_batched,
 )
+from embodichain.lab.gs_world.gaussian import GaussianRenderer
 from embodichain.lab.gs_world.gaussian_types import (
+    STANDARD_AOV_CHANNELS,
     GaussianRenderLayout,
+    GaussianRenderState,
     GaussianRigidBinding,
     GaussianTarget,
     GaussianViews,
     GaussianVisual,
 )
+import embodichain.lab.gs_world.gaussian_types as ec_gaussian_types
+import embodichain.lab.gs_world.protocols as ec_protocols
+import embodichain.lab.gs_world.scene_ingest as ec_scene_ingest
 from embodichain.lab.gs_world.tensor import TensorGaussianRenderer, _resolve_sh_degree
 
 
@@ -48,7 +68,12 @@ def test_contract_import_does_not_load_engines_or_policy():
             "-c",
             (
                 "import sys; "
-                "from embodichain.lab.gs_world import StateFrame, VisualPoseApplier; "
+                "from embodichain.lab.gs_world import ("
+                "StateFrame, VisualPoseApplier, WorldState, RigidBodyState, "
+                "ArticulationState, DeformableEntityState, LightState, "
+                "CameraViews, RenderOptions, RenderImages, RenderCapabilities, "
+                "DifferentiableDenoiser, MeshRenderState, HybridRenderState, "
+                "create_renderer, export_world_state); "
                 "assert 'dexsim' not in sys.modules; "
                 "assert 'torch' not in sys.modules"
             ),
@@ -60,19 +85,39 @@ def test_contract_import_does_not_load_engines_or_policy():
 def test_gs_world_reexport_identity():
     assert StateFrame is gs_world.StateFrame
     assert PinholeViews is gs_world.PinholeViews
+    assert CameraViews is gs_world.CameraViews
+    assert RenderOptions is gs_world.RenderOptions
+    assert DifferentiableDenoiser is gs_world.DifferentiableDenoiser
     assert FieldDecoder is gs_world.FieldDecoder
     assert VisualPoseApplier is gs_world.VisualPoseApplier
+    assert ec_protocols.CameraViews is gs_world.CameraViews
+    assert ec_protocols.RenderOptions is gs_world.RenderOptions
+    assert ec_protocols.DifferentiableDenoiser is gs_world.DifferentiableDenoiser
     assert GaussianTarget is gs_world.GaussianTarget
     assert GaussianViews is gs_world.GaussianViews
     assert GaussianRenderLayout is gs_world.GaussianRenderLayout
     assert GaussianRigidBinding is gs_world.GaussianRigidBinding
     assert BatchedGaussianPointState is gs_world.BatchedGaussianPointState
+    assert RenderImages is gs_world.RenderImages
+    assert RenderCapabilities is gs_world.RenderCapabilities
+    assert ec_gaussian_types.RenderImages is gs_world.RenderImages
+    assert ec_gaussian_types.RenderCapabilities is gs_world.RenderCapabilities
+    assert STANDARD_AOV_CHANNELS is gs_world.STANDARD_AOV_CHANNELS
+    assert WorldState is gs_world.WorldState
+    assert RigidBodyState is gs_world.RigidBodyState
+    assert ArticulationState is gs_world.ArticulationState
+    assert DeformableEntityState is gs_world.DeformableEntityState
+    assert LightState is gs_world.LightState
+    assert MeshRenderState is gs_world.MeshRenderState
+    assert HybridRenderState is gs_world.HybridRenderState
     assert PointTableBuilder is gs_world.PointTableBuilder
     assert fit_object_pose is gs_world.fit_object_pose
     assert fit_object_poses_batched is gs_world.fit_object_poses_batched
     assert apply_visual_poses is gs_world.apply_visual_poses
+    assert create_renderer is gs_world.create_renderer
     assert create_point_renderer is gs_world.create_point_renderer
     assert SceneBundle is gs_world.SceneBundle
+    assert export_world_state is ec_scene_ingest.export_world_state
     assert ec_gs_world.GaussianPointState is gs_world.GaussianPointState
     assert ec_gs_world.GaussianPointTable is gs_world.GaussianPointTable
     assert se3_exp is gs_world.geometry.se3_exp
@@ -440,3 +485,124 @@ def test_scene_to_point_converter_delegates_to_point_table_builder(tmp_path):
     torch.testing.assert_close(
         pts.value.tables[1].opacities, torch.zeros(2, dtype=torch.float32)
     )
+
+
+def test_tensor_and_gaussian_renderer_options_and_capabilities():
+    tensor_renderer = TensorGaussianRenderer.__new__(TensorGaussianRenderer)
+    tensor_renderer._session = object()
+    tensor_renderer._closed = False
+
+    tcaps = tensor_renderer.capabilities
+    assert isinstance(tcaps, RenderCapabilities)
+    assert tcaps.input_representation == "gaussian_points"
+    assert tcaps.supports_deformable_refit is True
+    assert "intrinsics" in tcaps.differentiable_fields
+
+    k = torch.eye(3).unsqueeze(0)
+    w2o = torch.eye(4).unsqueeze(0)
+    pinhole_views = GaussianViews(PinholeViews(k, w2o, 8, 8), (0,))
+    empty_points = StateFrame("opts", 0, 0.0, ec_gs_world.GaussianPointState({}))
+
+    with pytest.raises(TypeError, match="RenderOptions"):
+        tensor_renderer.render(empty_points, pinhole_views, ("rgb",), options="bad")  # type: ignore[arg-type]
+    for bad_opts in (
+        RenderOptions(spp=4),
+        RenderOptions(enable_restir=True),
+        RenderOptions(enable_param_space_restir=True),
+        RenderOptions(adjoint_seed=11),
+    ):
+        with pytest.raises(ValueError):
+            tensor_renderer.render(
+                empty_points, pinhole_views, ("rgb",), options=bad_opts
+            )
+
+    # Non-pinhole or rolling-shutter CameraViews are explicitly rejected.
+    radtan_views = GaussianViews(
+        CameraViews(k, w2o, 8, 8, camera_model="opencv_radtan"), (0,)
+    )
+    with pytest.raises(ValueError, match="pinhole"):
+        tensor_renderer.render(empty_points, radtan_views, ("rgb",))
+
+    shutter_views = GaussianViews(
+        CameraViews(k, w2o, 8, 8, shutter_end_world_to_optical=w2o), (0,)
+    )
+    with pytest.raises(ValueError, match="rolling-shutter"):
+        tensor_renderer.render(empty_points, shutter_views, ("rgb",))
+
+    # Default RenderOptions and pinhole CameraViews pass option/camera validation
+    # and advance cleanly to point-table membership validation.
+    pinhole_cam_views = GaussianViews(CameraViews(k, w2o, 8, 8), (0,))
+    with pytest.raises(ValueError, match="Missing point tables"):
+        tensor_renderer.render(
+            empty_points,
+            pinhole_cam_views,
+            ("rgb",),
+            options=RenderOptions(),
+        )
+
+    # Managed GaussianRenderer capabilities and RenderOptions validation.
+    target = GaussianTarget("obj", 0)
+    layout = GaussianRenderLayout(
+        roots=(target,),
+        visuals=(GaussianVisual(target, "appearance", 2, 0),),
+        differentiable_fields=("object_to_world", "intrinsics"),
+        channels=("rgb", "alpha"),
+    )
+
+    class _FakeNativeCaps:
+        outputs = ("rgb", "alpha")
+        state_mode = "live"
+        gradient_order = 1
+        device_type = "cuda"
+        supported_dtypes = ("float32",)
+        supports_mesh_occlusion = False
+        supports_geometry_gradients = True
+
+    class _FakeNativeBinding:
+        capabilities = _FakeNativeCaps()
+
+        def initial_object_to_world(self, device="cpu"):
+            return torch.eye(4, device=device).unsqueeze(0)
+
+    gaussian_renderer = GaussianRenderer.__new__(GaussianRenderer)
+    gaussian_renderer._binding = _FakeNativeBinding()
+    gaussian_renderer._identity = object()
+    gaussian_renderer._arena_names = ("arena_0",)
+    gaussian_renderer.layout = layout
+
+    gcaps = gaussian_renderer.capabilities
+    assert isinstance(gcaps, RenderCapabilities)
+    assert gcaps.input_representation == "managed_scene"
+
+    gs_frame = StateFrame("gs", 0, 0.0, GaussianRenderState())
+    with pytest.raises(TypeError, match="RenderOptions"):
+        gaussian_renderer.render(gs_frame, pinhole_views, ("rgb",), options=123)  # type: ignore[arg-type]
+    for bad_opts in (
+        RenderOptions(spp=2),
+        RenderOptions(enable_restir=True),
+        RenderOptions(enable_param_space_restir=True),
+        RenderOptions(adjoint_seed=5),
+    ):
+        with pytest.raises(ValueError):
+            gaussian_renderer.render(
+                gs_frame, pinhole_views, ("rgb",), options=bad_opts
+            )
+
+    with pytest.raises(ValueError, match="pinhole"):
+        gaussian_renderer.render(
+            gs_frame,
+            GaussianViews(CameraViews(k, w2o, 8, 8, camera_model="fisheye_kb4"), (0,)),
+            ("rgb",),
+            options=RenderOptions(),
+        )
+    with pytest.raises(ValueError, match="rolling-shutter"):
+        gaussian_renderer.render(
+            gs_frame, shutter_views, ("rgb",), options=RenderOptions()
+        )
+    with pytest.raises(ValueError, match="Unknown environment"):
+        gaussian_renderer.render(
+            gs_frame,
+            GaussianViews(CameraViews(k, w2o, 8, 8), (3,)),
+            ("rgb",),
+            options=RenderOptions(),
+        )

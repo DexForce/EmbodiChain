@@ -1,20 +1,29 @@
 # GS-World
 
-Engine-independent contracts (`StateFrame`, `PinholeViews`, `Motion`, `Physics`,
-`Renderer`, `StateDecoder`, `VisualPoseApplier`, `Gaussian*` value types,
-`PointTableBuilder`, `SceneBundle`, and `pose_fit`) live in `gs-world-core`
-(`import gs_world`). `embodichain/lab/gs_world/` re-exports those contracts
-lazily (without importing `dexsim` or `torch` when loading protocols) and owns
-the EmbodiChain/DexSim adapters. `SimulationManager.create_gaussian_renderer`
+Engine-independent 4-layer contracts (`StateFrame`, `PinholeViews`,
+`CameraViews`, `RenderOptions`, `DifferentiableDenoiser`, `Motion`, `Physics`,
+`Renderer`, `StateDecoder`, `VisualPoseApplier`, `RenderCapabilities`,
+`RenderImages`, `WorldState`, `RigidBodyState`, `ArticulationState`,
+`DeformableEntityState`, `LightState`, `MeshRenderState`, `HybridRenderState`,
+`Gaussian*` value types, `PointTableBuilder`, `SceneBundle`, `create_renderer`,
+and `pose_fit`) live in `gs-world-core` (`import gs_world`).
+`embodichain/lab/gs_world/` re-exports those contracts lazily (without
+importing `dexsim` or `torch` when loading protocols) and owns the
+EmbodiChain/DexSim adapters. `SimulationManager.create_gaussian_renderer`
 uses current managed capture; World, target resolution, publication and writes
 remain owned by [the simulation system](../simulation-system/simulation-system.md).
 
-Scene rendering (`GaussianRenderer`) consumes logical world poses and
-renderer-local visual keys and implements `VisualPoseApplier`. Point-table
-rendering consumes `GaussianPointState` or dense `BatchedGaussianPointState`
-either through DexSim `TensorGaussianRenderer` (registered as the `dexsim`
+Scene rendering (`GaussianRenderer`, `input_representation="managed_scene"`)
+consumes logical world poses and renderer-local visual keys and implements
+`VisualPoseApplier`. Point-table rendering (`TensorGaussianRenderer`,
+`input_representation="gaussian_points"`, `supports_deformable_refit=True`,
+preserving `"intrinsics"` gradients) consumes `GaussianPointState` or dense
+`BatchedGaussianPointState` either through DexSim (registered as the `dexsim`
 plugin under `gs_world.renderers`) or the optional open-source `gsplat` batched
-backend (`create_point_renderer("gsplat")`). Camera selection preserves IDs,
+backend (`create_renderer("gsplat")` / `create_point_renderer("gsplat")`).
+Both `render(..., *, options=None)` adapters accept optional `RenderOptions`,
+explicitly rejecting unsupported stochastic/ReSTIR/dual-seed flags and
+non-pinhole or rolling-shutter `CameraViews`. Camera selection preserves IDs,
 calibration, clipping and duplicates together. Returned images preserve source
 identity and describe channel units/validity. Weighted and expected optical
 depth are distinct; Camera's existing depth API is separate.
@@ -40,13 +49,19 @@ managed readback where possible; they do not imply rollback. Rebind after
 topology, replacement or fixed-offset changes.
 
 `load_scene_bundle(sim, bundle, ...)` in `embodichain/lab/gs_world/scene_ingest.py`
-ingests calibrated `SceneBundle` assets with R1–R4 guards: it requires
-`target_convention == "z_up_right_handed"`, verifies SHA-256 digests, refuses
-to spawn colliders or movable objects from `arbitrary_up_to_scale` bundles
-unless `allow_approximate_physics=True`, applies `bundle.calibration`
-consistently across static 3DGS layers, kinematic collision meshes, and movable
-objects, and returns `LoadedSceneBundle` with `GaussianTarget`s ready for
-`sim.create_gaussian_renderer(...)`.
+ingests calibrated multi-modal `SceneBundle` assets with R1–R4 guards: it
+requires `target_convention == "z_up_right_handed"`, verifies SHA-256 digests
+across 3DGS `layers`, PBR `visual_meshes`, `colliders`, and `movable_objects`
+before mutating `SimulationManager`, refuses to spawn colliders, movable
+objects, or `dynamic_class == "deformable"` assets from
+`arbitrary_up_to_scale` bundles unless `allow_approximate_physics=True`,
+applies `bundle.calibration` consistently across 3DGS layers, PBR visual
+meshes, kinematic colliders, and 3DGS-only / Mesh-only / 3DGS+Mesh movable
+objects, and returns `LoadedSceneBundle` (including `visual_mesh_uids` and
+`GaussianTarget`s ready for `sim.create_gaussian_renderer(...)`).
+`export_world_state(sim, ...)` provides a read-only bridge extracting
+`RigidBodyState`, `ArticulationState`, and `DeformableEntityState` into a
+canonical `StateFrame[WorldState]` without advancing simulator stepping.
 
 Use the owning [Gaussian guide](../../../docs/source/features/gaussian_splatting.md)
 and stereo example (`--tensor-backend dexsim|gsplat`) for the concrete workflow.
