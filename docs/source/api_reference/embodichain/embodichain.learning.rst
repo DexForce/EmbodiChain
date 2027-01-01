@@ -62,8 +62,9 @@ Optimizers, schedulers, and averaging
 
 ``embodichain.learning.optim`` owns shared optimizer and LR-scheduler configs
 and factories alongside ``HiddenMuon`` and exponential moving averages. Use
-:func:`build_optimizer` with ``name="hidden_muon"`` and ``modules=...`` to
-apply Muon to interior ``nn.Linear`` weights while keeping input/output layers,
+:func:`build_optimizer` with ``name="muon"`` and ``modules=...`` to apply
+:class:`HiddenMuon` to interior ``nn.Linear`` weights (or input plus hidden
+linear weights when ``include_input_layer=True``) while keeping output heads,
 biases, and non-linear parameters on Adam or AdamW. Callers can also pass
 projection hooks directly on ``HiddenMuon`` and average projected actors after
 successful updates.

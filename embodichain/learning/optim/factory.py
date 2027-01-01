@@ -33,7 +33,7 @@ _OPTIMIZER_REGISTRY: dict[str, type[torch.optim.Optimizer]] = {
     "rmsprop": torch.optim.RMSprop,
 }
 
-_HIDDEN_MUON_BASE_OPTIMIZERS: dict[str, type[torch.optim.Adam | torch.optim.AdamW]] = {
+_MUON_BASE_OPTIMIZERS: dict[str, type[torch.optim.Adam | torch.optim.AdamW]] = {
     "adam": torch.optim.Adam,
     "adamw": torch.optim.AdamW,
 }
@@ -99,7 +99,7 @@ _SCHEDULER_BUILDERS: dict[
 
 def get_registered_optimizer_names() -> list[str]:
     """Return all supported optimizer names in sorted order."""
-    return sorted((*_OPTIMIZER_REGISTRY, "hidden_muon"))
+    return sorted((*_OPTIMIZER_REGISTRY, "muon"))
 
 
 def get_registered_lr_scheduler_names() -> list[str]:
@@ -186,8 +186,7 @@ def _normalize_root_modules(
 ) -> tuple[nn.Module, ...]:
     if modules is None:
         raise ValueError(
-            "Optimizer 'hidden_muon' requires 'modules' to identify interior "
-            "nn.Linear weights."
+            "Optimizer 'muon' requires 'modules' to identify nn.Linear weights."
         )
     if isinstance(modules, nn.Module):
         raw: tuple[nn.Module, ...] = (modules,)
@@ -200,7 +199,7 @@ def _normalize_root_modules(
         )
     if not raw or not all(isinstance(module, nn.Module) for module in raw):
         raise ValueError(
-            "Optimizer 'hidden_muon' requires a non-empty sequence of nn.Module instances."
+            "Optimizer 'muon' requires a non-empty sequence of nn.Module instances."
         )
     return tuple(_unwrap_module(module) for module in raw)
 
@@ -227,23 +226,25 @@ def _expand_optimization_modules(
     return [module]
 
 
-def _interior_linear_weights(net: nn.Module) -> list[nn.Parameter]:
-    return [
-        weight
-        for weight in [m.weight for m in net.modules() if isinstance(m, nn.Linear)][
-            1:-1
-        ]
-        if weight.requires_grad
-    ]
+def _select_muon_linear_weights(
+    net: nn.Module, *, include_input_layer: bool = False
+) -> list[nn.Parameter]:
+    linear_weights = [m.weight for m in net.modules() if isinstance(m, nn.Linear)]
+    selected = linear_weights[:-1] if include_input_layer else linear_weights[1:-1]
+    return [weight for weight in selected if weight.requires_grad]
 
 
-def _resolve_hidden_muon_networks(
+def _resolve_muon_networks(
     modules: nn.Module | Iterable[nn.Module] | None,
     params_list: Sequence[nn.Parameter],
     targets: Sequence[str] | None,
+    *,
+    include_input_layer: bool = False,
 ) -> list[nn.Module]:
     roots = _normalize_root_modules(modules)
     param_ids = {id(parameter) for parameter in params_list}
+    min_layers = 2 if include_input_layer else 3
+    scope_desc = "input/hidden" if include_input_layer else "interior"
 
     if targets is not None:
         if (
@@ -253,7 +254,7 @@ def _resolve_hidden_muon_networks(
             or not all(isinstance(item, str) and item for item in targets)
         ):
             raise ValueError(
-                "hidden_muon kwargs['targets'] must be a non-empty sequence of "
+                "muon kwargs['targets'] must be a non-empty sequence of "
                 "submodule paths."
             )
         resolved: list[nn.Module] = []
@@ -266,14 +267,19 @@ def _resolve_hidden_muon_networks(
                 except AttributeError:
                     continue
             if not matches:
-                raise ValueError(f"Unknown hidden_muon target submodule '{target}'.")
+                raise ValueError(f"Unknown muon target submodule '{target}'.")
             if len(matches) > 1:
-                raise ValueError(f"Ambiguous hidden_muon target submodule '{target}'.")
+                raise ValueError(f"Ambiguous muon target submodule '{target}'.")
             expanded = _expand_optimization_modules(matches[0])
-            if not any(_interior_linear_weights(net) for net in expanded):
+            if not any(
+                _select_muon_linear_weights(
+                    net, include_input_layer=include_input_layer
+                )
+                for net in expanded
+            ):
                 raise ValueError(
-                    f"hidden_muon target '{target}' has no interior nn.Linear "
-                    "weights (requires at least 3 nn.Linear layers)."
+                    f"muon target '{target}' has no {scope_desc} nn.Linear "
+                    f"weights (requires at least {min_layers} nn.Linear layers)."
                 )
             for net in expanded:
                 if id(net) not in seen_ids:
@@ -291,34 +297,38 @@ def _resolve_hidden_muon_networks(
         for net in expanded_all
         if any(id(parameter) in param_ids for parameter in net.parameters())
     ]
-    if not any(_interior_linear_weights(net) for net in owned):
+    if not any(
+        _select_muon_linear_weights(net, include_input_layer=include_input_layer)
+        for net in owned
+    ):
         raise ValueError(
-            "Optimizer 'hidden_muon' found no interior nn.Linear weights in the "
-            "supplied modules (each target network requires at least 3 nn.Linear layers)."
+            f"Optimizer 'muon' found no {scope_desc} nn.Linear weights in the "
+            f"supplied modules (each target network requires at least {min_layers} "
+            "nn.Linear layers)."
         )
     return owned
 
 
-def _build_hidden_muon(
+def _build_muon(
     params_list: list[nn.Parameter],
     opt_cfg: OptimizerCfg,
     opt_kwargs: dict[str, Any],
     modules: nn.Module | Iterable[nn.Module] | None,
 ) -> HiddenMuon:
     if not params_list:
-        raise ValueError("Optimizer 'hidden_muon' received an empty parameter list.")
+        raise ValueError("Optimizer 'muon' received an empty parameter list.")
 
     base_optimizer = opt_kwargs.pop("base_optimizer", "adam")
     if (
         not isinstance(base_optimizer, str)
-        or base_optimizer.lower() not in _HIDDEN_MUON_BASE_OPTIMIZERS
+        or base_optimizer.lower() not in _MUON_BASE_OPTIMIZERS
     ):
-        available = ", ".join(sorted(_HIDDEN_MUON_BASE_OPTIMIZERS))
+        available = ", ".join(sorted(_MUON_BASE_OPTIMIZERS))
         raise ValueError(
-            f"Unsupported hidden_muon base_optimizer {base_optimizer!r}. "
+            f"Unsupported muon base_optimizer {base_optimizer!r}. "
             f"Available: {available}"
         )
-    base_cls = _HIDDEN_MUON_BASE_OPTIMIZERS[base_optimizer.lower()]
+    base_cls = _MUON_BASE_OPTIMIZERS[base_optimizer.lower()]
 
     adam_lr = opt_kwargs.pop("adam_lr", None)
     if adam_lr is None:
@@ -331,14 +341,14 @@ def _build_hidden_muon(
             or adam_lr < 0.0
         ):
             raise ValueError(
-                "hidden_muon kwargs['adam_lr'] must be a finite non-negative number."
+                "muon kwargs['adam_lr'] must be a finite non-negative number."
             )
         base_lr = float(adam_lr)
 
     momentum = opt_kwargs.pop("momentum", 0.95)
     nesterov = opt_kwargs.pop("nesterov", True)
     if not isinstance(nesterov, bool):
-        raise TypeError("hidden_muon kwargs['nesterov'] must be a boolean.")
+        raise TypeError("muon kwargs['nesterov'] must be a boolean.")
 
     ns_coefficients_raw = opt_kwargs.pop("ns_coefficients", (3.4445, -4.775, 2.0315))
     if (
@@ -353,7 +363,7 @@ def _build_hidden_muon(
         )
     ):
         raise ValueError(
-            "hidden_muon kwargs['ns_coefficients'] must be a 3-element sequence "
+            "muon kwargs['ns_coefficients'] must be a 3-element sequence "
             "of finite numbers."
         )
     ns_coefficients = (
@@ -364,18 +374,27 @@ def _build_hidden_muon(
 
     ns_steps = opt_kwargs.pop("ns_steps", 5)
     if isinstance(ns_steps, bool) or not isinstance(ns_steps, int) or ns_steps < 1:
-        raise ValueError("hidden_muon kwargs['ns_steps'] must be a positive integer.")
+        raise ValueError("muon kwargs['ns_steps'] must be a positive integer.")
 
     muon_weight_decay = opt_kwargs.pop("muon_weight_decay", 0.0)
     muon_eps = opt_kwargs.pop("muon_eps", 1e-7)
     adjust_lr_fn = opt_kwargs.pop("adjust_lr_fn", "match_rms_adamw")
     targets = opt_kwargs.pop("targets", None)
 
+    include_input_layer = opt_kwargs.pop("include_input_layer", False)
+    if not isinstance(include_input_layer, bool):
+        raise TypeError("muon kwargs['include_input_layer'] must be a boolean.")
+
     cuda_graph = opt_kwargs.pop("cuda_graph", False)
     if not isinstance(cuda_graph, bool):
-        raise TypeError("hidden_muon kwargs['cuda_graph'] must be a boolean.")
+        raise TypeError("muon kwargs['cuda_graph'] must be a boolean.")
 
-    networks = _resolve_hidden_muon_networks(modules, params_list, targets)
+    networks = _resolve_muon_networks(
+        modules,
+        params_list,
+        targets,
+        include_input_layer=include_input_layer,
+    )
     _maybe_enable_fused_adam(params_list, opt_kwargs)
     base_opt = base_cls(params_list, lr=base_lr, **opt_kwargs)
     optimizer = HiddenMuon(
@@ -389,6 +408,7 @@ def _build_hidden_muon(
         eps=muon_eps,
         ns_steps=ns_steps,
         adjust_lr_fn=adjust_lr_fn,
+        include_input_layer=include_input_layer,
     )
     if cuda_graph:
         enable_muon_graph(optimizer)
@@ -407,7 +427,7 @@ def build_optimizer(
         parameters: Trainable parameters owned by the optimizer.
         cfg: Optimizer configuration object, mapping, or ``None`` for defaults.
         modules: Owning module or sequence of modules. Required when
-            ``cfg.name == "hidden_muon"`` so interior ``nn.Linear`` weights can
+            ``cfg.name == "muon"`` so interior ``nn.Linear`` weights can
             be separated from input/output layers and non-linear parameters.
             Ignored by flat optimizers.
 
@@ -416,7 +436,7 @@ def build_optimizer(
     """
     opt_cfg = coerce_optimizer_cfg(cfg)
     key = opt_cfg.name.lower()
-    if key not in _OPTIMIZER_REGISTRY and key != "hidden_muon":
+    if key not in _OPTIMIZER_REGISTRY and key != "muon":
         available = ", ".join(get_registered_optimizer_names())
         raise ValueError(
             f"Unsupported optimizer '{opt_cfg.name}'. Available: {available}"
@@ -427,8 +447,8 @@ def build_optimizer(
         raise ValueError(
             "Pass learning rate via OptimizerCfg.learning_rate, not kwargs['lr']."
         )
-    if key == "hidden_muon":
-        return _build_hidden_muon(params_list, opt_cfg, opt_kwargs, modules)
+    if key == "muon":
+        return _build_muon(params_list, opt_cfg, opt_kwargs, modules)
     if key in {"adam", "adamw"}:
         _maybe_enable_fused_adam(params_list, opt_kwargs)
     return _OPTIMIZER_REGISTRY[key](params_list, lr=opt_cfg.learning_rate, **opt_kwargs)

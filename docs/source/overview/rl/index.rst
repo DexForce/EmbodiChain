@@ -46,8 +46,8 @@ Train and Evaluate
 * :doc:`/guides/policy_evaluation` covers evaluating a saved policy in simulation.
 * :doc:`/resources/task/index` lists runnable deployments and task-specific metrics.
 
-Optimizers and Hidden Muon
---------------------------
+Optimizers and Muon
+-------------------
 
 Every RL algorithm configures its optimizer via ``algorithm.cfg.optimizer``
 (and ``algorithm.cfg.critic_optimizer`` for :class:`~embodichain.learning.rl.algo.APGActorCritic`)
@@ -55,10 +55,12 @@ using the shared :class:`~embodichain.learning.optim.OptimizerCfg` and
 :func:`~embodichain.learning.optim.build_optimizer` factory. Supported flat
 optimizers are ``adam`` (default), ``adamw``, ``sgd``, and ``rmsprop``.
 
-To apply Muon to interior ``nn.Linear`` weight matrices while keeping input and
-output layers, biases, convolutional encoders, normalizers, and scalar
-parameters on Adam or AdamW, opt in with ``name: hidden_muon`` (requires
-PyTorch ``>= 2.10`` with ``torch.optim.Muon``):
+To apply Muon (backed by :class:`~embodichain.learning.optim.HiddenMuon`) to
+interior ``nn.Linear`` weight matrices—or input plus hidden linear matrices
+when ``include_input_layer: true``—while keeping the output head, biases,
+convolutional encoders, normalizers, and scalar parameters on Adam or AdamW,
+opt in with ``name: muon`` (requires PyTorch ``>= 2.10`` with
+``torch.optim.Muon``):
 
 .. code-block:: yaml
 
@@ -66,12 +68,13 @@ PyTorch ``>= 2.10`` with ``torch.optim.Muon``):
      name: ppo
      cfg:
        optimizer:
-         name: hidden_muon
+         name: muon
          learning_rate: 3.0e-4
          kwargs:
            base_optimizer: adamw   # "adam" (default) or "adamw"
            adam_lr: 1.5e-4         # optional; defaults to learning_rate
            weight_decay: 0.01      # forwarded to base Adam/AdamW
+           include_input_layer: false  # true applies Muon to [:-1] (input + hidden)
            targets: [actor]        # optional submodule paths relative to policy
            cuda_graph: false       # optional CUDA-graph Muon replay
 

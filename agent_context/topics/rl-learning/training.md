@@ -155,7 +155,7 @@ threshold checking is enabled. APG also has a pre-clip gradient safety limit.
 PPO supports adaptive learning rates from Gaussian KL, clipped value loss,
 configurable minibatch counts, and optional action-mean bounds. Adaptive KL
 scheduling cannot be combined with `algorithm.cfg.lr_scheduler`. For multi-group
-optimizers such as `hidden_muon` (built via `embodichain/learning/optim/` with
+optimizers such as `muon` (built via `embodichain/learning/optim/` with
 policy `_optimization_modules()` separating sibling actor/critic/encoder/decoder
 trees so input/output heads remain on Adam/AdamW), adaptive KL scales groups
 proportionally to preserve configured LR ratios and `resume_scheduler="restart"`

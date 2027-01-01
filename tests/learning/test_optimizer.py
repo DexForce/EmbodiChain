@@ -74,7 +74,7 @@ def test_optim_and_rl_utils_reexports_match() -> None:
     assert rl_utils_optimizer.LRSchedulerCfg is OptimLRSchedulerCfg
     assert build_optimizer is optim_build_optimizer
     assert build_lr_scheduler is optim_build_lr_scheduler
-    assert "hidden_muon" in get_registered_optimizer_names()
+    assert "muon" in get_registered_optimizer_names()
 
 
 def test_build_optimizer_adamw_kwargs() -> None:
@@ -157,7 +157,7 @@ def test_build_lr_scheduler_cosine_requires_t_max() -> None:
 
 @pytest.mark.skipif(not _has_torch_muon(), reason="Requires PyTorch >= 2.10 Muon")
 @pytest.mark.parametrize("base_optimizer", ["adam", "adamw"])
-def test_build_optimizer_hidden_muon_matches_native_reference(
+def test_build_optimizer_muon_matches_native_reference(
     base_optimizer: str,
 ) -> None:
     torch.manual_seed(0)
@@ -186,7 +186,7 @@ def test_build_optimizer_hidden_muon_matches_native_reference(
         weight_decay=0.02,
     )
     cfg = OptimizerCfg(
-        name="hidden_muon",
+        name="muon",
         learning_rate=muon_lr,
         kwargs={
             "base_optimizer": base_optimizer,
@@ -227,14 +227,14 @@ def test_build_optimizer_hidden_muon_matches_native_reference(
 
 
 @pytest.mark.skipif(not _has_torch_muon(), reason="Requires PyTorch >= 2.10 Muon")
-def test_hidden_muon_scheduler_scales_both_groups_and_rejects_base_mismatch() -> None:
+def test_muon_scheduler_scales_both_groups_and_rejects_base_mismatch() -> None:
     net = nn.Sequential(nn.Linear(4, 6), nn.Linear(6, 6), nn.Linear(6, 2))
     muon_lr = 1e-3
     adam_lr = 2.5e-4
     opt = build_optimizer(
         net.parameters(),
         OptimizerCfg(
-            name="hidden_muon",
+            name="muon",
             learning_rate=muon_lr,
             kwargs={"base_optimizer": "adam", "adam_lr": adam_lr},
         ),
@@ -257,7 +257,7 @@ def test_hidden_muon_scheduler_scales_both_groups_and_rejects_base_mismatch() ->
     adamw_opt = build_optimizer(
         net.parameters(),
         OptimizerCfg(
-            name="hidden_muon",
+            name="muon",
             learning_rate=muon_lr,
             kwargs={"base_optimizer": "adamw", "adam_lr": adam_lr},
         ),
@@ -268,7 +268,7 @@ def test_hidden_muon_scheduler_scales_both_groups_and_rejects_base_mismatch() ->
 
 
 @pytest.mark.skipif(not _has_torch_muon(), reason="Requires PyTorch >= 2.10 Muon")
-def test_build_optimizer_hidden_muon_targets_and_validation(
+def test_build_optimizer_muon_targets_and_validation(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     class PairNet(nn.Module):
@@ -282,7 +282,7 @@ def test_build_optimizer_hidden_muon_targets_and_validation(
     opt = build_optimizer(
         model.parameters(),
         OptimizerCfg(
-            name="hidden_muon",
+            name="muon",
             learning_rate=1e-3,
             kwargs={"targets": ["encoder"]},
         ),
@@ -294,29 +294,29 @@ def test_build_optimizer_hidden_muon_targets_and_validation(
     assert id(model.decoder[2].weight) in {id(p) for p in opt.param_groups[1]["params"]}
 
     with pytest.raises(ValueError, match="requires 'modules'"):
-        build_optimizer(model.parameters(), OptimizerCfg(name="hidden_muon"))
-    with pytest.raises(ValueError, match="Unknown hidden_muon target"):
+        build_optimizer(model.parameters(), OptimizerCfg(name="muon"))
+    with pytest.raises(ValueError, match="Unknown muon target"):
         build_optimizer(
             model.parameters(),
-            OptimizerCfg(name="hidden_muon", kwargs={"targets": ["missing"]}),
+            OptimizerCfg(name="muon", kwargs={"targets": ["missing"]}),
             modules=model,
         )
     with pytest.raises(ValueError, match="no interior nn.Linear"):
         build_optimizer(
             model.parameters(),
-            OptimizerCfg(name="hidden_muon", kwargs={"targets": ["shallow"]}),
+            OptimizerCfg(name="muon", kwargs={"targets": ["shallow"]}),
             modules=model,
         )
     with pytest.raises(ValueError, match="base_optimizer"):
         build_optimizer(
             model.parameters(),
-            OptimizerCfg(name="hidden_muon", kwargs={"base_optimizer": "sgd"}),
+            OptimizerCfg(name="muon", kwargs={"base_optimizer": "sgd"}),
             modules=model,
         )
     with pytest.raises(ValueError, match="adam_lr"):
         build_optimizer(
             model.parameters(),
-            OptimizerCfg(name="hidden_muon", kwargs={"adam_lr": -1e-4}),
+            OptimizerCfg(name="muon", kwargs={"adam_lr": -1e-4}),
             modules=model,
         )
 
@@ -324,13 +324,13 @@ def test_build_optimizer_hidden_muon_targets_and_validation(
     with pytest.raises(RuntimeError, match="PyTorch >= 2.10"):
         build_optimizer(
             model.parameters(),
-            OptimizerCfg(name="hidden_muon", kwargs={"targets": ["encoder"]}),
+            OptimizerCfg(name="muon", kwargs={"targets": ["encoder"]}),
             modules=model,
         )
 
 
 @pytest.mark.skipif(not _has_torch_muon(), reason="Requires PyTorch >= 2.10 Muon")
-def test_ppo_hidden_muon_splits_actor_critic_adaptive_kl_and_restart() -> None:
+def test_ppo_muon_splits_actor_critic_adaptive_kl_and_restart() -> None:
     torch.manual_seed(0)
     actor = MLP(4, 2, (8, 8))
     critic = MLP(4, 1, (8, 8))
@@ -344,7 +344,7 @@ def test_ppo_hidden_muon_splits_actor_critic_adaptive_kl_and_restart() -> None:
         schedule="adaptive",
         desired_kl=0.01,
         optimizer=OptimizerCfg(
-            name="hidden_muon",
+            name="muon",
             learning_rate=muon_lr,
             kwargs={"base_optimizer": "adamw", "adam_lr": adam_lr},
         ),
@@ -375,7 +375,7 @@ def test_ppo_hidden_muon_splits_actor_critic_adaptive_kl_and_restart() -> None:
         PPOCfg(
             device="cpu",
             optimizer=OptimizerCfg(
-                name="hidden_muon",
+                name="muon",
                 learning_rate=muon_lr,
                 kwargs={"adam_lr": adam_lr},
             ),
@@ -400,7 +400,7 @@ def test_ppo_hidden_muon_splits_actor_critic_adaptive_kl_and_restart() -> None:
 
 
 @pytest.mark.skipif(not _has_torch_muon(), reason="Requires PyTorch >= 2.10 Muon")
-def test_temporal_actor_grpo_apg_and_apg_actor_critic_hidden_muon() -> None:
+def test_temporal_actor_grpo_apg_and_apg_actor_critic_muon() -> None:
     # TemporalActor keeps its convolutional encoder on Adam and applies Muon only to head.
     temporal_actor = TemporalActor(
         TemporalActorCfg(
@@ -416,9 +416,7 @@ def test_temporal_actor_grpo_apg_and_apg_actor_critic_hidden_muon() -> None:
         MLP(temporal_actor.input_dim, 1, (16, 16)),
     )
     temporal_ppo = PPO(
-        PPOCfg(
-            device="cpu", optimizer=OptimizerCfg(name="hidden_muon", learning_rate=1e-3)
-        ),
+        PPOCfg(device="cpu", optimizer=OptimizerCfg(name="muon", learning_rate=1e-3)),
         temporal_policy,
     )
     muon_param_ids = {id(p) for p in temporal_ppo.optimizer.param_groups[0]["params"]}
@@ -429,15 +427,11 @@ def test_temporal_actor_grpo_apg_and_apg_actor_critic_hidden_muon() -> None:
     # ActorOnly works with GRPO and APG.
     actor_only = ActorOnly(4, 2, torch.device("cpu"), MLP(4, 2, (8, 8)))
     grpo = GRPO(
-        GRPOCfg(
-            device="cpu", optimizer=OptimizerCfg(name="hidden_muon", learning_rate=1e-3)
-        ),
+        GRPOCfg(device="cpu", optimizer=OptimizerCfg(name="muon", learning_rate=1e-3)),
         actor_only,
     )
     apg = APG(
-        APGCfg(
-            device="cpu", optimizer=OptimizerCfg(name="hidden_muon", learning_rate=1e-3)
-        ),
+        APGCfg(device="cpu", optimizer=OptimizerCfg(name="muon", learning_rate=1e-3)),
         actor_only,
     )
     assert [id(p) for p in grpo.optimizer.param_groups[0]["params"]] == [
@@ -468,9 +462,9 @@ def test_temporal_actor_grpo_apg_and_apg_actor_critic_hidden_muon() -> None:
     ac_algo = APGActorCritic(
         APGActorCriticCfg(
             device="cpu",
-            optimizer=OptimizerCfg(name="hidden_muon", learning_rate=1e-3),
+            optimizer=OptimizerCfg(name="muon", learning_rate=1e-3),
             critic_optimizer=OptimizerCfg(
-                name="hidden_muon",
+                name="muon",
                 learning_rate=5e-4,
                 kwargs={"base_optimizer": "adamw"},
             ),
@@ -493,7 +487,7 @@ def test_temporal_actor_grpo_apg_and_apg_actor_critic_hidden_muon() -> None:
             APGActorCriticCfg(
                 device="cpu",
                 critic_optimizer=OptimizerCfg(
-                    name="hidden_muon",
+                    name="muon",
                     learning_rate=5e-4,
                     kwargs={"targets": ["actor.encoder"]},
                 ),
@@ -603,7 +597,7 @@ def test_resume_restart_after_post_init_hidden_muon_replacement() -> None:
 
 
 @pytest.mark.skipif(not _has_torch_muon(), reason="Requires PyTorch >= 2.10 Muon")
-def test_supervised_learner_works_with_built_hidden_muon() -> None:
+def test_supervised_learner_works_with_built_muon() -> None:
     class _MSEObjective:
         def compute_loss(self, model: nn.Module, batch: TensorDict) -> LossResult:
             loss = (model(batch["x"]) - batch["y"]).square().mean()
@@ -612,7 +606,7 @@ def test_supervised_learner_works_with_built_hidden_muon() -> None:
     model = MLP(4, 2, (8, 8))
     opt = build_optimizer(
         model.parameters(),
-        OptimizerCfg(name="hidden_muon", learning_rate=1e-3),
+        OptimizerCfg(name="muon", learning_rate=1e-3),
         modules=model,
     )
     learner = SupervisedLearner(model, _MSEObjective(), opt)
@@ -629,7 +623,7 @@ def test_supervised_learner_works_with_built_hidden_muon() -> None:
     not torch.cuda.is_available() or not _has_torch_muon(),
     reason="Requires CUDA and PyTorch >= 2.10 Muon",
 )
-def test_build_optimizer_hidden_muon_cuda_graph_adamw_matches_eager() -> None:
+def test_build_optimizer_muon_cuda_graph_adamw_matches_eager() -> None:
     torch.manual_seed(0)
     net = nn.Sequential(
         nn.Linear(8, 16), nn.ReLU(), nn.Linear(16, 16), nn.ReLU(), nn.Linear(16, 4)
@@ -643,7 +637,7 @@ def test_build_optimizer_hidden_muon_cuda_graph_adamw_matches_eager() -> None:
     opt = build_optimizer(
         net.parameters(),
         OptimizerCfg(
-            name="hidden_muon",
+            name="muon",
             learning_rate=1e-3,
             kwargs={**common_kwargs, "cuda_graph": True},
         ),
@@ -652,7 +646,7 @@ def test_build_optimizer_hidden_muon_cuda_graph_adamw_matches_eager() -> None:
     eager = build_optimizer(
         ref.parameters(),
         OptimizerCfg(
-            name="hidden_muon",
+            name="muon",
             learning_rate=1e-3,
             kwargs={**common_kwargs, "cuda_graph": False},
         ),
@@ -662,6 +656,148 @@ def test_build_optimizer_hidden_muon_cuda_graph_adamw_matches_eager() -> None:
     for step in range(8):
         if step == 5:
             opt.load_state_dict(deepcopy(opt.state_dict()))
+        for p, q in zip(net.parameters(), ref.parameters(), strict=True):
+            p.grad = torch.randn_like(p)
+            q.grad = p.grad.clone()
+        opt.step()
+        eager.step()
+        for p, q in zip(net.parameters(), ref.parameters(), strict=True):
+            torch.testing.assert_close(p, q, rtol=0, atol=0)
+    assert opt.graph_status == "cuda_graph"
+
+
+@pytest.mark.skipif(not _has_torch_muon(), reason="Requires PyTorch >= 2.10 Muon")
+def test_build_optimizer_muon_include_input_layer_matches_native_and_supports_two_layer_mlp() -> (
+    None
+):
+    torch.manual_seed(0)
+    # 2-layer MLP (2 nn.Linear layers) fails with default [1:-1] but works with include_input_layer=True.
+    shallow = nn.Sequential(nn.Linear(6, 12), nn.ReLU(), nn.Linear(12, 3))
+    with pytest.raises(ValueError, match="requires at least 3 nn.Linear layers"):
+        build_optimizer(
+            shallow.parameters(),
+            OptimizerCfg(name="muon", learning_rate=1e-2),
+            modules=shallow,
+        )
+    opt_shallow = build_optimizer(
+        shallow.parameters(),
+        OptimizerCfg(
+            name="muon",
+            learning_rate=1e-2,
+            kwargs={"adam_lr": 2e-3, "include_input_layer": True},
+        ),
+        modules=shallow,
+    )
+    assert isinstance(opt_shallow, HiddenMuon)
+    assert [id(p) for p in opt_shallow.param_groups[0]["params"]] == [
+        id(shallow[0].weight)
+    ]
+
+    # Single linear layer still fails even with include_input_layer=True, and non-bool is rejected.
+    one_layer = nn.Sequential(nn.Linear(6, 3))
+    with pytest.raises(ValueError, match="requires at least 2 nn.Linear layers"):
+        build_optimizer(
+            one_layer.parameters(),
+            OptimizerCfg(
+                name="muon",
+                learning_rate=1e-2,
+                kwargs={"include_input_layer": True},
+            ),
+            modules=one_layer,
+        )
+    with pytest.raises(TypeError, match="include_input_layer"):
+        build_optimizer(
+            shallow.parameters(),
+            OptimizerCfg(
+                name="muon",
+                learning_rate=1e-2,
+                kwargs={"include_input_layer": "yes"},
+            ),
+            modules=shallow,
+        )
+
+    # Exact parity on a 3-layer MLP against native torch.optim.Muon([L0, L1]) + AdamW(rest).
+    model = nn.Sequential(
+        nn.Linear(6, 12), nn.ELU(), nn.Linear(12, 8), nn.ELU(), nn.Linear(8, 3)
+    )
+    ref = deepcopy(model)
+    opt = build_optimizer(
+        model.parameters(),
+        OptimizerCfg(
+            name="muon",
+            learning_rate=1e-2,
+            kwargs={
+                "base_optimizer": "adamw",
+                "adam_lr": 2e-3,
+                "weight_decay": 0.01,
+                "include_input_layer": True,
+            },
+        ),
+        modules=model,
+    )
+    assert [id(p) for p in opt.param_groups[0]["params"]] == [
+        id(model[0].weight),
+        id(model[2].weight),
+    ]
+    ref_muon_params = [ref[0].weight, ref[2].weight]
+    ref_muon_ids = {id(p) for p in ref_muon_params}
+    ref_adam_params = [p for p in ref.parameters() if id(p) not in ref_muon_ids]
+    ref_muon = torch.optim.Muon(
+        ref_muon_params, lr=1e-2, weight_decay=0.0, adjust_lr_fn="match_rms_adamw"
+    )
+    ref_adam = torch.optim.AdamW(ref_adam_params, lr=2e-3, weight_decay=0.01)
+
+    for _ in range(4):
+        for p, q in zip(model.parameters(), ref.parameters(), strict=True):
+            g = torch.randn_like(p)
+            p.grad = g
+            q.grad = g.clone()
+        opt.step()
+        ref_muon.step()
+        ref_adam.step()
+        for p, q in zip(model.parameters(), ref.parameters(), strict=True):
+            torch.testing.assert_close(p, q, rtol=0, atol=0)
+
+
+@pytest.mark.gpu
+@pytest.mark.skipif(
+    not torch.cuda.is_available() or not _has_torch_muon(),
+    reason="Requires CUDA and PyTorch >= 2.10 Muon",
+)
+def test_build_optimizer_muon_include_input_layer_cuda_graph_matches_eager() -> None:
+    torch.manual_seed(0)
+    net = nn.Sequential(
+        nn.Linear(8, 16), nn.ELU(), nn.Linear(16, 16), nn.ELU(), nn.Linear(16, 4)
+    ).cuda()
+    ref = deepcopy(net)
+    common_kwargs = {
+        "base_optimizer": "adam",
+        "adam_lr": 2e-3,
+        "include_input_layer": True,
+    }
+    opt = build_optimizer(
+        net.parameters(),
+        OptimizerCfg(
+            name="muon",
+            learning_rate=1e-2,
+            kwargs={**common_kwargs, "cuda_graph": True},
+        ),
+        modules=net,
+    )
+    eager = build_optimizer(
+        ref.parameters(),
+        OptimizerCfg(
+            name="muon",
+            learning_rate=1e-2,
+            kwargs={**common_kwargs, "cuda_graph": False},
+        ),
+        modules=ref,
+    )
+    assert [id(p) for p in opt.param_groups[0]["params"]] == [
+        id(net[0].weight),
+        id(net[2].weight),
+    ]
+    for _ in range(6):
         for p, q in zip(net.parameters(), ref.parameters(), strict=True):
             p.grad = torch.randn_like(p)
             q.grad = p.grad.clone()

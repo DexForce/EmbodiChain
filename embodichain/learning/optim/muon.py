@@ -55,6 +55,9 @@ class HiddenMuon(torch.optim.Optimizer):
         ns_steps: Number of Newton-Schulz iterations.
         adjust_lr_fn: PyTorch Muon learning-rate scaling mode
             (``"match_rms_adamw"``, ``"original"``, or ``None``).
+        include_input_layer: When ``True``, apply Muon to input and hidden
+            linear matrices (``[:-1]``) rather than interior layers only
+            (``[1:-1]``), keeping only the final output linear head on Adam/AdamW.
     """
 
     # Preserve the fully qualified wire identity used in schema 8 learner state.
@@ -73,6 +76,7 @@ class HiddenMuon(torch.optim.Optimizer):
         eps: float = 1e-7,
         ns_steps: int = 5,
         adjust_lr_fn: str | None = "match_rms_adamw",
+        include_input_layer: bool = False,
     ) -> None:
         muon_cls = _require_torch_muon()
         if (
@@ -84,23 +88,26 @@ class HiddenMuon(torch.optim.Optimizer):
                 "Hidden Muon requires one fresh Adam/AdamW parameter group"
             )
         group = dict(adam.param_groups[0])
+        if not isinstance(include_input_layer, bool):
+            raise TypeError("include_input_layer must be a boolean.")
         hidden = []
         for net in networks:
-            hidden.extend(
-                weight
-                for weight in [
-                    m.weight for m in net.modules() if isinstance(m, nn.Linear)
-                ][1:-1]
-                if weight.requires_grad
+            linear_weights = [
+                m.weight for m in net.modules() if isinstance(m, nn.Linear)
+            ]
+            selected = (
+                linear_weights[:-1] if include_input_layer else linear_weights[1:-1]
             )
+            hidden.extend(weight for weight in selected if weight.requires_grad)
         matrices = set(hidden)
         if (
             not matrices
             or len(matrices) != len(hidden)
             or not matrices.issubset(group["params"])
         ):
+            layer_scope = "input/hidden" if include_input_layer else "interior"
             raise ValueError(
-                "Muon requires interior matrices in the Adam parameter group"
+                f"Muon requires {layer_scope} matrices in the Adam parameter group"
             )
         muon = muon_cls(
             hidden,

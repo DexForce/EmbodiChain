@@ -17,9 +17,10 @@ class OptimizerCfg:
     """Shared optimizer configuration for RL and supervised learners.
 
     Standard optimizers (``adam``, ``adamw``, ``sgd``, ``rmsprop``) forward
-    ``kwargs`` directly to the matching PyTorch optimizer. The opt-in
-    ``hidden_muon`` optimizer additionally accepts ``base_optimizer``
-    (``"adam"`` or ``"adamw"``), ``adam_lr``, ``momentum``, ``nesterov``,
+    ``kwargs`` directly to the matching PyTorch optimizer. The opt-in ``muon``
+    optimizer (backed by :class:`~embodichain.learning.optim.HiddenMuon`)
+    additionally accepts ``base_optimizer`` (``"adam"`` or ``"adamw"``),
+    ``adam_lr``, ``include_input_layer``, ``momentum``, ``nesterov``,
     ``ns_coefficients``, ``ns_steps``, ``muon_weight_decay``, ``muon_eps``,
     ``adjust_lr_fn``, ``targets``, and ``cuda_graph`` while forwarding
     remaining keyword arguments to the base Adam/AdamW optimizer.
