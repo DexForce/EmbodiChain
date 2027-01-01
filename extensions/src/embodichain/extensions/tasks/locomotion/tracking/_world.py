@@ -52,9 +52,6 @@ def build_model(env: MotionTrackingEnv, cfg: dict) -> KinematicWorldModel:
         hidden_dims=tuple(cfg["hidden_dims"]),
         normalization_epsilon=cfg["normalization_epsilon"],
         amp_bfloat16=cfg["amp_bfloat16"],
-        semi_implicit=cfg.get("semi_implicit"),
-        body_loss=cfg.get("body_loss", 0.0),
-        body_links=env.profile.tracked_links if cfg.get("body_loss") else (),
     )
     drives = ()
     if cfg.get("contact_features"):

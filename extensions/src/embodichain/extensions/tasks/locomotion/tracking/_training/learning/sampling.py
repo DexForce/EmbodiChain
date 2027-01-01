@@ -48,7 +48,6 @@ class WindowGraph:
         hard: int,
         flip: int,
         capture: bool = True,
-        reserve: bool = False,
     ) -> None:
         self.sampler = ReplayWindowSampler(
             replay,
@@ -62,7 +61,6 @@ class WindowGraph:
         )
         self.flip = flip
         self.mirror = mirror
-        self.uniform = batch - hard if reserve and hard else 0
         self.filter = self.fetch = None
         if capture and replay.device.type == "cuda":
             options = dict(
@@ -84,12 +82,6 @@ class WindowGraph:
         self, rows: torch.Tensor, envs: torch.Tensor, order: torch.Tensor
     ) -> dict[str, torch.Tensor]:
         data = self.sampler.fetch(rows, envs, order)
-        if self.uniform:
-            # Selection places uniform windows first. Track those destinations
-            # through the replay shuffle so the archive cannot replace hard rows.
-            data["uniform_rows"] = torch.nonzero_static(
-                order < self.uniform, size=self.uniform
-            ).flatten()
         if self.flip:
             self.mirror.augment(data, self.flip)
         return data

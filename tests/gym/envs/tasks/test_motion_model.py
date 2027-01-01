@@ -61,14 +61,11 @@ def make_env(
     horizon=3,
     profile=None,
     adjoint_clip=0.0,
-    adjoint_clip_mode="median",
     action_adjoint_rms_clip=0.0,
     task_options=None,
-    reference_delta=(0.0, 0.0),
     contact=False,
 ):
     qpos = np.zeros((8, 8), dtype=np.float32)
-    qpos[:, :2] = np.arange(8)[:, None] * reference_delta
     qpos[:, 2] = 1
     qpos[:, 6] = 1
     qvel = np.zeros((8, 7), dtype=np.float32)
@@ -125,7 +122,6 @@ def make_env(
         cfg=MotionModelCfg(
             actor_geometry=actor_geometry,
             adjoint_clip=adjoint_clip,
-            adjoint_clip_mode=adjoint_clip_mode,
             action_adjoint_rms_clip=action_adjoint_rms_clip,
             horizon=horizon,
             observation_noise=noise,
@@ -149,6 +145,22 @@ def make_env(
     )
     env.set_starts(starts)
     return env, wm
+
+
+def _small_policy(env: MotionModelEnv, **options) -> MotionTrackingPolicy:
+    cfg = MotionTrackingPolicyCfg(
+        history_dim=env.task.observation_dim * env.task.cfg.history_steps,
+        goal_dim=env.task.goal_dim,
+        body_dim=env.task.body_dim,
+        critic_dim=env.single_observation_space["critic"].shape[0],
+        action_dim=env.task.dof,
+        latent_dim=4,
+        encoder_hidden=(8,),
+        decoder_hidden=(8,),
+        critic_hidden=(8,),
+        **options,
+    )
+    return MotionTrackingPolicy(cfg, device=env.device)
 
 
 def _physical_fixture():
@@ -409,52 +421,6 @@ def test_critic_tracking_errors_use_aligned_bodies_without_changing_model_inputs
     assert env._features.shape[-1] == task.feature_dim
 
 
-def test_progress_cost_matches_overlapping_reference_displacements() -> None:
-    torch.manual_seed(47)
-    env, wm = make_env(
-        structured=True,
-        actor_geometry="batched",
-        reference_delta=(0.0, -0.01),
-        actor_cost=dict(
-            progress_weight=0.1, progress_steps=2, progress_speed_scale=0.5
-        ),
-    )
-    env._start.state[:, :2] += torch.tensor([1.0, -0.25])
-    actions = torch.full((3, 2, 1), 0.02, requires_grad=True)
-    with frozen_world_model(wm):
-        env.reset()
-        positions, costs = [env.state[0, 1]], []
-        for action in actions:
-            costs.append(env.step(action)[-1]["actor_cost"])
-            positions.append(env.state[0, 1])
-        costs = torch.stack(costs)
-        # One incomplete window at t=1, then two overlapping full windows.
-        # The second clip ends before its first full window.
-        y = torch.stack(positions)
-        error = (y[2:] - y[:-2] + 0.02) / 0.02
-        expected = 0.1 * env.task.max_step_reward * (1 - torch.exp(-error.square()))
-        torch.testing.assert_close(costs[1:, 0], expected)
-        assert not costs[0].any() and not costs[:, 1].any()
-        assert costs[:, 0].sum() > 0
-        grad = torch.autograd.grad(costs.sum(), actions)[0]
-
-        env.reset()
-        remaining = iter(actions)
-
-        def act(_):
-            return TensorDict({"action": next(remaining)}, [2])
-
-        batched = torch.stack(
-            [
-                step[-1]["actor_cost"]
-                for count in (1, 2)
-                for _, step in env._batched_steps(count, act)
-            ]
-        )
-        torch.testing.assert_close(batched, costs)
-        torch.testing.assert_close(torch.autograd.grad(batched.sum(), actions)[0], grad)
-
-
 def test_imagined_contact_uses_each_clip_floor_and_each_foot_speed() -> None:
     from types import SimpleNamespace
     from embodichain.extensions.tasks.locomotion.tracking._contact import (
@@ -550,31 +516,13 @@ def test_model_rollout_preserves_early_action_gradient_and_clip_end_validity():
         env.step(actions[0])
 
 
-def test_batched_actor_preserves_rollout_and_policy_gradient(monkeypatch):
+def test_batched_actor_preserves_rollout_and_policy_gradient():
     """The terminal critic and score must still backpropagate across noisy steps."""
     from types import SimpleNamespace
+    from unittest.mock import patch
     from embodichain.learning.rl.algo import APGActorCritic, APGActorCriticCfg
     from embodichain.learning.rl.collector.differentiable import DifferentiableCollector
 
-    compile_fn = torch.compile
-    compiled_batches = []
-    compiled_steps = []
-
-    def compile_region(fn, **kwargs):
-        # Trace an actual full AOTAutograd region on CPU and verify that the
-        # collector sent a time-major batch through the optimized path.
-        compiled = compile_fn(fn, backend="aot_eager", fullgraph=True)
-
-        def run(predicted, *args):
-            if torch.is_tensor(predicted):
-                compiled_batches.append(predicted.shape[0])
-            else:
-                compiled_steps.append(args[0].shape[0])
-            return compiled(predicted, *args)
-
-        return run
-
-    monkeypatch.setattr(torch, "compile", compile_region)
     profile = SimpleNamespace(
         tracked_links=("base", "tip"),
         clearance=dict(
@@ -592,7 +540,6 @@ def test_batched_actor_preserves_rollout_and_policy_gradient(monkeypatch):
             contact=paired,
             horizon=3 if hooks else 5,
             adjoint_clip=clip,
-            adjoint_clip_mode="median" if hooks else "rms",
             action_adjoint_rms_clip=0.0 if hooks else 0.8,
             task_options=(
                 dict(
@@ -618,25 +565,7 @@ def test_batched_actor_preserves_rollout_and_policy_gradient(monkeypatch):
         env.cfg.action_noise = 0.03 if clean is None else 0.0
         env.cfg.clean_previous_action = bool(clean)
         torch.nn.init.normal_(wm.net[-1].weight, std=0.002)
-        size = env.single_observation_space["policy"].shape[0]
-        policy = MotionTrackingPolicy(
-            MotionTrackingPolicyCfg(
-                history_dim=env.task.observation_dim * env.task.cfg.history_steps,
-                goal_dim=env.task.goal_dim,
-                body_dim=env.task.body_dim,
-                critic_dim=env.single_observation_space["critic"].shape[0],
-                action_dim=1,
-                reflection=(
-                    dict(observation=list(range(-size, 0)), action=[-1])
-                    if not hooks
-                    else None
-                ),
-                latent_dim=4,
-                encoder_hidden=(8,),
-                decoder_hidden=(8,),
-                critic_hidden=(8,),
-            )
-        )
+        policy = _small_policy(env)
         algo = APGActorCritic(APGActorCriticCfg(device="cpu"), policy)
         collector = DifferentiableCollector(
             env,
@@ -647,7 +576,13 @@ def test_batched_actor_preserves_rollout_and_policy_gradient(monkeypatch):
         collector.reset(seed=42)
         with frozen_world_model(wm):
             algo.begin_update()
-            rollout = collector.collect(env.cfg.horizon, deterministic=True)
+            with patch.object(env, "_score", wraps=env._score) as score:
+                rollout = collector.collect(env.cfg.horizon, deterministic=True)
+            if mode == "batched":
+                score.assert_called_once()
+                assert (
+                    score.call_args.args[0].shape[0] == env.cfg.horizon * env.num_envs
+                )
             result = algo.fixed_backward(rollout)
             assert result.metrics[4] and not result.metrics[5]
             assert all(p.grad is None for p in wm.parameters())
@@ -668,32 +603,17 @@ def test_batched_actor_preserves_rollout_and_policy_gradient(monkeypatch):
                 result.gradients,
             )
 
-    reference = run("step")
-    for mode in ("batched", "compiled"):
-        torch.testing.assert_close(run(mode), reference, rtol=1e-4, atol=1e-6)
-    assert compiled_batches == [3 * 2]
-    torch.testing.assert_close(
-        run("batched", 0.5), run("step", 0.5), rtol=1e-4, atol=1e-6
-    )
-    torch.testing.assert_close(
-        run("fused", 0.5), run("step", 0.5), rtol=1e-4, atol=1e-6
-    )
-    # Per-action backward hooks opt out of fusion, while recurrent adjoint
-    # clipping must remain active inside fullgraph regions without those hooks.
-    assert not compiled_steps
-    torch.testing.assert_close(
-        run("fused", 0.5, hooks=False),
-        run("step", 0.5, hooks=False),
-        rtol=1e-4,
-        atol=1e-6,
-    )
-    assert compiled_steps == [2] * 3
-    # Pair noisy actor and clean dynamics FK only after the joint adjoint
-    # boundary. A prismatic tip exposes any leaked pitch, velocity or bias.
-    for hooks in (True, False):
+    # Exercise both the plain rollout and clipped recurrent gradients. A
+    # prismatic tip exposes leakage when the actor and model share FK.
+    for clip, hooks, paired in (
+        (0.0, True, False),
+        (0.5, True, False),
+        (0.5, True, True),
+        (0.5, False, True),
+    ):
         torch.testing.assert_close(
-            run("batched", 0.5, paired=True, hooks=hooks),
-            run("step", 0.5, paired=True, hooks=hooks),
+            run("batched", clip, hooks=hooks, paired=paired),
+            run("step", clip, hooks=hooks, paired=paired),
             rtol=1e-4,
             atol=1e-6,
         )
@@ -740,19 +660,18 @@ def test_setpoint_history_keeps_control_and_action_noise_conventions(clean):
 
 
 @pytest.mark.parametrize(
-    "mode,first,factor,outlier_scale",
+    "first,factor,outlier_scale",
     [
-        ("median", 1.0, 2.0, 0.25),
-        ("rms", 1.0, 1.0, (65 / 2) ** 0.5 / 8),
-        ("rms", 0.0, 2.0, 1.0),  # An expired row cannot erase the remaining gradient.
+        (1.0, 1.0, (65 / 2) ** 0.5 / 8),
+        (0.0, 2.0, 1.0),  # An expired row cannot erase the remaining gradient.
     ],
 )
 def test_adjoint_clip_scales_only_the_joint_carry_between_steps(
-    mode, first, factor, outlier_scale
+    first, factor, outlier_scale
 ):
     def run(factor):
         torch.manual_seed(7)
-        env, wm = make_env(structured=True, adjoint_clip=factor, adjoint_clip_mode=mode)
+        env, wm = make_env(structured=True, adjoint_clip=factor)
         torch.nn.init.normal_(wm.net[-1].weight, std=0.002)
         env.reset(seed=42)
         action = torch.full((2, 1), 0.2, requires_grad=True)
@@ -952,7 +871,6 @@ def test_mirrored_local_policy_and_histogram_critic_after_apg_step():
         Mirror,
         TiedActor,
         TiedCritic,
-        actor_reflection,
     )
     from embodichain.learning.rl.algo import APGActorCritic, APGActorCriticCfg
     from embodichain.learning.rl import DifferentiableTrainer, DifferentiableTrainerCfg
@@ -965,27 +883,12 @@ def test_mirrored_local_policy_and_histogram_critic_after_apg_step():
             critic_tracking_errors=True,
         ),
     )
-    cfg = MotionTrackingPolicyCfg(
-        history_dim=18,
-        goal_dim=34,
-        action_dim=1,
-        critic_dim=env.single_observation_space["critic"].shape[-1],
-        latent_dim=4,
-        encoder_hidden=(8,),
-        decoder_hidden=(8,),
-        critic_hidden=(8,),
-        near_frames=1,
-        body_dim=env.task.body_dim,
-        critic_bins=32,
-        critic_limit=10.0,
-    )
-    policy = MotionTrackingPolicy(cfg)
+    policy = _small_policy(env, near_frames=1, critic_bins=32, critic_limit=10.0)
     algorithm = APGActorCritic(
         APGActorCriticCfg(
             device="cpu",
             critic_epochs=1,
             critic_minibatches=1,
-            critic_target_tau=0.5,
             update_critic_normalization=True,
         ),
         policy,
@@ -996,7 +899,6 @@ def test_mirrored_local_policy_and_histogram_critic_after_apg_step():
     tied.bind(algorithm.optimizer)
     critic = TiedCritic(policy, mirror, env.task)
     critic.bind(algorithm.critic_optimizer)
-    algorithm.sync_critic_target()
     policy.critic_normalization_hook = critic.normalize
     trainer = DifferentiableTrainer(
         DifferentiableTrainerCfg(deterministic_actions=True, rollout_mode="complete"),
@@ -1008,8 +910,10 @@ def test_mirrored_local_policy_and_histogram_critic_after_apg_step():
         metrics = trainer.update_once()
     assert metrics["critic_updates"] == 1 and metrics["critic_loss"] > 0
     x = torch.randn(3, policy.obs_dim, requires_grad=True)
-    indices = torch.tensor(actor_reflection(env.task, mapping)["observation"])
-    flipped = x[:, indices.abs() - 1] * indices.sign()
+    # A single joint reflects onto itself. Each local frame contains two
+    # vectors (negate the lateral components) and two invariant scalars.
+    local = x.new_tensor([1, -1, 1, 1, -1, 1, 1, 1] * 2)
+    flipped = x * torch.cat((tied.history[1], tied.goal[1], local))
     torch.testing.assert_close(policy.actor(x), -policy.actor(flipped))
     with torch.no_grad():
         for parameter in policy.actor.encoder.parameters():
@@ -1022,7 +926,7 @@ def test_mirrored_local_policy_and_histogram_critic_after_apg_step():
     def value(obs):
         return policy.get_value(TensorDict({"critic_obs": obs}, [3]))["value"]
 
-    obs = torch.randn(3, cfg.critic_dim, requires_grad=True)
+    obs = torch.randn(3, policy.critic_obs_dim, requires_grad=True)
     v = value(obs)
     mirrored = obs[:, critic.inputs[0]] * critic.inputs[1]
     torch.testing.assert_close(v, value(mirrored))
@@ -1276,8 +1180,7 @@ def test_physical_episode_metrics_own_storage_across_task_invocations(monkeypatc
     assert not outputs["continuation"].any()
 
 
-@pytest.mark.parametrize("twin", [False, True])
-def test_configured_model_policy_update_shares_workflow_resources(twin):
+def test_configured_model_policy_update_shares_workflow_resources():
     from embodichain.learning.rl.policies import build_policy
     from embodichain.learning.rl.algo import build_algo
     from embodichain.learning.rl.differentiable_trainer import (
@@ -1322,7 +1225,6 @@ def test_configured_model_policy_update_shares_workflow_resources(twin):
                 "encoder_hidden": [8],
                 "decoder_hidden": [8],
                 "critic_hidden": [8],
-                "twin_critic": twin,
             },
         },
         "algorithm": {
@@ -1381,19 +1283,8 @@ def test_configured_model_policy_update_shares_workflow_resources(twin):
         parameter.detach().clone() for parameter in runtime.policy.actor.parameters()
     ]
     original_model = [parameter.detach().clone() for parameter in model.parameters()]
-    if twin:
-        with torch.no_grad():
-            for head, bias in zip(runtime.policy.critic, (1.0, 3.0)):
-                head[-1].weight.zero_()
-                head[-1].bias.fill_(bias)
-        x = torch.zeros(2, runtime.policy.critic_obs_dim)
-        torch.testing.assert_close(algorithm._value(x), torch.full((2,), 2.0))
-        torch.testing.assert_close(algorithm._value(x, "actor_value"), torch.ones(2))
     with frozen_world_model(model):
         trainer.update_once()
-    if twin:
-        for head, bias in zip(runtime.policy.critic, (1.0, 3.0)):
-            assert head[-1].bias.item() != bias
     assert trainer.num_updates == 1
     assert trainer.global_step == 6
     assert not trainer.ret_window
@@ -1544,11 +1435,7 @@ def test_checkpointed_motion_model_restores_noisy_history_and_policy_gradients(
 
     def update(mode):
         torch.manual_seed(17)
-        env, wm = make_env(
-            noise=True,
-            reference_delta=(-0.005, 0.0),
-            actor_cost=dict(progress_weight=0.1, progress_steps=2),
-        )
+        env, wm = make_env(noise=True)
         cfg = MotionTrackingPolicyCfg(
             history_dim=env.task.observation_dim * env.task.cfg.history_steps,
             goal_dim=env.task.goal_dim,
@@ -1566,7 +1453,6 @@ def test_checkpointed_motion_model_restores_noisy_history_and_policy_gradients(
                 critic_epochs=1,
                 critic_minibatches=1,
                 update_critic_normalization=True,
-                critic_target_tau=0.05,
             ),
             policy,
         )
@@ -1636,18 +1522,7 @@ def test_resuming_before_and_after_horizon_switch_counts_imagined_transitions(
     env.start_provider = lambda: MotionModelStart(
         **{key: value[: env.num_envs] for key, value in vars(start).items()}
     )
-    policy = MotionTrackingPolicy(
-        MotionTrackingPolicyCfg(
-            history_dim=18,
-            goal_dim=34,
-            critic_dim=env.single_observation_space["critic"].shape[0],
-            action_dim=1,
-            latent_dim=4,
-            encoder_hidden=(8,),
-            decoder_hidden=(8,),
-            critic_hidden=(8,),
-        )
-    )
+    policy = _small_policy(env)
     algo = APGActorCritic(
         APGActorCriticCfg(device="cpu", critic_epochs=1, critic_minibatches=1), policy
     )
@@ -1694,21 +1569,10 @@ def test_complete_cuda_graph_replays_fresh_starts_and_actor_critic_updates(late_
             env.cfg.late_horizon = 6
             env.cfg.late_batch = late_batch
         start = env._start
-        policy = MotionTrackingPolicy(
-            MotionTrackingPolicyCfg(
-                history_dim=env.task.observation_dim * env.task.cfg.history_steps,
-                goal_dim=env.task.goal_dim,
-                critic_dim=env.single_observation_space["critic"].shape[0],
-                action_dim=1,
-                latent_dim=4,
-                encoder_hidden=(8,),
-                decoder_hidden=(8,),
-                critic_hidden=(8,),
-                twin_critic=not late_batch,
-                critic_bins=32 if late_batch else 0,
-                critic_limit=10.0 if late_batch else 0.0,
-            ),
-            device=device,
+        policy = _small_policy(
+            env,
+            critic_bins=32 if late_batch else 0,
+            critic_limit=10.0 if late_batch else 0.0,
         )
         algo = APGActorCritic(
             APGActorCriticCfg(

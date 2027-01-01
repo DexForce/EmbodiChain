@@ -40,11 +40,8 @@ __all__ = ["MotionTrackingPolicyCfg", "MotionTrackingPolicy"]
 class MotionTrackingPolicyCfg:
     """Dimensions, normalization and MLPs of a deterministic tracking policy.
 
-    Optional ``reflection`` contains one-based signed observation and action
-    permutations used both during training and for deterministic inference.
-    With ``twin_critic``, two independent heads share the input statistics.
-    Alternatively, ``critic_bins`` selects a histogram of values between
-    ±``critic_limit``. The decoder may receive the first ``near_frames``
+    ``critic_bins`` selects a histogram over the symmetric range bounded by
+    ``critic_limit``. The decoder may receive the first ``near_frames``
     normalized targets and fixed-scale ``body_dim`` local tracking features.
     """
 
@@ -58,12 +55,10 @@ class MotionTrackingPolicyCfg:
     critic_hidden: tuple[int, ...] = (256, 128)
     normalization_epsilon: float = 1e-2
     amp_bfloat16: bool = False
-    twin_critic: bool = False
     near_frames: int = 0
     body_dim: int = 0
     critic_bins: int = 0
     critic_limit: float = 0.0
-    reflection: dict[str, list[int]] | None = None
 
 
 class _HistogramLoss(nn.Module):
@@ -97,23 +92,6 @@ class _GoalActor(nn.Module):
         self.near_dim = cfg.near_frames * (15 + 2 * cfg.action_dim)
         if self.near_dim > cfg.goal_dim:
             raise ValueError("near_frames exceeds the available motion preview")
-        if cfg.reflection is not None:
-            for key, size in (
-                ("observation", cfg.history_dim + cfg.goal_dim + cfg.body_dim),
-                ("action", cfg.action_dim),
-            ):
-                # Signed one-based indices preserve sign even at column zero.
-                mapping = torch.as_tensor(cfg.reflection[key], dtype=torch.long)
-                index, sign = mapping.abs() - 1, mapping.sign()
-                if (
-                    mapping.shape != (size,)
-                    or not torch.equal(index.sort().values, torch.arange(size))
-                    or not torch.equal(index[index], torch.arange(size))
-                    or not torch.equal(sign[index], sign)
-                ):
-                    raise ValueError("Actor reflection must be a signed involution")
-                self.register_buffer(key + "_index", index, persistent=False)
-                self.register_buffer(key + "_sign", sign.float(), persistent=False)
         self.obs_norm = EmpiricalNormalizer(
             cfg.history_dim, cfg.normalization_epsilon, variance_epsilon=True, clip=10.0
         )
@@ -130,19 +108,6 @@ class _GoalActor(nn.Module):
         nn.init.zeros_(self.decoder[-1].bias)
 
     def forward(self, observation: torch.Tensor) -> torch.Tensor:
-        if self.cfg.reflection is None:
-            return self._predict(observation)
-        # Average both orientations after the shared network. Reflection
-        # precedes normalization, so learned statistics need no symmetry.
-        reflected = (
-            observation.index_select(-1, self.observation_index) * self.observation_sign
-        )
-        direct, twin = self._predict(torch.stack((observation, reflected))).unbind(0)
-        return 0.5 * (
-            direct + twin.index_select(-1, self.action_index) * self.action_sign
-        )
-
-    def _predict(self, observation: torch.Tensor) -> torch.Tensor:
         history, goal, body = observation.split(
             (self.cfg.history_dim, self.cfg.goal_dim, self.cfg.body_dim), -1
         )
@@ -176,7 +141,7 @@ class MotionTrackingPolicy(Policy):
     uses_separate_critic_obs = True
     # Sampling needs only the actor observation, even under full BPTT.
     defer_critic_observation = True
-    # Each head is a per-row MLP with externally updated observation statistics.
+    # The critic uses a per-row MLP with externally updated observation statistics.
     critic_is_rowwise = True
 
     def __init__(
@@ -203,12 +168,10 @@ class MotionTrackingPolicy(Policy):
                 "critic_bins, near_frames and body_dim must be nonnegative integers"
             )
         if cfg.critic_bins and (
-            cfg.twin_critic
-            or cfg.critic_bins < 3
-            or not 0 < cfg.critic_limit < float("inf")
+            cfg.critic_bins < 3 or not 0 < cfg.critic_limit < float("inf")
         ):
             raise ValueError(
-                "A histogram critic requires one head, at least three bins and a finite positive critic_limit"
+                "A histogram critic requires at least three bins and a finite positive critic_limit"
             )
         self.cfg = cfg
         self.device = torch.device(device)
@@ -240,10 +203,6 @@ class MotionTrackingPolicy(Policy):
                 bias = (self.critic_criterion.labels(torch.tensor(0.0)) + 1e-6).log()
                 self.critic[-1].weight.zero_()
                 self.critic[-1].bias.copy_(bias - bias.mean())
-        if cfg.twin_critic:
-            self.critic = nn.ModuleList(
-                [self.critic, MLP(cfg.critic_dim, 1, cfg.critic_hidden)]
-            )
         self.to(self.device)
 
     @classmethod
@@ -311,27 +270,21 @@ class MotionTrackingPolicy(Policy):
         return self.forward(tensordict, deterministic)
 
     def get_value(self, tensordict: TensorDict) -> TensorDict:
-        """Decode a scalar, a histogram mean or twin values with a pessimistic bootstrap."""
+        """Decode a scalar or the mean of a value histogram."""
         value = self.critic_obs_normalizer(tensordict["critic_obs"])
         with (
             torch.autocast("cuda", dtype=torch.bfloat16)
             if self.cfg.amp_bfloat16 and value.is_cuda
             else nullcontext()
         ):
-            if self.cfg.twin_critic:
-                heads = torch.cat([net(value) for net in self.critic], -1).float()
-                tensordict["value_heads"] = heads
-                tensordict["value"] = heads.mean(-1)
-                tensordict["actor_value"] = heads.amin(-1)
+            logits = self.critic(value).float()
+            if self.critic_criterion is None:
+                tensordict["value"] = logits.squeeze(-1)
             else:
-                logits = self.critic(value).float()
-                if self.critic_criterion is None:
-                    tensordict["value"] = logits.squeeze(-1)
-                else:
-                    tensordict["value_logits"] = logits
-                    tensordict["value"] = (
-                        logits.softmax(-1) * self.critic_criterion.centers
-                    ).sum(-1)
+                tensordict["value_logits"] = logits
+                tensordict["value"] = (
+                    logits.softmax(-1) * self.critic_criterion.centers
+                ).sum(-1)
         return tensordict
 
     def evaluate_actions(self, tensordict: TensorDict) -> TensorDict:
@@ -357,17 +310,9 @@ class MotionTrackingPolicy(Policy):
     def get_extra_state(self) -> dict[str, Any]:
         """Save the model configuration used to interpret network weights."""
         config = self.cfg.to_dict()
-        for key in (
-            "twin_critic",
-            "near_frames",
-            "body_dim",
-            "critic_bins",
-            "critic_limit",
-        ):
+        for key in ("near_frames", "body_dim", "critic_bins", "critic_limit"):
             if not config[key]:
                 config.pop(key)
-        if self.cfg.reflection is None:
-            config.pop("reflection")
         return config
 
     def set_extra_state(self, state: dict[str, Any]) -> None:

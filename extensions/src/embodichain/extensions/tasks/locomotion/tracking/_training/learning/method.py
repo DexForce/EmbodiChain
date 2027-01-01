@@ -21,8 +21,6 @@ from embodichain.learning.optim import (
 from embodichain.learning.sl import SupervisedLearner
 
 from ..._components import window_counts
-from .archive import WindowArchive
-from .soap import ActorSOAP
 from .sampling import WindowGraph, tilted_frames
 from .symmetry import Mirror, TiedActor, TiedCritic, TiedWorldModel
 
@@ -38,12 +36,10 @@ def learning_rate_scales(
     ratio = min(1.0, index / cfg["decay_steps"])
     scale = frac + (1 - frac) * 0.5 * (1 + math.cos(math.pi * ratio))
     actor = cfg["actor_multiplier"]
-    progress = (index - actor["start"]) / actor["length"]
+    progress = min(max((index - actor["start"]) / actor["length"], 0.0), 1.0)
     if actor.get("cosine"):
-        progress = 0.5 * (1 - math.cos(math.pi * min(max(progress, 0.0), 1.0)))
-    return scale, scale * (
-        1.0 - (1.0 - actor["final_fraction"]) * min(max(progress, 0.0), 1.0)
-    )
+        progress = 0.5 * (1 - math.cos(math.pi * progress))
+    return scale, scale * (1.0 - (1.0 - actor["final_fraction"]) * progress)
 
 
 class TrackingMethod:
@@ -109,15 +105,6 @@ class TrackingMethod:
                 momentum=muon["actor_momentum"],
                 matrix_weight_decay=muon["actor_matrix_decay"],
             )
-        soap = self.cfg["soap"]
-        if soap["enabled"]:
-            algorithm.optimizer = ActorSOAP(
-                actor,
-                algorithm.optimizer,
-                precondition_every=soap["precondition_every"],
-                encoder_lr_multiplier=soap["encoder_lr_multiplier"],
-                use_cuda_graph=self.execution["optimizer_cuda_graph"],
-            )
         bind_parameters(learner.model, learner.optimizer)
         bind_parameters(actor, algorithm.optimizer)
         self.optimizers = {
@@ -160,7 +147,6 @@ class TrackingMethod:
         if self.cfg["symmetry"]["tie_critic"]:
             critic = TiedCritic(algorithm.policy, self.mirror, env.task)
             critic.bind(algorithm.critic_optimizer)
-            algorithm.sync_critic_target()
             algorithm.policy.critic_normalization_hook = critic.normalize
 
     def _bind_sampling(self, env: Any, replay: TransitionReplay) -> None:
@@ -170,22 +156,15 @@ class TrackingMethod:
             priority = tilted_frames(
                 env.motion, sampling["lookahead"], sampling["tilt_threshold"]
             )
-        archive = self.cfg["archive"]
-        self.archive = (
-            WindowArchive(replay, self.batch, self.horizon, **archive)
-            if archive["share"]
-            else None
-        )
         self._windows = WindowGraph(
             replay,
             self.batch,
             self.horizon,
-            mirror=self.mirror if self.archive is None else None,
+            mirror=self.mirror,
             priority=priority,
             hard=self.hard,
-            flip=self.flip if self.archive is None else 0,
+            flip=self.flip,
             capture=self.execution["replay_cuda_graph"],
-            reserve=self.archive is not None,
         )
 
     @property
@@ -195,19 +174,9 @@ class TrackingMethod:
 
     def windows(self) -> dict[str, torch.Tensor]:
         """Select intact rows before augmentation and measured-data statistics."""
-        windows = self._windows()
-        if self.archive is not None:
-            # Graph outputs are reused on replay. Do not remove the captured
-            # lookup from the original mapping or mutate the lookup itself.
-            windows = windows.copy()
-            self.archive.mix(windows, available=windows.pop("uniform_rows", None))
-            if self.flip:
-                self.mirror.augment(windows, self.flip)
-        return windows
+        return self._windows()
 
-    def update_rates(
-        self, schedule: OnlineModelBasedSchedule, *, boost: float = 1.0
-    ) -> None:
+    def update_rates(self, schedule: OnlineModelBasedSchedule) -> None:
         """Use one explicit time base for the cosine and optional actor multiplier."""
         cfg = self.cfg["lr_schedule"]
         for phase in cfg["phases"]:
@@ -225,4 +194,4 @@ class TrackingMethod:
             rates = self._initial_rates[name]
             multiplier = actor if name == "actor" else base
             for group, lr in zip(optimizer.param_groups, rates, strict=True):
-                group["lr"] = lr * multiplier * boost
+                group["lr"] = lr * multiplier

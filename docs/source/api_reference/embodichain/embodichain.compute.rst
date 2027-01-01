@@ -285,16 +285,13 @@ loading a dataset, task deployment or conversion pipeline.
 root-origin state. It supports fixed, revolute, continuous and prismatic
 joints, batches arbitrary leading tensor axes, and preserves input derivatives.
 The outputs include link-origin velocities. Callers handle any simulator
-center-of-mass velocity conversion. Use ``TreeKinematics.moving_origins`` for
-root-relative origins and velocities of movable links. It takes local angular
-velocity and joint coordinates and rates in model order. Prismatic joints
-retain their contribution to the velocity of their own origin.
+center-of-mass velocity conversion. ``TreeKinematics.moving_origins`` returns
+positions and velocities in root axes, ordered by ``moving_link_names[1:]``.
+Velocities include base rotation and exclude base translation.
 
-Torch is the default. Pass ``use_warp=True`` to request FP32 CUDA
-propagation and first-order derivatives on supported batch shapes.
-Warm up the tree on the target stream before CUDA graph capture.
-Prismatic chains, unsupported shapes and compiled calls retain the Torch
-path. Higher derivatives use differentiable Torch operations.
+Torch is the default. Pass ``use_warp=True`` to enable FP32 CUDA propagation
+and first-order derivatives on supported batches. Warm up before CUDA graph
+capture. Prismatic chains, compiled calls and higher derivatives use Torch.
 
 ``heading_kinematic_features`` combines root height and orientation, local
 velocities, joint state, and link-origin positions and velocities using an

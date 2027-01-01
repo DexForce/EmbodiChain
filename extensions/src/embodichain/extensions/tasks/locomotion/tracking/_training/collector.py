@@ -2,7 +2,7 @@
 # Copyright (c) 2021-2026 DexForce Technology Co., Ltd.
 # SPDX-License-Identifier: Apache-2.0
 
-"""Measure detached transitions with live or frozen actors and preserve terminal rows."""
+"""Measure detached transitions with live or EMA actors and preserve terminal rows."""
 
 from __future__ import annotations
 
@@ -11,7 +11,7 @@ from typing import TYPE_CHECKING, Any
 
 import torch
 
-from .._world import measure, publish, sample_transition
+from .._world import measure
 
 if TYPE_CHECKING:
     from embodichain.extensions.models.dynamics.rwm import TransitionReplay
@@ -19,7 +19,6 @@ if TYPE_CHECKING:
         MotionTrackingPolicy,
     )
     from ..motion_tracking import MotionTrackingEnv
-    from .learning.execution import CyclePipeline
 
 __all__: list[str] = []
 
@@ -48,7 +47,6 @@ class TrackingCollector:
         self.generator = generator
         self.tied = tied
         self.actions = actions
-        self.cycles: CyclePipeline | None = None
         self.invalid_transitions = 0
         self.latest_collection: dict[str, torch.Tensor | int] = {}
 
@@ -58,39 +56,23 @@ class TrackingCollector:
         # Physical data are copied into replay before the next learning phase.
         if self.compile_mode is not None:
             torch.compiler.cudagraph_mark_step_begin()
-        cycles = self.cycles
-        if cycles and cycles.pending:
-            obs, before, step = cycles.pending[0]
-        else:
-            before = self.env.capture_transition_start()
-            obs = self.env.policy_observation()
-            step = None
+        before = self.env.capture_transition_start()
+        obs = self.env.policy_observation()
         self.policy.update_actor_normalization(obs)
         if self.tied is not None:
             self.tied.normalize(self.policy.actor)
-        if step is None:
-            # Keep the same actor even when a durable boundary blocked prefetch.
-            deferred = cycles is not None and cycles.deferred > 0
-            actor = cycles.actor if deferred else self.policy.actor
-            action = actor(obs)
-            if self.actions is not None:
-                action = self.actions(obs, action)
-            step = measure(
-                self.env,
-                self.replay,
-                before,
-                action,
-                self.exploration,
-                self.generator,
-                before_publish=before_publish,
-            )
-            if deferred:
-                cycles.deferred -= 1
-        else:
-            if before_publish is not None:
-                before_publish()
-            publish(self.replay, before, step)
-            cycles.pending.popleft()
+        action = self.policy.actor(obs)
+        if self.actions is not None:
+            action = self.actions(obs, action)
+        step = measure(
+            self.env,
+            self.replay,
+            before,
+            action,
+            self.exploration,
+            self.generator,
+            before_publish=before_publish,
+        )
         self.invalid_transitions += int((~step.extras["usable"]).sum())
         self.latest_collection = {
             "step_reward": step.reward.mean(),
@@ -98,27 +80,3 @@ class TrackingCollector:
             "invalid_transitions": self.invalid_transitions,
         }
         return self.env.num_envs
-
-    @torch.no_grad()
-    def prefetch(self, cycles: CyclePipeline, count: int) -> None:
-        """Advance only the physical environment. No replay or learner writes."""
-        for _ in range(count):
-            before = self.env.capture_transition_start()
-            obs = self.env.policy_observation()
-            step = sample_transition(
-                self.env,
-                before,
-                cycles.actor(obs),
-                self.exploration,
-                self.generator,
-            )
-            # Gym and action managers can reuse buffers on the next step.
-            # Keep the packed states and copy all borrowed output vectors.
-            step = step._replace(
-                control=step.control.clone(),
-                policy_action=step.policy_action.clone(),
-                reward=step.reward.clone(),
-                terminated=step.terminated.clone(),
-                truncated=step.truncated.clone(),
-            )
-            cycles.pending.append((obs, before, step))

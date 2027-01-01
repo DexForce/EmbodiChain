@@ -170,6 +170,11 @@ def test_normuon_whitens_only_live_inputs_and_restores_the_refresh_schedule() ->
     other, resumed = setup()
     other.load_state_dict(model.state_dict())
     saved = deepcopy(optimizer.state_dict())
+    bad = deepcopy(saved)
+    first = bad["param_groups"][0]["params"][0]
+    bad["state"][first]["input_factor"][0, 0] = float("nan")
+    with pytest.raises(ValueError, match="input_factor"):
+        validate_parameter_groups(resumed, bad)
     validate_parameter_groups(resumed, saved)
     resumed.load_state_dict(saved)
     for _ in range(9):

@@ -164,17 +164,9 @@ class TreeKinematics:
         self.link_names = tuple(names)
         self._link_depths = tuple(depth)
         # The policy joint order need not match movable child-link traversal.
-        self.moving_joint_indices = tuple(
-            j for j in joint_ids if j < len(self.joint_names)
-        )
-        self.moving_link_names = tuple(
-            [names[0]]
-            + [
-                names[i]
-                for i, j in enumerate(joint_ids[1:], 1)
-                if j < len(self.joint_names)
-            ]
-        )
+        moving = [i for i, j in enumerate(joint_ids) if j < len(self.joint_names)]
+        self.moving_joint_indices = tuple(joint_ids[i] for i in moving)
+        self.moving_link_names = (names[0], *(names[i] for i in moving))
         self.position_limits = torch.tensor(
             [limits[n] for n in self.joint_names], device=self.device, dtype=dtype
         )
@@ -185,17 +177,15 @@ class TreeKinematics:
         )
         axes_tensor = torch.tensor(axes, device=self.device, dtype=dtype)
         norms = axes_tensor.norm(dim=-1, keepdim=True)
-        if any(
-            j < len(self.joint_names) and float(norms[i]) == 0
-            for i, j in enumerate(joint_ids)
-        ):
+        moving_ids = torch.tensor(moving, device=self.device)
+        if (norms[moving_ids] == 0).any():
             raise ValueError("Movable joint axes must be nonzero")
-        self._axes = axes_tensor / norms.clamp_min(1e-12)
+        unit_axes = axes_tensor / norms.clamp_min(1e-12)
         slide = torch.tensor(slides, device=self.device, dtype=dtype)
         self._revolute = 1 - slide
         self._joint_ids = torch.tensor(joint_ids, device=self.device, dtype=torch.long)
-        parent_axes = (self._rotations @ self._axes.unsqueeze(-1)).squeeze(-1)
-        x, y, z = self._axes.unbind(-1)
+        parent_axes = (self._rotations @ unit_axes.unsqueeze(-1)).squeeze(-1)
+        x, y, z = unit_axes.unbind(-1)
         zero = torch.zeros_like(x)
         self._axis_skew = torch.stack(
             (zero, -z, y, z, zero, -x, -y, x, zero), -1
@@ -242,9 +232,7 @@ class TreeKinematics:
             [level_order.index(i) for i in range(len(names))], device=self.device
         )
 
-        self._moving_order = self._link_order[
-            self.link_indices(self.moving_link_names[1:])
-        ]
+        self._moving_order = self._link_order[moving_ids]
         # Revolute joints affect only descendant origins. Group the nonterminal
         # levels before capture so their backward pass needs a single scatter.
         self._origin_widths = (

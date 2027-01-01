@@ -6,7 +6,6 @@
 
 from __future__ import annotations
 
-from copy import deepcopy
 from types import SimpleNamespace
 
 import numpy as np
@@ -134,7 +133,7 @@ def test_pre_exam_limits_successors_and_stops_at_the_boundary(env):
         ScreenCfg(segment=100, prefix_steps=300)
 
 
-def test_pre_exam_runs_only_at_publication_and_reports_full_table(env):
+def test_pre_exam_runs_on_schedule_and_preserves_unvisited_predictions(env):
     from embodichain.data_pipeline.datasets.motion import MotionStartSampler
     from embodichain.extensions.tasks.locomotion.tracking._components import MethodCfg
     from embodichain.extensions.tasks.locomotion.tracking._curriculum import (
@@ -151,7 +150,6 @@ def test_pre_exam_runs_only_at_publication_and_reports_full_table(env):
         4,
         torch.Generator().manual_seed(97),
         profile="test",
-        history_shape=(2, env.task.observation_dim),
     )
     method = MethodCfg(
         screen=ScreenCfg(
@@ -165,29 +163,18 @@ def test_pre_exam_runs_only_at_publication_and_reports_full_table(env):
         ),
         starts=StartCfg(exam_share=0.9),
     )
-    practice = Practice(
-        dict(
-            method=method.to_dict(),
-            collections=6000,
-            updates_per_collect=1,
-            seed=0,
-            horizon=2,
-            paired_ablation=False,
-        ),
-        env,
-    )
+    practice = Practice(dict(method=method.to_dict(), seed=0, horizon=2), env)
     model = _LevelRobot()
 
-    def after(step, pending=0):
+    def after(step):
         return practice.after(
             step,
             skipped=False,
-            pending=pending,
             select=lambda source: {"ema": lambda x: torch.zeros_like(x[:, :1])}[source],
             model=model,
         )
 
-    assert after(1999) is None and after(2000, pending=1) is None
+    assert after(1999) is None
     full = after(2000)
     assert full["screened_clips"] == 3 and full["predicted_failures"] == 1
     assert after(2499) is None
@@ -195,7 +182,8 @@ def test_pre_exam_runs_only_at_publication_and_reports_full_table(env):
     # following two rotations can include the remaining clip.
     counts = [after(step)["screened_clips"] for step in (2500, 3000)]
     assert min(counts) == 2
-    assert practice.starts.risk.tolist() == [0.75, 1.0, 0.25]
+    predictions = env.curriculum.state_dict()["buffers"]["exam_prediction"]
+    assert predictions.tolist() == [0.75, 1.0, 0.25]
 
 
 def test_screen_bounds_initial_pose_and_history_but_keeps_raw_targets(env):
@@ -321,86 +309,6 @@ def _starts(env, frames):
     )
 
 
-def test_directional_starts_keep_measured_rows_and_respect_clip_ends(env):
-    # One backward window and one sideways one. Row 6 must never look
-    # into the following clip, even if that would create an ideal window.
-    pos = np.zeros((14, 8), np.float32)
-    pos[:, 6] = 1
-    pos[2, 0] = -1
-    pos[9, 1] = 1
-    pos[6, 0] = 2
-    env.motion = MotionLibrary(
-        pos, np.zeros((14, 7), np.float32), [7, 5, 2], ["a", "b", "c"], ["j"], 50
-    )
-    cfg = StartCfg(backward_share=0.25, lateral_share=0.25).to_dict()
-    starts = ActorStarts(env, cfg, seed=12, horizon=2)
-    original = [0, 7, 6, 6, 6, 6, 6, 6]
-    draw = starts.mix(_starts(env, original), 0)
-    assert draw.frame.tolist() == [0, 7, 6, 6, 0, 0, 7, 7]
-    for field in ("history", "previous_action", "state", "context"):
-        value = getattr(draw, field).flatten(1)
-        torch.testing.assert_close(value, draw.frame[:, None].float().expand_as(value))
-    sample = _starts(env, original)
-    sample.valid[0] = False
-    assert starts.mix(sample, 0).frame.tolist() == [0, 7, 6, 6, 6, 6, 7, 7]
-    with pytest.raises(ValueError, match="start shares"):
-        StartCfg(memory_share=0.8, backward_share=0.15, lateral_share=0.1)
-
-
-def test_paired_direction_draws_preserve_other_sources_and_resume(env):
-    from embodichain.extensions.tasks.locomotion.tracking._components import MethodCfg
-    from embodichain.extensions.tasks.locomotion.tracking._training.practice import (
-        Practice,
-    )
-
-    pos = np.zeros((14, 8), np.float32)
-    pos[:, 6] = 1
-    pos[2:4, 0], pos[9:11, 1] = -1, 1
-    env.motion = MotionLibrary(
-        pos, np.zeros((14, 7), np.float32), [7, 5, 2], ["a", "b", "c"], ["j"], 50
-    )
-    env.curriculum = None
-
-    def sampler(backward, *, lateral=0.125, seed=12):
-        cfg = StartCfg(
-            memory_share=0.125,
-            priority_share=0.125,
-            backward_share=backward,
-            lateral_share=lateral,
-        )
-        workflow = dict(
-            method=MethodCfg(starts=cfg).to_dict(),
-            paired_ablation=True,
-            seed=seed,
-            horizon=2,
-            collections=100,
-            updates_per_collect=1,
-        )
-        return Practice(workflow, env).starts
-
-    plain, baseline, mixed = sampler(0.0, lateral=0), sampler(0.0), sampler(0.25)
-    for frames in ([4, 10, 12, 7], [0, 1, 7, 8]):
-        # First batch has no backward window. Either way, only its reserved
-        # slots can differ; practice and lateral draws must stay paired.
-        original, a, b = [
-            s.mix(_starts(env, frames * 8), 0).frame for s in (plain, baseline, mixed)
-        ]
-        assert torch.equal(original[:28], a[:28])
-        assert torch.equal(a[:20], b[:20]) and torch.equal(a[28:], b[28:])
-        assert torch.equal(plain.rng.get_state(), mixed.rng.get_state())
-    assert set(b[20:28].tolist()) <= {0, 1}
-    saved = mixed.state_dict()
-    restored = sampler(0.25, seed=99)
-    with pytest.raises(ValueError, match="directional sampling stream"):
-        restored.load_state_dict(plain.state_dict())
-    restored.load_state_dict(saved)
-    for step in range(1, 4):
-        a, b = [
-            s.mix(_starts(env, [0, 1, 7, 8] * 8), step).frame for s in (mixed, restored)
-        ]
-        assert torch.equal(a, b)
-
-
 def test_exam_weights_track_active_worlds_without_caching_old_origins(env):
     env.curriculum = SimpleNamespace(exam_mask=torch.tensor([False, True, True]))
     starts = ActorStarts(
@@ -416,34 +324,10 @@ def test_exam_weights_track_active_worlds_without_caching_old_origins(env):
     )
     env.curriculum.exam_mask.fill_(True)
     assert torch.equal(starts.replay_weights(4), torch.ones(3))
-    assert not starts.state_dict()["banks"]
 
 
-def test_actor_start_resume_restores_draws_and_rejects_wrong_frame_ownership(env):
-    cfg = StartCfg(memory_share=0.5, priority_share=0.5).to_dict()
-    starts = ActorStarts(env, cfg, seed=8, horizon=4)
-    starts.risk[1] = 100
-    starts.mix(_starts(env, [1, 7, 12]), updates=0)
-    saved = deepcopy(starts.state_dict())
-    restored = ActorStarts(env, cfg, seed=42, horizon=4)
-    restored.load_state_dict(saved)
-    for _ in range(3):
-        actual = restored.mix(_starts(env, [0] * 16), updates=1)
-        expected = starts.mix(_starts(env, [0] * 16), updates=1)
-        assert actual.frame.tolist() == expected.frame.tolist()
-        assert actual.frame[8:].tolist() == [7] * 8
-    for frame in (6, 7):
-        saved["banks"]["memory"]["frames"][0] = frame
-        with pytest.raises(ValueError, match="ownership"):
-            restored.load_state_dict(saved)
-    saved["risk"][0] = torch.nan
-    with pytest.raises(ValueError, match="risk"):
-        restored.load_state_dict(saved)
-
-
-def test_nominal_stream_burns_once_resets_and_resumes_without_polluting_memory(env):
+def test_nominal_stream_burns_once_resets_and_resumes(env):
     cfg = StartCfg(
-        memory_share=0.25,
         deployment_share=0.25,
         deployment_start=3,
         deployment_worlds=64,
@@ -465,7 +349,6 @@ def test_nominal_stream_burns_once_resets_and_resumes_without_polluting_memory(e
     assert 3 in row.frame and not (set(row.frame.tolist()) & {8, 9, 10, 11, 13})
     assert (first.frame[:24] == 0).all()
     assert (env.motion.remaining(first.frame[24:]) >= 2).all()
-    assert starts.state_dict()["banks"]["memory"]["frames"].tolist() == [0]
     saved = starts.state_dict()
     restored = build(9)
     restored.load_state_dict(saved)
@@ -496,12 +379,3 @@ def test_deployment_short_tails_and_nonfinite_steps_keep_measured_starts(env):
     assert sample.frame.tolist() == [2] * 8
     assert torch.isfinite(starts.deployment.current.state).all()
     assert set(starts.deployment.current.frame.tolist()) <= {0, 7, 12}
-
-
-def test_memory_balances_populated_sources_instead_of_clip_counts(env):
-    cfg = StartCfg(memory_share=1, balance_sources=True).to_dict()
-    starts = ActorStarts(
-        env, cfg, seed=3, horizon=2, source_ids=torch.tensor([0, 0, 1])
-    )
-    frames = starts.mix(_starts(env, [0, 7, 12] * 2048), updates=1).frame
-    assert (frames == 12).float().mean().item() == pytest.approx(0.5, abs=0.03)

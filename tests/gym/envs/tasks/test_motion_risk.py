@@ -85,11 +85,10 @@ def _kinematics() -> TreeKinematics:
 def _course(m: MotionLibrary, rows: int, **options) -> MotionCurriculum:
     return MotionCurriculum(
         MotionStartSampler(m),
-        CurriculumCfg(kind="review", reverse_share=0, carry_slots=0, **options),
+        CurriculumCfg(kind="review", **options),
         rows,
         torch.Generator().manual_seed(848),
         profile="custom",
-        history_shape=(1, 2),
         kinematics=_kinematics(),
         clearance={
             "left_leg": [("base", "a", 0.05)],
@@ -170,10 +169,6 @@ def test_delayed_review_includes_real_near_misses():
         zero,
         ~zero,
         torch.full((32,), 0.95),
-        state={},
-        action=torch.empty(0),
-        context=torch.empty(0),
-        history=torch.empty(0),
     )
     assert c.near.sum() > 0 and c.falls.sum() == 0
     c.sample(ids)
@@ -222,7 +217,6 @@ def test_schema9_legacy_course_resumes_without_new_reset_controls(kind: str):
             8,
             torch.Generator().manual_seed(7),
             profile="custom",
-            history_shape=(1, 2),
         )
 
     original, resumed = create(), create()

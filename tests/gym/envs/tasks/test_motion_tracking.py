@@ -400,6 +400,110 @@ def test_initial_separation_preserves_clear_rows_and_unrelated_joints(device):
         torch.testing.assert_close(actual, expected, atol=0, rtol=0)
 
 
+@pytest.mark.parametrize("device", ["cpu", pytest.param("cuda", marks=pytest.mark.gpu)])
+def test_sparse_reset_padding_keeps_other_worlds_and_random_stream(device):
+    if device == "cuda" and not torch.cuda.is_available():
+        pytest.skip("CUDA unavailable")
+
+    from copy import copy
+    from embodichain.extensions.tasks.locomotion.tracking.motion_tracking import (
+        MotionTrackingEnv,
+    )
+
+    class Env(SimpleNamespace):
+        _actor_cache = None
+        _capture_reset_graph = MotionTrackingEnv._capture_reset_graph
+        _padded_reset_rows = MotionTrackingEnv._padded_reset_rows
+        policy_observation = MotionTrackingEnv.policy_observation
+        _reset_rows = MotionTrackingEnv._reset_rows
+        _reset_views = MotionTrackingEnv._reset_views
+        _refresh = MotionTrackingEnv._refresh
+
+    fixture = Path(__file__).parents[3] / "fixtures/kinematics/seven_dof.urdf"
+    names = [f"j{i}" for i in range(7)]
+    kin = TreeKinematics(fixture.read_text(), names, device=device)
+    task = MotionTrackingTask(
+        kin,
+        torch.zeros(7, device=device),
+        torch.ones(7, device=device),
+        kin.position_limits,
+        torch.ones(7, device=device),
+        ["link6", "base"],
+        MotionTrackingCfg(actor_body_errors=True),
+        reference_orientation_history=True,
+    )
+    pos = torch.zeros(12, 14)
+    pos[:, 6] = 1
+    pos[:, 7:] = torch.arange(12)[:, None] / 12
+    motion = MotionLibrary(
+        pos,
+        torch.zeros(12, 13),
+        [6, 6],
+        ["a", "b"],
+        names,
+        50,
+        device=device,
+        compact=True,
+    )
+    ids = torch.arange(6, device=device)
+    measured = motion.frame(ids)
+
+    @torch.no_grad()
+    def refresh(padded):
+        gen = torch.Generator(device=device).manual_seed(43)
+        env = Env(
+            motion_cfg=SimpleNamespace(observation_noise=True),
+            task=task,
+            motion=motion,
+            motion_frame=ids.clone(),
+            position_action=SimpleNamespace(
+                history_actions=measured["q"], position_bias=-measured["q"]
+            ),
+            _history=torch.zeros(6, 2, task.observation_dim, device=device),
+            _goal=torch.zeros(6, task.goal_dim, device=device),
+            _critic_goal=torch.zeros(6, task.critic_goal_dim, device=device),
+            _features=torch.zeros(6, task.feature_dim, device=device),
+            _task_features=task.critic_features,
+            _reset_slots=ids[:4],
+            _reset_graph=None,
+            curriculum=None,
+            get_generator=lambda _: gen,
+            device=motion.device,
+        )
+        if padded and device == "cuda":
+            env._capture_reset_graph(ids[:4], measured)
+        elif padded:
+            env._reset_task = task
+            env._reset_heading = task.cfg.reference_heading_preview
+            env._reset_graph = env._reset_views
+        policies = []
+        for rows in (ids, ids[[5, 2]], ids[:1], ids[[1, 3, 4]], ids[[3, 0]]):
+            env.motion_frame.add_(1)
+            env._refresh(rows, state=measured, reset_history=True)
+            # A restored history can differ from the initial reset view.
+            env._history[rows, -1, 0] += 0.25
+            policies.append(env.policy_observation())
+        # A different task can have the same tensor widths. Refill the
+        # actor cache, then patch a row that must use the new rest pose.
+        env.task = copy(task)
+        env.task.resting_position = task.resting_position + 0.25
+        env.policy_observation()
+        env._refresh(ids[:1], state=measured, reset_history=True)
+        policies.append(env.policy_observation())
+        if padded and device == "cuda":
+            assert env._reset_graph.is_captured
+        return (
+            policies,
+            env._history,
+            env._goal,
+            env._critic_goal,
+            env._features,
+            gen.get_state(),
+        )
+
+    torch.testing.assert_close(refresh(True), refresh(False), atol=0, rtol=0)
+
+
 def test_tracking_diagnostics_distinguish_alignment_and_failure_conditions():
     task, ref = task_and_state()
     state = {k: v.clone() for k, v in ref.items()}

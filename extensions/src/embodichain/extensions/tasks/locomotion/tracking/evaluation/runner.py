@@ -28,8 +28,8 @@ import torch
 
 from .._deployment import deployment_options
 from .._storage.checkpoint import load_evaluation_state
-from .rollout import load_scored_checkpoint
 from .._storage.identity import training_digest, training_motion, wm_source_digests
+from .rollout import load_scored_checkpoint
 
 __all__ = ["evaluate", "main"]
 
@@ -137,7 +137,13 @@ def evaluate(
     output.parent.mkdir(parents=True, exist_ok=True)
     if trajectories:
         trajectories.parent.mkdir(parents=True, exist_ok=True)
-    args = dict(
+    from .physical import evaluate as evaluate_physical
+
+    report = evaluate_physical(
+        checkpoint,
+        output,
+        num_envs=num_envs,
+        expected_motion=expected_motion,
         state=state,
         trajectories=trajectories,
         quaternion_order=quaternion_order,
@@ -146,13 +152,6 @@ def evaluate(
         mode=mode,
         max_steps=max_steps,
     )
-    from .physical import evaluate as evaluate_physical
-
-    report = evaluate_physical(
-        checkpoint, output, num_envs=num_envs, expected_motion=expected_motion, **args
-    )
-    # A cap limits the horizon of an in-training validation, not its split.
-    # Only paired, full-archive reports qualify as final generalization.
     if heldout is not None:
         report["evaluation_role"] = "generalization"
         from .metrics import by_source
@@ -174,7 +173,9 @@ def evaluate(
     else:
         report["evaluation_role"] = "validation"
     if reference_policy is not None:
-        report["reference_policy"] = reference_policy
+        report.update(
+            reference_policy=reference_policy, iteration=None, actor_source="reference"
+        )
     else:
         report["training"] = dict(
             method=state["method"],
@@ -182,15 +183,11 @@ def evaluate(
             seed=state["config"]["workflow"]["seed"],
             recipe_sha256=training_digest(state["identity"]),
         )
-    report["iteration"] = (
-        None if reference_policy is not None else state["schedule"]["iterations"]
-    )
+        report["iteration"] = state["schedule"]["iterations"]
+        report["actor_source"] = state["actor_source"]
     report["identity"]["simulation"] = gym["physics_config"]
     report["checkpoint"] = str(checkpoint)
     report["checkpoint_sha256"] = digest
-    report["actor_source"] = (
-        "reference" if reference_policy is not None else state["actor_source"]
-    )
     output.write_text(json.dumps(report, indent=2, allow_nan=False) + "\n")
     return report
 

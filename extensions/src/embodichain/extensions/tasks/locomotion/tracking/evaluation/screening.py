@@ -7,7 +7,6 @@
 from __future__ import annotations
 
 import argparse
-from copy import deepcopy
 from functools import partial
 import json
 from pathlib import Path
@@ -19,7 +18,12 @@ from embodichain.data_pipeline.datasets.motion import MotionCorpus
 from .._components import ScreenCfg
 from .._screen import MotionScreen
 from .._storage.checkpoint import load_evaluation_state
-from .._storage.identity import identity, verify_deployment
+from .._storage.identity import (
+    identity,
+    training_motion,
+    verify_deployment,
+    verify_motion,
+)
 from .._world import build_measured_env, build_model
 from .physical import prepare_evaluation
 from .rollout import load_policy, load_scored_checkpoint
@@ -59,30 +63,22 @@ def screen_checkpoint(
     )
     if state["purpose"] != "training":
         raise ValueError("Screening requires a full training checkpoint with dynamics")
-    gym, flow = deepcopy(state["gym_config"]), deepcopy(state["config"]["workflow"])
-    opts = prepare_evaluation(gym)
-    if start_gap is not None:
-        opts["start_gap"] = start_gap
+    gym, flow = state["gym_config"], state["config"]["workflow"]
+    prepare_evaluation(gym, start_gap=start_gap)
     gym["num_envs"] = 1
-    flow.update(tf32=False, kind="test")
-    flow["execution"]["compile_mode"] = None
     corpus = MotionCorpus(Path(flow["corpus"])) if flow.get("corpus") else None
     digest = state["identity"].get("corpus_digest")
     if (corpus.digest if corpus else None) != digest:
         raise ValueError("Screening requires the original training corpus")
-    env = build_measured_env(gym, flow)
+    env = build_measured_env(gym, dict(flow, tf32=False))
     try:
         verify_deployment(state, identity(env))
         m = env.motion
-        training = state["identity"]["motion"]
-        if m.content_digest != training["content_digest"] or tuple(m.names) != tuple(
-            training["names"]
-        ):
-            raise ValueError("Screening cannot substitute evaluation clips")
+        verify_motion(m, training_motion(state))
         groups = m.names
         if corpus:
             corpus.train.verify(m.content_digest, m.names)
-            groups = list(zip(corpus.train.sources, corpus.train.groups, strict=True))
+            groups = zip(corpus.train.sources, corpus.train.groups, strict=True)
         policy = load_policy(env, state["policy"])
         policy.cfg.amp_bfloat16 = False
         model = build_model(env, flow["method"]["world_model"])
@@ -188,4 +184,4 @@ def main() -> None:
             ),
         )
     args.output.parent.mkdir(parents=True, exist_ok=True)
-    args.output.write_text(json.dumps(result, indent=2, allow_nan=False) + chr(10))
+    args.output.write_text(json.dumps(result, indent=2, allow_nan=False) + "\n")

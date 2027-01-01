@@ -59,7 +59,7 @@ from .._storage.metadata import write_run_metadata
 __all__ = ["prepare_evaluation", "score"]
 
 
-def prepare_evaluation(gym: dict) -> dict:
+def prepare_evaluation(gym: dict, *, start_gap: float | None = None) -> dict:
     """Disable all training perturbations before creating managers or drawing resets."""
     options = deployment_options(gym)
     options.update(
@@ -74,6 +74,8 @@ def prepare_evaluation(gym: dict) -> dict:
         fixed_clip_assignment=False,
         sampler={},
     )
+    if start_gap is not None:
+        options["start_gap"] = start_gap
     gym["max_episode_steps"] = 2**31 - 1
     return options
 
@@ -121,9 +123,7 @@ def evaluate(
         else wp.DeterministicMode.NOT_GUARANTEED
     )
     gym = state["gym_config"]
-    options = prepare_evaluation(gym)
-    if start_gap is not None:
-        options["start_gap"] = start_gap
+    options = prepare_evaluation(gym, start_gap=start_gap)
     if quaternion_order is not None:
         options["quaternion_order"] = quaternion_order
     # Bound parallelism for large catalogs. The scorer visits all batches.
@@ -211,12 +211,12 @@ def _rollout(
     policy: torch.nn.Module,
     jobs: list[tuple[int, int]],
     *,
-    proxies: ContactProxies | None = None,
-    challenge: bool = False,
+    proxies: ContactProxies | None,
     capture: bool = False,
     seed: int | None = None,
 ) -> tuple:
-    """Measure each reference prefix once, including the last usable pre-reset state."""
+    """Measure full metrics for clips or just pass/fail for challenge windows."""
+    challenge = proxies is None
     count = len(jobs)
     starts, lengths = zip(*jobs)
     pad = env.num_envs - count
@@ -233,12 +233,13 @@ def _rollout(
     horizon = max(lengths) - 1
     states = actions = None
     sums = reasons = drift = None
-    if not challenge:
+    if proxies is not None:
         # Reuse the per-step FK errors computed by the reward. Keep only a bounded
         # slab of root displacements on the GPU for the overlapping drift windows.
         initial = env.read_state()
-        terminal = {key: initial[key].clone() for key in ("pos", "rot")}
-        sums = env.rest.new_zeros(len(env.task.reward_names[:6]), env.num_envs)
+        terminal = {key: initial[key] for key in ("pos", "rot")}
+        error_keys = env.task.reward_names[:6]
+        sums = env.rest.new_zeros(len(error_keys), env.num_envs)
         slab = env.rest.new_empty(min(horizon + 1, 256), count, 3)
         slab[0] = (initial["pos"] - env.motion.frame(frames)["pos"])[:count]
         drift = torch.empty(horizon + 1, count, 3, dtype=torch.float32, device="cpu")
@@ -253,20 +254,18 @@ def _rollout(
         nonlocal obs, pending, copied
         obs, reward, terminated, truncated, info = env.step(action)
         tr = info["transition"]
+        usable = active & tr["usable"]
+        ended = active & terminated
         invalid.logical_or_(active & ~tr["usable"])
-        failed.logical_or_(active & terminated)
-        measured.add_(active & tr["usable"])
+        failed.logical_or_(ended)
+        measured.add_(usable)
         total.add_(torch.where(active, reward, 0))
-        if not challenge:
-            errors = torch.stack(
-                [tr["tracking_errors"][k] for k in env.task.reward_names[:6]]
-            )
-            usable = active & tr["usable"]
+        if proxies is not None:
+            errors = torch.stack([tr["tracking_errors"][k] for k in error_keys])
             sums.add_(torch.where(usable, errors, 0))
-            if proxies is not None:
-                proxies.add(usable)
+            proxies.add(usable)
             for key, value in terminal.items():
-                mask = (active & terminated).view(-1, *([1] * (value.ndim - 1)))
+                mask = ended.view(-1, *([1] * (value.ndim - 1)))
                 torch.where(mask, tr["state"][key], value, out=value)
             slab[pending] = (tr["state"]["pos"] - tr["reference_pos"])[:count]
             pending += 1
@@ -287,7 +286,7 @@ def _rollout(
     finally:
         if proxies is not None:
             env.task.observe_links = None
-    if not challenge:
+    if proxies is not None:
         if pending:
             drift[copied : copied + pending].copy_(slab[:pending])
         final = env.motion.frame(frames + measured)
@@ -419,7 +418,7 @@ def score(
     successes = []
     for off in range(0, len(trials), env.num_envs):
         _, failed, invalid, *_ = _rollout(
-            env, policy, trials[off : off + env.num_envs], challenge=True
+            env, policy, trials[off : off + env.num_envs], proxies=None
         )
         if any(invalid):
             raise FloatingPointError(

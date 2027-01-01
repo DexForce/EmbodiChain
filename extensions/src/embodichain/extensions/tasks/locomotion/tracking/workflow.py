@@ -78,7 +78,7 @@ def _prepare(
     validate_recipe(recipe, resolved.gym)
     rate = flow["updates_per_collect"]
     if updates is not None:
-        target = math.ceil((updates + flow.get("wm_only_cycles", 0)) / rate - 1e-12)
+        target = math.ceil(updates / rate - 1e-12)
     else:
         target = flow["collections"] if collections is None else collections
     if not 1 <= target <= flow["collections"]:
@@ -103,18 +103,9 @@ def train(
     clips: list[str] | None = None,
     quaternion_order: str | None = None,
     evaluate_final: bool | None = None,
-    max_wall_seconds: float | None = None,
-    started_at: float | None = None,
 ) -> dict[str, Any]:
     """Route a motion recipe and retain one writer for the lifetime of the run."""
     import fcntl
-
-    if started_at is None:
-        started_at = time.perf_counter()
-    if max_wall_seconds is not None and (
-        not math.isfinite(max_wall_seconds) or max_wall_seconds <= 0
-    ):
-        raise ValueError("Wall budget must be finite and positive")
 
     recipe = compose(config, config_path.absolute().parent)
     flow = recipe["workflow"]
@@ -172,12 +163,7 @@ def train(
                 learner = state["learner"] if "learner" in state else state["model"]
                 session.model.load_state_dict(learner["model"])
                 session.wm_source_digests = wm_source_digests(state, importing=True)
-            return session.run(
-                cap=eval_cap,
-                target=target,
-                started_at=started_at,
-                max_wall_seconds=max_wall_seconds,
-            )
+            return session.run(cap=eval_cap, target=target)
         finally:
             session.close()
 

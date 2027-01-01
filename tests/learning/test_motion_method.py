@@ -39,8 +39,8 @@ from embodichain.extensions.tasks.locomotion.tracking._training.learning.online 
 )
 
 
-def test_blink_phases_apply_to_named_soap_groups_after_resume() -> None:
-    """Changing the actor optimizer keeps both its encoder scale and critic phases."""
+def test_blink_phases_apply_to_all_optimizers_after_resume() -> None:
+    """The second Blink phase changes critic epochs and all three rates after resume."""
     config = compose(
         dict(
             trainer=dict(
@@ -52,7 +52,6 @@ def test_blink_phases_apply_to_named_soap_groups_after_resume() -> None:
                     muon=dict(
                         actor_encoder=False, actor_decoder=False, world_model=False
                     ),
-                    soap=dict(enabled=True),
                     augmentation=dict(mirror_fraction=0.0),
                 ),
             ),
@@ -101,25 +100,7 @@ def test_blink_phases_apply_to_named_soap_groups_after_resume() -> None:
         method.update_rates(clock)
         assert algorithm.cfg.critic_epochs == 5
     saved = deepcopy(algorithm.state_dict())
-    groups = saved["optimizer"]["param_groups"]
-    for name, group in zip(("encoder", "decoder"), groups, strict=True):
-        assert group["param_names"] == [
-            key
-            for key, _ in algorithm.policy.actor.named_parameters()
-            if key.startswith(name + ".")
-        ]
-
     restored, resumed = bind()
-    corrupt = deepcopy(saved)
-    corrupt["optimizer"]["param_groups"][0]["param_names"].reverse()
-    with pytest.raises(ValueError, match="layout"):
-        resumed.load_state_dict(corrupt)
-    for name, invalid in (("step", 1.5), ("variance", torch.zeros(1)), ("bases", {})):
-        corrupt = deepcopy(saved)
-        corrupt["optimizer"]["state"][groups[0]["params"][0]][name] = invalid
-        with pytest.raises(ValueError, match=f"SOAP {name}"):
-            resumed.load_state_dict(corrupt)
-    assert not resumed.optimizer.state
     resumed.load_state_dict(saved)
     torch.testing.assert_close(
         resumed.optimizer.state_dict()["state"],
@@ -131,7 +112,7 @@ def test_blink_phases_apply_to_named_soap_groups_after_resume() -> None:
         restored.update_rates(clock)
         assert resumed.cfg.critic_epochs == 1
     assert [g["lr"] for g in resumed.optimizer.param_groups] == pytest.approx(
-        [0.00064 * 0.3 * 0.1, 0.00064 * 0.3]
+        [0.00064 * 0.3]
     )
     assert resumed.critic_optimizer.param_groups[0]["lr"] == pytest.approx(0.0004 * 0.3)
     assert restored.optimizers["world_model"].param_groups[0]["lr"] == pytest.approx(

@@ -113,31 +113,20 @@ from the rotation-logarithm branch cut at pi.
 Fit a model to controlled accelerations and check multi-step predictions and
 action gradients with the [RWM fitting example](https://github.com/DexForce/EmbodiChain/tree/main/examples/learning/rwm).
 The [motion tracking workflow](../../task/locomotion/tracking.rst) fits a
-world model from measured simulator transitions. SuperMimic uses the kinematic model.
-BlinkMimic 2 and XMimic v2 use structured dynamics. XMimic v6
-adds body-frame increments and contact features. Custom recipes can enable
-semi-implicit integration and a body-position loss on tracked links.
-For complete windows, `workflow.execution.compile_fit` compiles prediction
-and scoring separately inside the fitting graph. Gradients span all predicted
-steps. All three robots share the same training and evaluation entry
-points. Frozen risk screening uses a saved policy and dynamics on training
-motions. Predictions may inform practice and actor starts. World-model
-fitting uses measured transitions only. See the
+world model from measured simulator transitions. SuperMimic uses kinematic
+dynamics. BlinkMimic 2 and XMimic v2 use structured dynamics. XMimic v6
+adds body-frame increments and contact features. Predictions can guide
+practice and supply policy starts. Only measured transitions enter
+world-model fitting. See the
 [motion tracking examples](https://github.com/DexForce/EmbodiChain/tree/main/examples/learning/motion_tracking).
 
 ### Computing action gradients
 
-The tracking trainer wraps each update in `model.first_order_updates()`.
-This lets the structured model use FP32 Warp kernels for body-frame integration
-and contact features on supported CUDA batches. The optimizer still sees
-the gradients of the entire prediction window. Graph capture must follow
-an eager warmup on the same device to use the fused path.
-
-Keep forward and backward outside that context for batched cotangents
-(`is_grads_batched=True`) and higher derivatives, for example when
-differentiating an action-gradient penalty.
-The default model path retains Torch's differentiable integration graph.
-The scope ends on exit and adds no state to saved weights.
+The trainer wraps forward and backward in `model.first_order_updates()`
+to enable FP32 Warp kernels for structured integration and contact features
+on supported CUDA batches. Warm up on the target device before graph capture.
+Use the default Torch path outside this scope for higher derivatives and
+batched cotangents (`is_grads_batched=True`). The scope adds no saved state.
 
 ### Run the controlled fitting example
 

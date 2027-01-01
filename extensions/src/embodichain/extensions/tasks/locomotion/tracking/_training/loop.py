@@ -47,8 +47,6 @@ class TrackingRun(Protocol):
     training_s: float
 
     @property
-    def pending_collections(self) -> int: ...
-    @property
     def index(self) -> int: ...
     def update(self) -> dict: ...
     def record_step(self, record: dict, stream: TextIO, *, final: bool) -> None: ...
@@ -109,19 +107,8 @@ def run_loop(
     initial_eval: bool = False,
     first_eval: int | None = None,
     prepare_online: Callable[[], None] | None = None,
-    started_at: float | None = None,
-    max_wall_seconds: float | None = None,
 ) -> dict[str, Any]:
     """Count physical collections independently of the policy update rate."""
-    started_at = time.perf_counter() if started_at is None else started_at
-    deadline = (
-        started_at + max_wall_seconds if max_wall_seconds is not None else math.inf
-    )
-    export_seconds = 0.0
-    # Timed hand-ins need one more complete collection and a durable policy.
-    # Track the recent slowest step, excluding occasional full-library screens.
-    step_reserve = 0.0
-    export_reserve = 3.0
     config = output / "configs" / "train.json"
     config.parent.mkdir(exist_ok=True)
     latest = output / "latest.pt"
@@ -145,13 +132,6 @@ def run_loop(
             train_config=config,
             latest_checkpoint=latest,
             best_checkpoint=best if best.is_file() else None,
-        )
-
-    def budget_spent() -> bool:
-        return (
-            max_wall_seconds is not None
-            and time.perf_counter() + max(5.0, 1.5 * step_reserve) + export_reserve
-            >= deadline
         )
 
     review = None
@@ -196,30 +176,17 @@ def run_loop(
                 training_s=session.training_s,
                 peak_allocated_mib=torch.cuda.max_memory_allocated() / 2**20,
             )
-            if max_wall_seconds is not None:
-                step_reserve = max(step_reserve * 0.99, min(elapsed, 5.0))
-            final = i == target or (not session.pending_collections and budget_spent())
-            session.record_step(record, stream, final=final)
+            session.record_step(record, stream, final=i == target)
             due = (
                 i == first_eval
                 or (eval_every and i % eval_every == 0)
-                or (evaluate_final and final)
+                or (evaluate_final and i == target)
             )
-            saved = due or final or (save_every and i % save_every == 0)
-            if saved:
+            if due or i == target or (save_every and i % save_every == 0):
                 # The evaluator can fail independently of the completed update.
                 stream.flush()
-                export_start = time.perf_counter()
-                save_weights(output / "last.pt", session.snapshot())
-                committed = time.perf_counter()
-                export_seconds = committed - started_at
-                export_reserve = max(export_reserve, 1.5 * (committed - export_start))
-                # A full training checkpoint can take many seconds to write. It
-                # remains available for resume but is not the policy hand-in.
                 save_progress()
-                if not final and budget_spent():
-                    final = True
-                    due = due or evaluate_final
+                save_weights(output / "last.pt", session.snapshot())
             if due:
                 report = session.evaluate(str(i), cap)
                 review = report["metrics"]
@@ -236,10 +203,6 @@ def run_loop(
                     save_weights(best, session.snapshot())
                     # Persist the new best score for subsequent resumes.
                     save_progress()
-            # Scoring or writing a periodic checkpoint may have consumed
-            # the remaining budget. Keep the committed policy in that case.
-            if final or (due and budget_spent()):
-                break
     result = {
         k: record[k]
         for k in (
@@ -254,13 +217,6 @@ def run_loop(
     }
     result.update(
         evaluation=review,
-        wall_seconds_to_export=export_seconds,
-        wall_budget_seconds=max_wall_seconds,
-        budget_overrun_seconds=(
-            max(0.0, export_seconds - max_wall_seconds)
-            if max_wall_seconds is not None
-            else None
-        ),
         run_dir=str(output),
         latest_checkpoint_path=str(latest),
         best_checkpoint_path=str(best) if best.is_file() else None,

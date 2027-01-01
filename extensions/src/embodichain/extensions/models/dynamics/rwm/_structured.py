@@ -12,14 +12,22 @@ import torch
 from torch import nn
 
 from embodichain.compute.kinematics import heading_rotation, matrix_product
+from embodichain.learning.models.normalizer import EmpiricalNormalizer
 from embodichain.utils import configclass
 
 from .kinematic import (
     KinematicWorldModel,
     KinematicWorldModelCfg,
     _Features,
+    integrate_heading_state,
 )
-from .robot_state import _body, _parts, robot_state_features
+from .robot_state import (
+    _body,
+    _parts,
+    integrate_robot_state,
+    robot_state_error,
+    robot_state_features,
+)
 
 __all__: list[str] = []
 
@@ -105,15 +113,6 @@ class StructuredModel(KinematicWorldModel):
 
     cfg: StructuredCfg
 
-    def _drift_weight(self) -> float:
-        # For n equal substeps and a linear velocity ramp the integrated
-        # velocity is v0 + (n+1)/(2n) * dv.
-        if self.cfg.semi_implicit is not None:
-            return self.cfg.semi_implicit
-        if self.cfg.substeps < 1:
-            raise ValueError("Expected positive substeps")
-        return 0.5 + 0.5 / self.cfg.substeps
-
     def _input_features(self) -> int:
         joints = len(self.cfg.joint_names)
         # Height, local position & velocity, proximity, velocity near ground and PD.
@@ -140,7 +139,18 @@ class StructuredModel(KinematicWorldModel):
             # drift. A recurrent score can already have contributed to state,
             # so folding those adjoints together would reassociate FP32 sums.
             return Step.apply(state, increment, self, state)
-        return super()._integrate(state, increment)
+        increment = self._correct(state, increment, 1.0)
+        if self.body_frame:
+            return integrate_robot_state(state, increment)
+        return integrate_heading_state(state, increment)
+
+    def state_error(
+        self, predicted: torch.Tensor, target: torch.Tensor
+    ) -> torch.Tensor:
+        """Measure errors in the same frame as the predicted increments."""
+        if self.body_frame:
+            return robot_state_error(predicted, target)
+        return super().state_error(predicted, target)
 
     def _network_features(
         self,
@@ -264,6 +274,12 @@ class StructuredModel(KinematicWorldModel):
             raise ValueError(
                 "Expected layer or rms normalization and positive substeps"
             )
+        # Average velocity for n equal substeps with a linear velocity ramp.
+        self.semi_implicit = 0.5 + 0.5 / self.cfg.substeps
+        self.increment_normalizer = EmpiricalNormalizer(
+            self.increment_dim, 1e-4, variance_epsilon=True
+        )
+
         layers = []
         width = self.input_dim
         for hidden in self.cfg.hidden_dims:
@@ -279,3 +295,34 @@ class StructuredModel(KinematicWorldModel):
         nn.init.zeros_(out.weight)
         nn.init.zeros_(out.bias)
         self.net = nn.Sequential(*layers, out)
+
+    def _correct(
+        self, state: torch.Tensor, delta: torch.Tensor, direction: float
+    ) -> torch.Tensor:
+        _, r, v, w, q, qd = _parts(state)
+        dp, dr, dv, dw, dq, dqd = delta.split(
+            (3, 3, 3, 3, q.shape[-1], q.shape[-1]), -1
+        )
+        a = self.semi_implicit
+        dt = direction * self.cfg.step_dt
+        return torch.cat(
+            (
+                dp
+                + dt
+                * (_body(r if self.body_frame else heading_rotation(r), v) + a * dv),
+                dr + dt * (_body(r, w) + a * dw),
+                dv,
+                dw,
+                dq + dt * (qd + a * dqd),
+                dqd,
+            ),
+            -1,
+        )
+
+    def _update_output(self, increment: torch.Tensor, state: torch.Tensor) -> None:
+        self.increment_normalizer.update(increment.reshape(-1, self.increment_dim))
+        super()._update_output(self._correct(state, increment, -1.0), state)
+
+    def error_scale(self) -> torch.Tensor:
+        """Scale the supervised error by full increments, not residuals."""
+        return self.increment_normalizer.scale

@@ -16,8 +16,7 @@
 
 """Measure steady-state CUDA stages of an online motion tracking recipe.
 
-Run separately from time-limited training. The window starts after a requested
-number of policy updates, including any earlier model-only cycles in warmup.
+The measurement window starts after a requested number of policy updates.
 """
 
 from __future__ import annotations
@@ -35,9 +34,6 @@ from unittest.mock import patch
 
 import torch
 
-from embodichain.extensions.tasks.locomotion.tracking._training.collector import (
-    TrackingCollector,
-)
 from embodichain.extensions.tasks.locomotion.tracking._training.learning.online import (
     TrackingUpdates,
 )
@@ -64,7 +60,6 @@ class _Window:
         self.events = defaultdict(list)
         self.start = None
         self.wall = None
-        self.origin = torch.cuda.Event(enable_timing=True)
 
     def watch(self, stack: ExitStack, owner: type, name: str, stage: str) -> None:
         call = getattr(owner, name)
@@ -96,7 +91,6 @@ class _Window:
                 return step(session)
             if self.start is None and session.schedule.policy_updates == self.first:
                 torch.cuda.synchronize()
-                self.origin.record()
                 self.start = time.perf_counter()
             stats = step(session)
             if session.schedule.policy_updates == self.last:
@@ -116,7 +110,6 @@ class _Window:
         ):
             self.watch(stack, MotionTrackingEnv, method, label)
         self.watch(stack, LegSeparator, "project", "leg_project")
-        self.watch(stack, TrackingCollector, "prefetch", "prefetch")
         self.watch(stack, TrackingUpdates, "update_model", "fit")
         self.watch(stack, TrackingUpdates, "update_policy", "policy")
         self.watch(stack, APGActorCritic, "finish_update", "finish")
@@ -140,31 +133,6 @@ class _Window:
             ]
         del samples["finish"]
 
-        # A collection can wait for its concurrent fit before appending.
-        # Intersect the disjoint intervals within each stage. This is elapsed
-        # event overlap (including waits), not the amount of time saved.
-        def intervals(key: str) -> list[tuple[float, float]]:
-            return [
-                (self.origin.elapsed_time(a), self.origin.elapsed_time(b))
-                for a, b in self.events[key]
-            ]
-
-        collection = sorted(intervals("collection") + intervals("prefetch"))
-
-        def intersection(key: str) -> float:
-            events = intervals(key)
-            overlap = 0.0
-            i = 0
-            for begin, end in collection:
-                while i < len(events) and events[i][1] <= begin:
-                    i += 1
-                j = i
-                while j < len(events) and events[j][0] < end:
-                    a, b = events[j]
-                    overlap += max(0.0, min(end, b) - max(begin, a))
-                    j += 1
-            return overlap
-
         return dict(
             gpu=torch.cuda.get_device_name(),
             torch=str(torch.__version__),
@@ -173,8 +141,6 @@ class _Window:
             warmup_updates=self.first,
             policy_updates=self.last - self.first,
             wall_s=self.wall,
-            collection_fit_overlap_ms=intersection("fit"),
-            collection_policy_overlap_ms=intersection("policy"),
             stage_ms={
                 key: dict(
                     mean=statistics.fmean(v), median=statistics.median(v), samples=v
@@ -239,22 +205,12 @@ def main() -> None:
         type=float,
         help="Export timed.pt after this many seconds from prefill, keeping the update budget.",
     )
-    parser.add_argument(
-        "--fixed-fit-schedule",
-        action="store_true",
-        help="Ignore the timed fit switch during profiling and retain the cycle schedule.",
-    )
     args = parser.parse_args()
     if args.warmup < 1 or args.repeats < 1 or not torch.cuda.is_available():
         parser.error("Expected CUDA and positive warmup and repeat counts")
     recipe = load_config(args.config)
-    if args.fixed_fit_schedule:
-        flow = recipe["workflow"]
-        flow.pop("wm_switch_seconds", None)
-        if not flow.get("wm_switch_cycle"):
-            flow.pop("wm_batches_after_switch", None)
     window = _Window(args.warmup, args.repeats)
-    minimum = window.last + int(recipe["workflow"].get("lagged_actor", False))
+    minimum = window.last
     if args.updates is not None and args.updates < minimum:
         parser.error(
             f"At least {minimum} updates are needed to complete the requested window"
@@ -273,8 +229,6 @@ def main() -> None:
             config_path=args.config,
             output=args.output,
             corpus=args.corpus,
-            # Keep the final measured cycle in steady state. The drain
-            # cycle is outside both the wall timer and the CUDA events.
             updates=args.updates or minimum,
             seed=args.seed,
             evaluate_final=False,

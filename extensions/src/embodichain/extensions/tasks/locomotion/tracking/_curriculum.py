@@ -13,7 +13,6 @@ from typing import Any, TYPE_CHECKING
 import torch
 
 from embodichain.data_pipeline.datasets.motion import MotionStartSampler
-from ._start_cache import Carry
 from ._exam import ExamSampler
 from ._review import ReviewSampler
 from embodichain.utils import configclass
@@ -32,7 +31,6 @@ class CurriculumCfg:
     actor: str = "live"
     train_steps: int = 500
     review_share: float = 0.6
-    reverse_share: float = 0.2
     review_start: int = 0
     risk_share: float = 0.0
     rare_share: float = 0.0
@@ -40,8 +38,6 @@ class CurriculumCfg:
     recent_screens: int = 3
     risk_threshold: float = 0.6
     refresh_steps: int = 50
-    carry_slots: int = 8192
-    carry_max_age: int = 2000
     exam_start: int = 0
     exam_share: float = 0.5
     exam_share_max: float = 0.9
@@ -76,12 +72,11 @@ class CurriculumCfg:
                 and self.kind != "exam"
             )
             or not 0 <= self.review_share <= 1
-            or not 0 <= self.reverse_share <= 1 - self.review_share + 1e-9
             or not 0 <= self.velocity_share <= 1
             or not 0 <= self.risk_share <= 1
             or not 0
             <= self.rare_share
-            <= 1 - max(self.risk_share, self.review_share + self.reverse_share) + 1e-9
+            <= 1 - max(self.risk_share, self.review_share) + 1e-9
             or not 0 <= self.exam_share <= self.exam_share_max <= 1
             or not 0 <= self.exam_repeat_share <= 1
             or not math.isfinite(self.risk_threshold)
@@ -92,21 +87,19 @@ class CurriculumCfg:
             self.train_steps,
             self.refresh_steps,
             self.recent_screens,
-            self.carry_max_age,
         ):
             if type(value) is not int or value < 1:
                 raise ValueError(
                     "Physical curriculum windows must be positive integers"
                 )
         for value in (
-            self.carry_slots,
             self.exam_start,
             self.exam_ramp,
             self.review_start,
         ):
             if type(value) is not int or value < 0:
                 raise ValueError(
-                    "Physical curriculum capacity and schedule must be nonnegative integers"
+                    "Physical curriculum milestones must be nonnegative integers"
                 )
 
 
@@ -121,7 +114,16 @@ def curriculum_identity(options: Mapping[str, Any]) -> dict[str, Any]:
         "reset_previous_setpoint",
         "physical_setpoint_clip",
     )
-    return {k: v for k, v in options.items() if k not in optional or v != 0}
+    result = {k: v for k, v in options.items() if k not in optional or v != 0}
+    # Legacy schema 9 exams recorded review settings even though exams never used them.
+    for key in ("reverse_share", "carry_slots", "carry_max_age"):
+        if (
+            result.get("kind") != "review"
+            or not result.get(key)
+            or key == "carry_max_age"
+        ):
+            result.pop(key, None)
+    return result
 
 
 class MotionCurriculum:
@@ -140,7 +142,6 @@ class MotionCurriculum:
         generator: torch.Generator,
         *,
         profile: str,
-        history_shape: tuple[int, int],
         kinematics: TreeKinematics | None = None,
         clearance: dict | None = None,
     ) -> None:
@@ -197,24 +198,14 @@ class MotionCurriculum:
                 "exam_success",
                 "exam_failure",
                 "review",
-                "reverse",
-                "restored",
                 "near_miss",
             )
         }
         self._collecting = False
         self._active = torch.zeros(num_envs, device=m.device, dtype=torch.bool)
         self.exam_mask = torch.zeros_like(self._active)
-        self._lineage = torch.zeros_like(self._active)
         self._head = torch.zeros_like(self._active)
         self._target = torch.full_like(self._rows, -1)
-        self._restore = torch.full_like(self._rows, -1)
-        slots = min(cfg.carry_slots, len(self._clips))
-        self._carry = (
-            Carry(slots, self._rows, sampler, history_shape)
-            if slots and cfg.kind == "review"
-            else None
-        )
 
     def set_mirror_pairs(self, pairs: torch.Tensor) -> None:
         """Pool only verified same-length mirror twins supplied by the corpus."""
@@ -247,13 +238,6 @@ class MotionCurriculum:
             return self._rows[:0]
         desired = self._exam.roles(self._rows, updates)
         return (self._active & (desired != self.exam_mask)).nonzero().flatten()
-
-    def active_clips(self) -> torch.Tensor:
-        """Count clips with live physical evidence, excluding predicted risks."""
-        activity = torch.zeros_like(self.motion.starts, dtype=torch.float32)
-        evidence = (self.falls + self.near) / (1.0 + self.falls + self.passes)
-        activity.scatter_add_(0, self._clips, evidence)
-        return (activity > 1e-3).sum()
 
     def statistics(self) -> dict[str, torch.Tensor]:
         """Return cumulative physical outcomes independently of decayed evidence."""
@@ -336,7 +320,6 @@ class MotionCurriculum:
             self._review.recheck_until[ids] = -1
         self._active[ids] = False
         self.exam_mask[ids] = False
-        self._restore[ids] = -1
 
     @torch.no_grad()
     def sample(self, ids: torch.Tensor) -> torch.Tensor:
@@ -355,7 +338,7 @@ class MotionCurriculum:
                     self.falls, self.passes, self.near, self._twins, self.round
                 )
             self._next_refresh = self.steps + self.cfg.refresh_steps
-        c, m, s, n = self.cfg, self.motion, self.sampler, len(ids)
+        m, s, n = self.motion, self.sampler, len(ids)
         bins = (
             torch.randint(len(s.lower), (n,), device=m.device, generator=self.generator)
             if self._base_cdf is None
@@ -366,7 +349,6 @@ class MotionCurriculum:
         )
         self._collecting = True
         self._active[ids] = True
-        self._restore[ids] = -1
         if self._exam is not None:
             failure_rate = (
                 s.failures
@@ -378,23 +360,10 @@ class MotionCurriculum:
             )
             self.exam_mask[ids] = exam
         else:
-            frames, target, review, reverse = self._review.sample(
-                ids, frames, self.updates
-            )
+            frames, target, review = self._review.sample(ids, frames, self.updates)
             self._target[ids] = target
-            self._counts["reverse"] += reverse.sum()
         self._counts["review"] += review.sum()
-        head = frames == m.starts[m.clip_ids(frames)]
-        self._head[ids] = head
-        self._lineage[ids] = head
-        if self._carry is not None:
-            bins = s.bins(frames)
-            slot = self._carry.lookup(bins, s.lower[bins], self.steps, c.carry_max_age)
-            hit = (slot >= 0) & ~head
-            self._restore[ids] = torch.where(hit, slot, -1)
-            self._lineage[ids] = head | hit
-            frames = torch.where(hit, self._carry.frame[slot], frames)
-            self._counts["restored"] += hit.sum()
+        self._head[ids] = frames == m.starts[m.clip_ids(frames)]
         return frames
 
     def timeout(self, frames: torch.Tensor, steps: torch.Tensor) -> torch.Tensor:
@@ -448,11 +417,6 @@ class MotionCurriculum:
         truncated: torch.Tensor,
         valid: torch.Tensor,
         margin: torch.Tensor,
-        *,
-        state: dict[str, torch.Tensor],
-        action: torch.Tensor,
-        context: torch.Tensor,
-        history: torch.Tensor,
     ) -> torch.Tensor | None:
         """Record measured successors and return eligible adaptive practice ends.
 
@@ -478,7 +442,7 @@ class MotionCurriculum:
                 buf.mul_(0.999**self.cfg.refresh_steps)
         # Exams supply one full-clip result. Mixing them into the practice
         # prior would feed the same physical trial back into both sources.
-        practice_fall, passed, near = fall, crossed & self._lineage, close
+        practice_fall, passed, near = fall, crossed & self._head, close
         if self._exam is not None:
             practice = ~self.exam_mask
             practice_fall, passed, near = (
@@ -512,49 +476,11 @@ class MotionCurriculum:
             return None
         self._review.observe(
             bins,
-            self._target,
-            reached,
             crossed,
             crossed & self._head & ~close,
-            (
-                fall | close
-                if self.cfg.review_start and not self.cfg.reverse_share
-                else fall
-            ),
+            fall | close if self.cfg.review_start else fall,
             self.steps,
         )
-        if self._carry is not None:
-            self._carry.store(
-                crossed & self._lineage & ~end,
-                bins + 1,
-                frame,
-                self.steps,
-                state,
-                action,
-                context,
-                history,
-            )
-
-    def restore_rows(self, ids: torch.Tensor) -> (
-        tuple[
-            torch.Tensor,
-            dict[str, torch.Tensor],
-            torch.Tensor,
-            torch.Tensor,
-            torch.Tensor,
-        ]
-        | None
-    ):
-        """Return selected reset indices and their measured state, last action, context and history."""
-        bank = self._carry
-        if bank is None:
-            return None
-        slots = self._restore[ids]
-        selected = (slots >= 0).nonzero().flatten()
-        if not len(selected):
-            return None
-        slots = slots[selected]
-        return (selected, *bank.read(slots))
 
     def _buffers(self) -> dict[str, torch.Tensor]:
         # The caller resets all physical worlds on resume, so in-flight
@@ -582,17 +508,16 @@ class MotionCurriculum:
         )
 
     def state_dict(self) -> dict[str, Any]:
-        """Own a copy of the practice posterior, current draws and bounded cache."""
-        pools = self._review.pools() if self._review is not None else ()
+        """Own the practice posterior and sampling state."""
+        pools = (self._review.pool.clone(),) if self._review is not None else ()
         return dict(
             identity=self._identity(),
             steps=self.steps,
             updates=self.updates,
             round=self.round,
             next_refresh=self._next_refresh,
-            pools=tuple(pool.clone() for pool in pools),
+            pools=pools,
             rng=self.generator.get_state(),
-            carry=self._carry.state_dict() if self._carry is not None else None,
             buffers={k: v.clone() for k, v in self._buffers().items()},
         )
 
@@ -614,7 +539,7 @@ class MotionCurriculum:
         ):
             raise ValueError("Invalid physical curriculum counters")
         pools = state["pools"]
-        if len(pools) != (2 if self._review is not None else 0):
+        if bool(pools) != (self._review is not None) or len(pools) > 2:
             raise ValueError("Invalid practice pools")
         for pool in pools:
             if (
@@ -624,10 +549,9 @@ class MotionCurriculum:
                 or bool(((pool < 0) | (pool >= len(self._clips))).any())
             ):
                 raise ValueError("Invalid practice pool")
-        if pools and bool(len(pools[0])) != bool(len(pools[1])):
+        # Earlier schema 9 writers saved the same delayed review pool twice.
+        if len(pools) == 2 and self.cfg.review_start and not torch.equal(*pools):
             raise ValueError("Inconsistent practice pools")
-        if self._carry is not None:
-            self._carry.validate_state_dict(state["carry"], state["steps"])
         saved = state.get("buffers", {})
         for name, current in self._buffers().items():
             value = saved.get(name)
@@ -657,12 +581,8 @@ class MotionCurriculum:
         self.steps, self.updates = state["steps"], state["updates"]
         self.round, self._next_refresh = state["round"], state["next_refresh"]
         if self._review is not None:
-            self._review.restore(
-                *(p.to(self.motion.device, copy=True) for p in state["pools"])
-            )
+            self._review.pool = state["pools"][0].to(self.motion.device, copy=True)
         self.generator.set_state(state["rng"].cpu())
-        if self._carry is not None:
-            self._carry.load_state_dict(state["carry"])
         for name, target in self._buffers().items():
             target.copy_(state["buffers"][name])
         self.exclude(self._rows)

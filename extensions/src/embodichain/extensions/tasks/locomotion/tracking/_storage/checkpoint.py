@@ -47,7 +47,7 @@ __all__: list[str] = []
 
 SCHEMA = 8
 LESSON_SCHEMA = 9
-_LESSONS = {"course", "practice", "archive", "starts", "wall_clock", "pipeline"}
+_LESSONS = {"course", "practice", "starts"}
 
 
 def save_weights(path: Path, state: dict) -> None:
@@ -371,7 +371,7 @@ class TrackingCheckpoints:
     def _participants(self, schema: int) -> dict[str, TrainingState]:
         components = {k: v for k, v in self.lessons.items() if v is not None}
         if schema == SCHEMA:
-            # Fixed presets do not use the practice clock or actor history.
+            # Fixed presets do not use screening or actor history.
             components.pop("practice", None)
             if components:
                 raise ValueError("Schema 8 cannot restore curriculum state")
@@ -466,10 +466,9 @@ class TrackingCheckpoints:
             raise ValueError("Incompatible tracking checkpoint or update count")
         _check_recipe(state)
         if "_extra_state" in state["policy"]:
-            # The policy serializes only enabled optional heads and reflection.
+            # The policy serializes only enabled optional heads.
             policy = expected["policy"].copy()
             for key in (
-                "twin_critic",
                 "near_frames",
                 "critic_bins",
                 "body_dim",
@@ -477,8 +476,6 @@ class TrackingCheckpoints:
             ):
                 if not policy.get(key):
                     policy.pop(key, None)
-            if policy.get("reflection") is None:
-                policy.pop("reflection", None)
             if state["policy"]["_extra_state"] != policy:
                 raise ValueError("Tracking policy checkpoint configuration differs.")
         self.schedule.validate_state_dict(state["schedule"])
@@ -502,23 +499,17 @@ class TrackingCheckpoints:
         validate_rng(state["rng"], self.streams.device)
         self.streams.validate_state_dict(state["simulation"])
         components = self._participants(state["schema"])
-        # Original schema 9 runs predate both source ancestry and frozen tails.
-        # They resumed from the live actor after refilling physical transitions.
-        if "wm_source_digests" not in state and "pipeline" not in state:
-            components.pop("pipeline", None)
         if state.keys() & _LESSONS != components.keys():
             raise ValueError("Checkpoint curriculum components differ")
         for key, component in components.items():
             component.validate_state_dict(state[key])
         if "course" in components and state["course"]["updates"] > state["num_updates"]:
             raise ValueError("Physical course is ahead of the saved policy")
-        if "practice" in components:
-            practice = state["practice"]
-            if any(
-                (practice[k] or 0) > state["num_updates"]
-                for k in ("last_screen", "t0", "t1")
-            ):
-                raise ValueError("Practice is ahead of the saved policy")
+        if (
+            "practice" in components
+            and state["practice"]["last_screen"] > state["num_updates"]
+        ):
+            raise ValueError("Practice is ahead of the saved policy")
         return trainer, components
 
     def restore(self, path: Path, identity: dict) -> RestoredRun:

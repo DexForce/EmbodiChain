@@ -39,9 +39,6 @@ from embodichain.extensions.tasks.locomotion.tracking._storage.checkpoint import
 from embodichain.extensions.tasks.locomotion.tracking._storage.identity import (
     canonical_recipe,
 )
-from embodichain.extensions.tasks.locomotion.tracking._training.learning.online import (
-    TrainingClock,
-)
 from embodichain.extensions.tasks.locomotion.tracking._training.practice import Practice
 from embodichain.learning.dynamics import (
     OnlineModelBasedSchedule,
@@ -63,8 +60,6 @@ def _run(preset: str, **options) -> RunMetadata:
             warmup_updates=0,
             updates_per_collect=flow["updates_per_collect"],
             model_updates_per_cycle=flow["wm_batches"],
-            switch_seconds=flow.get("wm_switch_seconds", 0),
-            later_model_updates=flow.get("wm_batches_after_switch", 0),
         )
     )
     return RunMetadata(
@@ -83,8 +78,8 @@ def _run(preset: str, **options) -> RunMetadata:
             task=task.to_dict(),
             observation=dict(setpoint_history=False),
             clearance=profile.clearance,
-            policy=dict(twin_critic=False, reflection=None),
-            wm=dict(body_loss=0.0, body_links=(), semi_implicit=None),
+            policy=dict(near_frames=0, critic_bins=0),
+            wm=dict(drive_features=(), body_frame=False),
         ),
     )
 
@@ -136,7 +131,7 @@ def test_fixed_exports_preserve_original_schema_and_expand_losslessly(preset, tm
     [
         ("xmimic_v6", {}),
         ("blinkmimic", {}),
-        ("supermimic", dict(method=dict(archive=dict(share=0.15)))),
+        ("supermimic", dict(method=dict(snapshots=dict(count=2)))),
         ("supermimic", dict(task_options=dict(task=dict(velocity_feedforward=0.25)))),
     ],
 )
@@ -148,24 +143,16 @@ def test_schema_follows_components_even_for_a_modified_fixed_preset(preset, opti
 
 
 def test_curriculum_resume_checks_participants_before_modifying_learner(tmp_path):
-    run = _run(
-        "supermimic",
-        wm_switch_seconds=30,
-        wm_batches_after_switch=2,
-        lagged_actor=True,
-        execution=dict(compile_mode=None),
-    )
-    clock = TrainingClock(0.0)
+    run = _run("supermimic", method=dict(bound_critic=True))
     practice = Practice(
         run.config["workflow"], SimpleNamespace(device="cpu", curriculum=None)
     )
-    trainer, learner, sampler, pipeline = Mock(), Mock(), Mock(), Mock()
+    trainer, learner, sampler = Mock(), Mock(), Mock()
     trainer.state_dict.return_value = dict(
         policy={}, algorithm={}, num_updates=0, num_skipped_updates=0
     )
     learner.state_dict.return_value = dict(num_updates=0)
     sampler.state_dict.return_value = {}
-    pipeline.state_dict.return_value = dict(deferred=0, actor=None)
     session = TrackingCheckpoints(
         trainer=trainer,
         learner=learner,
@@ -182,22 +169,18 @@ def test_curriculum_resume_checks_participants_before_modifying_learner(tmp_path
             environment_states=dict,
             get_generator=Mock(),
         ),
-        lessons=dict(practice=practice, wall_clock=clock, pipeline=pipeline),
+        lessons=dict(practice=practice),
     )
     path = tmp_path / "latest.pt"
     session.checkpoint(path, run, best=None, training_s=0.0, invalid_transitions=0)
     state = torch.load(path, weights_only=True)
     assert state["schema"] == 9
-    for field in ("practice", "wall_clock", "pipeline"):
-        torch.save({k: v for k, v in state.items() if k != field}, path)
-        with pytest.raises(ValueError, match="curriculum components"):
-            session.restore(path, run.identity)
-    for slot in (sampler, trainer, learner, pipeline):
+    torch.save({k: v for k, v in state.items() if k != "practice"}, path)
+    with pytest.raises(ValueError, match="curriculum components"):
+        session.restore(path, run.identity)
+    for slot in (sampler, trainer, learner):
         slot.load_state_dict.assert_not_called()
-    # Original schema 9 saved neither ancestry nor an outstanding frozen actor.
-    del state["pipeline"], state["wm_source_digests"]
+    del state["wm_source_digests"]
     torch.save(state, path)
     resumed = session.restore(path, run.identity)
     assert resumed.wm_source_digests == (None,)
-    assert clock.carried == state["wall_clock"]["elapsed"]
-    pipeline.load_state_dict.assert_not_called()

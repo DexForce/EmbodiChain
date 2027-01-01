@@ -17,8 +17,6 @@ __all__: list[str] = []
 
 @configclass
 class WorldModelCfg:
-    semi_implicit: float | None = None
-    body_loss: float = 0.0
     body_frame: bool = False
     contact_features: bool = False
     huber_delta: float = 0.0
@@ -36,14 +34,6 @@ class WorldModelCfg:
 
     def __post_init__(self) -> None:
         path = "workflow.method.world_model"
-        if not 0 <= self.body_loss < float("inf") or (
-            self.semi_implicit is not None
-            and (
-                type(self.semi_implicit) not in (float, int)
-                or not 0 < self.semi_implicit <= 1
-            )
-        ):
-            raise ValueError("Invalid world model integration or body loss")
         if not (0 <= self.huber_delta < float("inf") and 0 < self.loss_decay <= 1):
             raise ValueError(
                 f"{path} requires nonnegative huber_delta and loss_decay in (0, 1]"
@@ -137,16 +127,9 @@ def window_counts(method: dict, batch: int) -> tuple[int, int]:
         method["sampling"].get("priority_fraction", 0.0),
         "sampling.priority_fraction",
     )
-    if priority + archive_count(batch, method["archive"]["share"]) > batch:
-        raise ValueError("Priority and archive quotas exceed workflow.wm_batch")
     return priority, count(
         method["augmentation"]["mirror_fraction"], "augmentation.mirror_fraction"
     )
-
-
-def archive_count(batch: int, share: float) -> int:
-    """Reserve at least one historical row when the archive is enabled."""
-    return max(1, int(batch * share)) if share else 0
 
 
 @configclass
@@ -165,7 +148,6 @@ class SymmetryCfg:
     tie_world_model: bool = False
     tie_actor: bool = False
     tie_critic: bool = False
-    average_actor: bool = False
 
 
 @configclass
@@ -174,8 +156,6 @@ class EMACfg:
     decay: float = 0.995
     use_buffers: bool = True
     evaluation: str = "live"
-    start_seconds: float = 0.0
-    half_life_seconds: float = 0.0
     ramp_updates: int = 0
     final_decay: float = 0.0
     warmup: float = 0.0
@@ -187,19 +167,10 @@ class EMACfg:
             or bool(self.ramp_updates) != bool(self.final_decay)
             or self.warmup < 0
             or 0 < self.warmup < 1
-            or (
-                (self.warmup or self.ramp_updates)
-                and (self.start_seconds or self.half_life_seconds)
-            )
         ):
             raise ValueError("Invalid update-based EMA schedule")
         if not 0 <= self.decay < 1:
             raise ValueError("workflow.method.ema.decay must be in [0, 1)")
-        if any(
-            type(value) not in (float, int) or not 0 <= value < float("inf")
-            for value in (self.start_seconds, self.half_life_seconds)
-        ):
-            raise ValueError("workflow.method.ema times must be finite and nonnegative")
         if self.evaluation not in ("live", "ema") or (
             self.evaluation == "ema" and not self.enabled
         ):
@@ -224,7 +195,6 @@ class ActorMultiplierCfg:
 
 @configclass
 class LRScheduleCfg:
-    adaptive: bool = False
     phases: list[dict] = []
     counter: str = "collections"
     final_fraction: float = 0.03
@@ -246,7 +216,6 @@ class LRScheduleCfg:
                 or not 0 < phase["final_fraction"] <= 1
                 or type(phase.get("critic_epochs", 1)) is not int
                 or phase.get("critic_epochs", 1) < 1
-                or self.adaptive
                 or self.counter != "policy_updates"
             ):
                 raise ValueError("Invalid ordered policy learning-rate phases")
@@ -262,30 +231,9 @@ class LRScheduleCfg:
 
 
 @configclass
-class ArchiveCfg:
-    share: float = 0.0
-    capacity: int = 16384
-
-    def __post_init__(self) -> None:
-        if not 0 <= self.share < 1 or self.capacity < 1:
-            raise ValueError("Invalid historical replay budget")
-
-
-@configclass
 class StartCfg:
-    """Actor sampling budgets relative to the measured portion of each batch.
+    """Allocate a share of the actor batch to deployment and split the rest between exams and practice."""
 
-    Deployment reserves a share of the whole batch. Exam share controls the
-    distribution of measured replay draws. Memory and direction replacements
-    occupy disjoint slots within the measured portion.
-    """
-
-    balance_sources: bool = False
-    memory_share: float = 0.0
-    priority_share: float = 0.0
-    backward_share: float = 0.0
-    lateral_share: float = 0.0
-    direction_min_speed: float = 0.4
     exam_share: float = 0.0
     exam_start: int = 2000
     deployment_share: float = 0.0
@@ -293,44 +241,30 @@ class StartCfg:
     deployment_worlds: int = 8192
     deployment_steps: int = 2
     deployment_burn: int = 300
-    capacity: int = 131072
 
     def __post_init__(self) -> None:
-        shares = (
-            self.memory_share,
-            self.priority_share,
-            self.exam_share,
-            self.backward_share,
-            self.lateral_share,
-            self.deployment_share,
-        )
         if (
-            not all(0 <= value <= 1 for value in shares)
-            or self.memory_share
-            + self.priority_share
-            + self.backward_share
-            + self.lateral_share
-            > 1
+            not 0 <= self.exam_share <= 1
+            or not 0 <= self.deployment_share <= 1
             or any(
                 type(n) is not int or n < 1
                 for n in (self.deployment_worlds, self.deployment_steps)
             )
             or type(self.deployment_burn) is not int
             or self.deployment_burn < 0
-            or not 0 < self.direction_min_speed < float("inf")
             or any(
                 type(n) is not int or n < 0
                 for n in (self.exam_start, self.deployment_start)
             )
-            or self.capacity < 1
         ):
-            raise ValueError("Invalid actor start shares, capacity or activation step")
+            raise ValueError(
+                "Invalid actor start shares, deployment size or activation step"
+            )
 
 
 @configclass
 class ScreenCfg:
     actor: str = "live"
-    trigger: str = "periodic"
     every: int = 0
     first: int = 500
     batch: int = 2048
@@ -343,8 +277,7 @@ class ScreenCfg:
 
     def __post_init__(self) -> None:
         if (
-            self.trigger not in ("periodic", "physical")
-            or min(self.first, self.every, self.segment, self.pre_roll) < 0
+            min(self.first, self.every, self.segment, self.pre_roll) < 0
             or self.batch < 1
             or type(self.prefix_steps) is not int
             or self.prefix_steps < 0
@@ -367,23 +300,8 @@ class SnapshotCfg:
             raise ValueError("Invalid policy snapshot window")
 
 
-@configclass
-class SOAPCfg:
-    enabled: bool = False
-    precondition_every: int = 50
-    encoder_lr_multiplier: float = 0.1
-
-    def __post_init__(self) -> None:
-        if self.precondition_every <= 0 or not 0 < self.encoder_lr_multiplier < float(
-            "inf"
-        ):
-            raise ValueError("Invalid SOAP refresh or encoder rate")
-
-
-def validate_adjoint_clipping(factor: float, mode: str, action_rms: float) -> None:
+def validate_adjoint_clipping(factor: float, action_rms: float) -> None:
     """Check the same clipping options for recipes and direct model rollouts."""
-    if mode not in ("median", "rms"):
-        raise ValueError("adjoint_clip_mode must be median or rms")
     for key, value in (
         ("adjoint_clip", factor),
         ("action_adjoint_rms_clip", action_rms),
@@ -396,10 +314,7 @@ def validate_adjoint_clipping(factor: float, mode: str, action_rms: float) -> No
 class MethodCfg:
     bound_critic: bool = False
     adjoint_clip: float = 0.0
-    adjoint_clip_mode: str = "median"
     action_adjoint_rms_clip: float = 0.0
-    soap: SOAPCfg = SOAPCfg()
-    archive: ArchiveCfg = ArchiveCfg()
     starts: StartCfg = StartCfg()
     screen: ScreenCfg = ScreenCfg()
     snapshots: SnapshotCfg = SnapshotCfg()
@@ -436,21 +351,14 @@ def _build_component(schema: _Config, values: dict) -> _Config:
 class ExecutionCfg:
     compile_mode: str | None = "reduce-overhead"
     fit_cuda_graph: bool = False
-    compile_fit: bool = False
-    device_fit_gate: bool = False
-    overlap_collection: bool = False
     actor_geometry: str = "step"
     replay_cuda_graph: bool = False
     optimizer_cuda_graph: bool = False
     policy_cuda_graph: bool = False
 
     def __post_init__(self) -> None:
-        if self.device_fit_gate and not self.fit_cuda_graph:
-            raise ValueError("device_fit_gate requires fit_cuda_graph")
-        if self.compile_fit and not self.fit_cuda_graph:
-            raise ValueError("compile_fit requires fit_cuda_graph")
-        if self.actor_geometry not in ("step", "batched", "compiled", "fused"):
-            raise ValueError("Expected step, batched, compiled or fused actor_geometry")
+        if self.actor_geometry not in ("step", "batched"):
+            raise ValueError("Expected step or batched actor_geometry")
         if self.actor_geometry != "step" and self.compile_mode is not None:
             raise ValueError("Batched actor_geometry requires compile_mode: null")
         if self.policy_cuda_graph and self.compile_mode is not None:

@@ -88,8 +88,7 @@ class RobotWorldModelObjective:
     arithmetic and may contain nonfinite padding. This supervised objective
     does not create rewards, continuation probabilities or policy gradients.
     The last-step diagnostic weights each window by its valid transition count.
-    An optional kinematic model body loss contributes only to the optimizer
-    objective. First and last step metrics remain pure state-prediction MSE.
+    First and last step metrics remain unweighted state-prediction MSE.
     """
 
     def __init__(
@@ -237,7 +236,6 @@ class RobotWorldModelObjective:
         predicted: torch.Tensor,
         target: torch.Tensor,
         weights: torch.Tensor | None = None,
-        positions: torch.Tensor | None = None,
     ) -> tuple[torch.Tensor, torch.Tensor]:
         error = model.state_error(predicted, target)
         scale = model.error_scale()
@@ -260,10 +258,6 @@ class RobotWorldModelObjective:
             weighted = (per_feature * weights).mean(-1)
         else:
             weighted = per_feature.mean(-1) if self.huber_delta else squared
-        if isinstance(model, KinematicWorldModel) and model.cfg.body_loss:
-            weighted = weighted + model.cfg.body_loss * model._body_error(
-                predicted, target, positions
-            )
         return squared, weighted
 
     def _complete_loss(
@@ -277,57 +271,17 @@ class RobotWorldModelObjective:
         weights: torch.Tensor | None = None,
     ) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor, torch.Tensor]:
         """Score an autoregressive window with no masked suffixes."""
-        predicted, positions = self._predict_window(model, state, actions, contexts)
-        return self._window_loss(model, predicted, positions, target, weights)
-
-    @staticmethod
-    def _predict_window(
-        model: RobotWorldModel | KinematicWorldModel,
-        state: torch.Tensor,
-        actions: torch.Tensor,
-        contexts: torch.Tensor | None,
-    ) -> tuple[torch.Tensor, torch.Tensor | None]:
-        """Retain the full recurrent graph, including any shared link origins."""
         predictions = []
-        origins = []
-        reuse = isinstance(model, KinematicWorldModel) and model._reuse_body_positions
-        action_steps = actions.unbind(1)
         context_steps = None if contexts is None else contexts.unbind(1)
-        for index, action in enumerate(action_steps):
+        for index, action in enumerate(actions.unbind(1)):
             context = None if context_steps is None else context_steps[index]
-            if reuse and index:
-                # This step's input is the previous prediction. Keep both uses
-                # on the same autograd graph, local to this window.
-                with torch.autocast(state.device.type, enabled=False):
-                    features, links = model._features_and_positions(state)
-                    origins.append(links.index_select(-2, model.body_indices))
-                state = model(state, action, context, features=features)
-            else:
-                state = model(state, action, context)
+            state = model(state, action, context)
             predictions.append(state)
         predicted = torch.stack(predictions, 1).flatten(0, 1)
-        positions = None
-        if reuse:
-            with torch.autocast(state.device.type, enabled=False):
-                origins.append(model._positions(state))
-                positions = torch.stack(origins, 1).flatten(0, 1)
-        return predicted, positions
-
-    def _window_loss(
-        self,
-        model: RobotWorldModel | KinematicWorldModel,
-        predicted: torch.Tensor,
-        positions: torch.Tensor | None,
-        target: torch.Tensor,
-        weights: torch.Tensor | None,
-    ) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor, torch.Tensor]:
-        """Score predictions as one flat batch independently of the rollout."""
         batch, horizon = target.shape[:2]
         target = target.flatten(0, 1)
         with torch.autocast(predicted.device.type, enabled=False):
-            squared, weighted = self._step_losses(
-                model, predicted, target, weights, positions
-            )
+            squared, weighted = self._step_losses(model, predicted, target, weights)
             if self.loss_decay != 1.0:
                 discounts = self._discounts(weighted, horizon)
                 weighted = weighted.reshape(batch, horizon) * (

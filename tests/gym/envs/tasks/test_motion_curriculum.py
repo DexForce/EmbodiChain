@@ -37,7 +37,6 @@ def _course(n: int, *, failure_fraction: float = 0, **options) -> MotionCurricul
         n,
         torch.Generator().manual_seed(97),
         profile="arm",
-        history_shape=(2, 3),
     )
 
 
@@ -46,24 +45,13 @@ def _step(
 ):
     n = len(frame)
     zero = torch.zeros(n, dtype=torch.bool)
-    state = c.motion.frame(frame)
-    action = torch.arange(n, dtype=torch.float32)[:, None]
-    state["pos"][:, 0] = action[:, 0] + 1
-    state["q"][:, 0] = action[:, 0] + 2
-    practice_ends = c.observe(
+    return c.observe(
         frame,
         zero if fall is None else fall,
         zero if timeout is None else timeout,
         ~zero if valid is None else valid,
         torch.zeros(n),
-        state=state,
-        action=action,
-        context=action.expand(n, 5) + 3,
-        history=action[:, None].expand(n, 2, 3) + 4,
     )
-    action.fill_(-999)
-    state["pos"].zero_()
-    return practice_ends
 
 
 def test_exam_roles_reset_only_live_changed_rows_and_track_actual_outcomes():
@@ -235,37 +223,6 @@ def test_practice_failure_resets_exclude_invalid_and_exam_episodes():
     assert (frames[:4] < 2).all()
 
 
-def test_reverse_bisection_and_screen_cannot_invent_physical_counts():
-    c = _course(
-        1,
-        kind="review",
-        review_share=0,
-        reverse_share=1,
-        carry_slots=0,
-        refresh_steps=1,
-        recent_screens=1,
-    )
-    ids = torch.tensor([0])
-    peaks = torch.tensor([9, 13, 26])
-    risk = torch.tensor([0.95, 0.0, 0.0])
-    c.observe_screen(risk, peaks)
-    assert c.active_clips() == 0
-    assert c.sample(ids).item() == 4
-    _step(c, torch.tensor([10]))
-    assert c.passes.sum() == 0 and c.statistics()["local_pass"] == 1
-    assert c.sample(ids).item() == 2
-    _step(c, torch.tensor([9]), fall=torch.tensor([True]))
-    assert c.active_clips() == 1 and c.falls[4] == 1
-    c.observe_screen(torch.zeros(3), peaks)
-    assert c.sample(ids).item() == 2
-    assert c.statistics()["reverse"] == 3
-    # Repassing a previously failed boundary reopens the longer run-up.
-    _step(c, torch.tensor([10]))
-    assert c.sample(ids).item() == 0
-    with pytest.raises(ValueError, match="global practice frame"):
-        c.observe_screen(risk, torch.tensor([9, 12, 26]))
-
-
 def test_screen_and_physics_assign_boundary_failure_to_same_origin():
     c = _course(1, kind="review")
     c.observe_screen(torch.tensor([1.0, 0.0, 0.0]), torch.tensor([2, 13, 26]))
@@ -283,8 +240,6 @@ def test_screened_mirrors_need_disjoint_time_aligned_clips():
         32,
         kind="review",
         review_share=1,
-        reverse_share=0,
-        carry_slots=0,
         recent_screens=1,
     )
     for pairs in ([[0, 2]], [[0, 1], [1, 0]], [[0, 3]]):
@@ -298,57 +253,10 @@ def test_screened_mirrors_need_disjoint_time_aligned_clips():
         c.observe_screen(torch.tensor([0.9, 0.0, 0.0]), peaks)
         seen.update(c.sample(ids).tolist())
     assert seen == {0, 13}
-    assert c.active_clips() == 0
+    assert c.falls.sum() == 0 and c.passes.sum() == 0
     c.observe_screen(torch.zeros(3), peaks)
     c.sample(ids)
     assert c.statistics()["review"] == 24 * len(ids)
-
-
-def test_carry_keeps_one_consistent_real_state_and_resumes_deterministically():
-    opts = dict(
-        kind="review",
-        review_share=1,
-        reverse_share=0,
-        carry_slots=1,
-        carry_max_age=1,
-        recent_screens=1,
-    )
-    c = _course(64, **opts)
-    ids = torch.arange(64)
-    risk = torch.tensor([0.8, 0.0, 0.0])
-    c.observe_screen(risk, c.motion.starts)
-    assert torch.equal(c.sample(ids), torch.zeros_like(ids))
-    _step(c, torch.full_like(ids, 2), valid=ids < 63)
-    assert c.passes[0] == 63
-    c.observe_screen(risk, torch.tensor([3, 13, 26]))
-    snap = c.state_dict()
-    twin = _course(64, **opts)
-    twin.load_state_dict(snap)
-    frames = c.sample(ids)
-    assert torch.equal(twin.sample(ids), frames)
-    selected, state, action, context, history = twin.restore_rows(ids)
-    assert len(selected) and torch.equal(selected, (frames == 2).nonzero().flatten())
-    assert (
-        (action == 62).all()
-        and (state["pos"][:, 0] == 63).all()
-        and (state["q"] == 64).all()
-    )
-    assert (context == 65).all() and (history == 66).all()
-    c.exclude(ids)
-    frozen = c.state_dict()
-    _step(c, frames + 1, fall=ids >= 0)
-    after = c.state_dict()
-    assert after["steps"] == frozen["steps"]
-    assert torch.equal(after["rng"], frozen["rng"])
-    for name, tensor in frozen["buffers"].items():
-        assert torch.equal(after["buffers"][name], tensor)
-    for _ in range(2):
-        _step(twin, frames + 1)
-    twin.sample(ids)
-    assert twin.restore_rows(ids) is None
-    snap["carry"]["rows"][0, 0] = float("nan")
-    with pytest.raises(ValueError, match="start cache rows"):
-        twin.load_state_dict(snap)
 
 
 def test_practice_and_exam_policies_both_explore_noisy_observations(monkeypatch):
@@ -403,13 +311,29 @@ def test_practice_and_exam_policies_both_explore_noisy_observations(monkeypatch)
     torch.testing.assert_close(actual, expected)
 
 
+def test_immediate_review_keeps_paired_draws_when_its_share_is_zero():
+    """The short LAFAN1 schedule shares the reset RNG with review sampling."""
+    ids = torch.arange(32)
+    off, on = (_course(len(ids), kind="review", review_share=p) for p in (0.0, 1.0))
+    for course in (off, on):
+        course.observe_screen(torch.ones(3), course.motion.starts)
+        course.sample(ids)
+    assert off.statistics()["review"] == 0 and on.statistics()["review"] == len(ids)
+    assert torch.equal(off.generator.get_state(), on.generator.get_state())
+
+    saved = off.state_dict()
+    # Earlier schema 9 writers also recorded a second, unused pool.
+    saved["pools"] += (torch.tensor([0, 1, 2]),)
+    resumed = _course(len(ids), kind="review", review_share=0.0)
+    resumed.load_state_dict(saved)
+    assert torch.equal(off.sample(ids), resumed.sample(ids))
+
+
 def test_review_retires_only_after_a_clean_head_crossing_and_reopens_on_failure():
     c = _course(
         16,
         kind="review",
         review_share=1.0,
-        reverse_share=0.0,
-        carry_slots=0,
         refresh_steps=1,
     )
     ids = torch.arange(16)

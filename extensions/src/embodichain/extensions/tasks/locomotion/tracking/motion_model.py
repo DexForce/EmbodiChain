@@ -146,7 +146,7 @@ class MotionModelCfg:
     """Short-horizon prediction and training-time perturbations.
 
     ``adjoint_clip`` caps each recurrent row's gradient norm relative to the
-    batch median or RMS selected by ``adjoint_clip_mode``. Independently,
+    batch RMS. Independently,
     ``action_adjoint_rms_clip`` caps the total per-action gradient relative
     to its batch RMS. A factor of zero disables the corresponding clip.
     """
@@ -162,7 +162,6 @@ class MotionModelCfg:
     compile_mode: str | None = None
     actor_geometry: str = "step"
     adjoint_clip: float = 0.0
-    adjoint_clip_mode: str = "median"
     action_adjoint_rms_clip: float = 0.0
 
 
@@ -171,10 +170,9 @@ class _ClipAdjoint(torch.autograd.Function):
 
     @staticmethod
     def forward(
-        ctx: Any, factor: float, mode: str, *values: torch.Tensor
+        ctx: Any, factor: float, *values: torch.Tensor
     ) -> tuple[torch.Tensor, ...]:
         ctx.factor = factor
-        ctx.mode = mode
         # AOTAutograd reconstructs aliased outputs as views of a common base.
         # Keep recurrent and current-reward VJPs distinct at the graph boundary.
         if torch.compiler.is_compiling():
@@ -185,21 +183,14 @@ class _ClipAdjoint(torch.autograd.Function):
     def backward(ctx: Any, *gradients: torch.Tensor) -> tuple:
         # State, observation history and previous action form one adjoint.
         # A single scale per row preserves their relative contributions.
-        if ctx.mode == "rms":
-            squared = sum(g.float().flatten(1).square().sum(1) for g in gradients)
-            norm = squared.sqrt()
-            limit = ctx.factor * (squared.mean() + 1e-30).sqrt()
-            scale = (limit / (norm + 1e-30)).clamp_max(1.0)
-            if len(gradients) == 1:
-                # Do not spread a nonfinite action row into unrelated rows.
-                scale = torch.where(torch.isfinite(norm).all(), scale, 1.0)
-        else:
-            squared = sum(g.flatten(1).square().sum(1) for g in gradients)
-            norm = squared.sqrt()
-            limit = ctx.factor * norm.median()
-            scale = torch.where(norm > limit, limit / norm.clamp_min(1e-30), 1.0)
+        squared = sum(g.float().flatten(1).square().sum(1) for g in gradients)
+        norm = squared.sqrt()
+        limit = ctx.factor * (squared.mean() + 1e-30).sqrt()
+        scale = (limit / (norm + 1e-30)).clamp_max(1.0)
+        if len(gradients) == 1:
+            # Do not spread a nonfinite action row into unrelated rows.
+            scale = torch.where(torch.isfinite(norm).all(), scale, 1.0)
         return (
-            None,
             None,
             *(
                 g * scale.to(g.dtype).reshape(-1, *([1] * (g.ndim - 1)))
@@ -257,11 +248,6 @@ class MotionModelEnv:
         self._rollout_generation = 0
         self.cfg = cfg or MotionModelCfg()
         if (
-            self.actor_cost.progress_weight
-            and self.actor_cost.progress_steps > self.cfg.horizon
-        ):
-            raise ValueError("progress_steps exceeds the imagination horizon")
-        if (
             num_envs < 1
             or self.cfg.horizon < 1
             or min(self.cfg.action_noise, self.cfg.goal_position_noise) < 0
@@ -288,7 +274,6 @@ class MotionModelEnv:
             )
         validate_adjoint_clipping(
             self.cfg.adjoint_clip,
-            self.cfg.adjoint_clip_mode,
             self.cfg.action_adjoint_rms_clip,
         )
         self._contact = (
@@ -303,30 +288,12 @@ class MotionModelEnv:
             and model.body_frame
             and bool(model.cfg.drive_features)
         )
-        self.actor_step_status = "not_run"
-        self._compiled_step = None
-        if self.cfg.actor_geometry not in ("step", "batched", "compiled", "fused"):
-            raise ValueError("actor_geometry must be step, batched, compiled or fused.")
+        if self.cfg.actor_geometry not in ("step", "batched"):
+            raise ValueError("actor_geometry must be step or batched.")
         if self.cfg.actor_geometry != "step":
             if self.cfg.compile_mode is not None:
                 raise ValueError("Batched actor geometry requires compile_mode=None.")
             self.actor_steps = self._batched_steps
-            self._batch_score = self._score
-            if self.cfg.actor_geometry in ("compiled", "fused"):
-                # The full BPTT graph owns capture, static inputs and RNG.
-                self._batch_score = torch.compile(
-                    self._score,
-                    fullgraph=True,
-                    dynamic=False,
-                    options={"triton.cudagraphs": False},
-                )
-            if self.cfg.actor_geometry == "fused":
-                self._compiled_step = torch.compile(
-                    self._actor_step,
-                    fullgraph=True,
-                    dynamic=False,
-                    options={"triton.cudagraphs": False},
-                )
         self._transition_fn = (
             self._transition
             if self.cfg.compile_mode is None
@@ -465,23 +432,6 @@ class MotionModelEnv:
             self._valid = (raw < ends) & s.valid[:, None]
             self._remaining = (ends - raw - 1).clamp(0, 100).float() / 100
             ref = {k: v[:, : self._horizon + 1] for k, v in self._reference.items()}
-            if self.actor_cost.progress_weight:
-                # Score only complete windows within the current reference clip.
-                # Leave motionless references neutral instead of inventing a heading.
-                k = self.actor_cost.progress_steps
-                xy = ref["pos"][:, :, :2]
-                shift = xy[:, k:] - xy[:, :-k]
-                duration = k * self.task.cfg.control_dt
-                direction = torch.nn.functional.normalize(
-                    shift, dim=-1, eps=duration * self.actor_cost.progress_speed_scale
-                )
-                axis = direction * self._valid[:, k : self._horizon + 1, None]
-                self._progress_axis = torch.nn.functional.pad(
-                    axis.transpose(0, 1), (0, 0, 0, 0, k - 1, 0)
-                )
-                self._progress_history = (self.state[:, :2] - xy[:, 0]).expand(
-                    k, -1, -1
-                )
             links = self._reference_links_fn(ref)
             if self._contact is not None:
                 # The scorer only needs predictions, never the policy preview.
@@ -584,9 +534,7 @@ class MotionModelEnv:
     ) -> tuple[torch.Tensor, torch.Tensor]:
         if self.cfg.action_adjoint_rms_clip:
             # One boundary before the fork sums the model, history and cost VJPs.
-            (action,) = _ClipAdjoint.apply(
-                self.cfg.action_adjoint_rms_clip, "rms", action
-            )
+            (action,) = _ClipAdjoint.apply(self.cfg.action_adjoint_rms_clip, action)
         executed = action if action_noise is None else action + action_noise
         previous_action = self.task.history_action(
             action if self.cfg.clean_previous_action else executed, reference
@@ -633,34 +581,7 @@ class MotionModelEnv:
             goal_noise,
             self.cfg.adjoint_clip if index + 1 < self._horizon else 0.0,
         )
-        if self.actor_cost.progress_weight:
-            cost = self._progress_cost(predicted, reference["pos"], scored[-1])
-            scored = (*scored[:-1], cost)
         return self._result(policy, critic, *scored)
-
-    def _progress_cost(
-        self,
-        predicted: torch.Tensor,
-        reference: torch.Tensor,
-        cost: torch.Tensor | None,
-    ) -> torch.Tensor:
-        """Score displacement differences in one time-major pass, keeping block boundaries."""
-        cfg = self.actor_cost
-        k = cfg.progress_steps
-        errors = (predicted[:, :2] - reference[:, :2]).view(-1, self.num_envs, 2)
-        history = torch.cat((self._progress_history, errors))
-        self._progress_history = history[-k:]
-        axis = self._progress_axis[self._steps : self._steps + len(errors)]
-        distance = ((errors - history[:-k]) * axis).sum(-1)
-        normalized = distance / (
-            k * self.task.cfg.control_dt * cfg.progress_speed_scale
-        )
-        penalty = (
-            self.task.max_step_reward
-            * cfg.progress_weight
-            * (-torch.expm1(-normalized.square())).flatten()
-        )
-        return penalty if cost is None else cost + penalty
 
     def _result(
         self,
@@ -769,7 +690,7 @@ class MotionModelEnv:
         state = predicted
         if clip:
             state, history, action = _ClipAdjoint.apply(
-                clip, self.cfg.adjoint_clip_mode, predicted, history, action
+                clip, predicted, history, action
             )
             state_dict = unpack_robot_state(state)
         goal, critic_goal = self.task.goals(
@@ -879,8 +800,6 @@ class MotionModelEnv:
         self,
         num_steps: int,
         act: Callable[[torch.Tensor], TensorDict],
-        *,
-        allow_fusion: bool = True,
     ) -> Iterator[tuple[TensorDict, tuple]]:
         """Run only causal work per step, then score all predictions together."""
         start = self._steps
@@ -921,19 +840,8 @@ class MotionModelEnv:
         policy = self._observation["policy"]
         features = self._features
         rows = []
-        self.actor_step_status = "eager"
         for index in range(start, stop):
-            # Compile one steady-state shape. The initial state has no gradient
-            # and the terminal carry is unclipped, so keep both boundaries eager.
-            step = self._actor_step
-            if (
-                allow_fusion
-                and self._compiled_step is not None
-                and 0 < index < self._horizon - 1
-            ):
-                step = self._compiled_step
-                self.actor_step_status = "torch.compile requested"
-            output, action, result = step(
+            output, action, result = self._actor_step(
                 act,
                 policy,
                 self.state,
@@ -973,11 +881,9 @@ class MotionModelEnv:
         )
         remaining = self._remaining[:, window].T.reshape(-1, 1)
         predictions = flat(predicted)
-        features, reward, terms, hard, cont, cost = self._batch_score(
+        features, reward, terms, hard, cont, cost = self._score(
             predictions, refs, flat(actions), flat(previous), links, remaining
         )
-        if self.actor_cost.progress_weight:
-            cost = self._progress_cost(predictions, refs["pos"], cost)
         context = self.context.unsqueeze(0).expand(num_steps, -1, -1).flatten(0, 1)
         critic = torch.cat((features, flat(goals), context, remaining), -1)
         # Split once so backward joins disjoint slices in one pass.
@@ -1013,8 +919,6 @@ class MotionModelEnv:
             self._observation["policy"],
             self._observation["critic"],
         )
-        if self.actor_cost.progress_weight:
-            tensors += (self._progress_history,)
         return tensors, {
             "window": (id(self), self._rollout_generation),
             "steps": self._steps,
@@ -1035,8 +939,6 @@ class MotionModelEnv:
         """
         if metadata["window"] != (id(self), self._rollout_generation):
             raise ValueError("Cannot restore across motion reference windows.")
-        if self.actor_cost.progress_weight:
-            self._progress_history = state_tensors[-1]
             state_tensors = state_tensors[:-1]
         (
             self.state,
@@ -1063,8 +965,6 @@ class MotionModelEnv:
             self.previous_action.detach(),
         )
         self._features = self._features.detach()
-        if self.actor_cost.progress_weight:
-            self._progress_history = self._progress_history.detach()
         self._observation = self._observation.detach()
         return self._observation
 

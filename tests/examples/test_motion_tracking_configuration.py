@@ -636,63 +636,60 @@ def test_resume_compares_effective_learning_and_control_settings(tmp_path, monke
     saved = deepcopy(current)
     saved["task"]["task"].clear()
     cfg = saved["training"]["algorithm"]["cfg"]
-    del cfg["actor_spike_scale"], cfg["actor_spike_window"], cfg["critic_target_tau"]
+    cfg.update(actor_spike_scale=0, actor_spike_window=200, critic_target_tau=0)
     method = saved["training"]["workflow"]["method"]
-    del (
-        method["actor_cost"]["progress_weight"],
-        method["actor_cost"]["progress_steps"],
-        method["actor_cost"]["progress_speed_scale"],
-        method["adjoint_clip"],
-        method["adjoint_clip_mode"],
-        method["action_adjoint_rms_clip"],
-        method["ema"]["start_seconds"],
-        method["ema"]["half_life_seconds"],
+    method["actor_cost"].update(
+        progress_weight=0, progress_steps=16, progress_speed_scale=0.25
     )
+    del method["adjoint_clip"], method["action_adjoint_rms_clip"]
     assert resume_identity(current) == resume_identity(saved)
-    assert "actor_spike_window" in current["training"]["algorithm"]["cfg"]
+    assert "actor_spike_window" in saved["training"]["algorithm"]["cfg"]
     for block, key in (
         (controls, "critic_root_error"),
         (controls, "imagined_contact_weight"),
-        (current["training"]["workflow"], "wm_staged_batches"),
-        (current["training"]["workflow"]["method"]["ema"], "start_seconds"),
-        (current["training"]["workflow"]["method"]["actor_cost"], "progress_weight"),
-        (current["training"]["workflow"]["method"], "action_adjoint_rms_clip"),
-        (current["training"]["algorithm"]["cfg"], "critic_target_tau"),
-        (current["training"]["algorithm"]["cfg"], "actor_spike_scale"),
+        (method["actor_cost"], "progress_weight"),
+        (method, "action_adjoint_rms_clip"),
+        (cfg, "critic_target_tau"),
     ):
         with monkeypatch.context() as patch:
             patch.setitem(block, key, 1)
             assert resume_identity(current) != resume_identity(saved)
 
 
-def test_adjoint_clipping_identity_preserves_legacy_median_and_separates_rms():
-    recipe = _load_recipe("supermimic.g1")
-    recipe["workflow"]["method"] = dict(adjoint_clip=2.0)
-    config = compose(recipe, Path.cwd())
+def test_saved_v6_recipe_drops_only_inactive_experiments(tmp_path):
+    config = compose(_load_recipe("xmimic_v6.g1"), tmp_path)
+    saved = deepcopy(config)
+    flow = saved["workflow"]
+    flow["execution"]["device_fit_gate"] = False
+    flow["task_options"]["curriculum"].update(carry_slots=0, reverse_share=0.0)
+    flow["method"]["adjoint_clip_mode"] = "rms"
+    assert compose(saved, tmp_path) == config
+    flow["execution"]["device_fit_gate"] = True
+    with pytest.raises(ValueError, match="device_fit_gate"):
+        compose(saved, tmp_path)
+
+
+def test_adjoint_clipping_identity_matches_only_rms_checkpoints():
+    config = compose(_load_recipe("xmimic_v6.g1"), Path.cwd())
     current = dict(training=canonical_recipe(config))
     old = deepcopy(current)
-    legacy = old["training"]["workflow"]["method"]
-    assert legacy.pop("adjoint_clip_mode") == "median"
-    assert legacy.pop("action_adjoint_rms_clip") == 0
+    method = old["training"]["workflow"]["method"]
+    method["adjoint_clip_mode"] = "rms"
     assert resume_identity(old) == resume_identity(current)
-    config["workflow"]["method"]["adjoint_clip_mode"] = "rms"
-    assert resume_identity(old) != resume_identity(
-        dict(training=canonical_recipe(config))
-    )
+    method["adjoint_clip_mode"] = "median"
+    assert resume_identity(old) != resume_identity(current)
 
 
 def test_adjoint_clipping_rejects_ambiguous_or_invalid_rules():
     recipe = _load_recipe("xmimic_v6.g1")
     config = compose(recipe, Path.cwd())
     method = config["workflow"]["method"]
-    assert method["adjoint_clip_mode"] == "rms"
     assert method["adjoint_clip"] == 2
     assert method["action_adjoint_rms_clip"] == 3
     gym = deployment(config).gym
     validate_recipe(config, gym)
     for key, value in (
         ("adjoint_clip", -1),
-        ("adjoint_clip_mode", "mean"),
         ("action_adjoint_rms_clip", -1),
     ):
         invalid = deepcopy(config)
@@ -1157,17 +1154,6 @@ def test_curriculum_ablation_validates_effective_sources() -> None:
         validate_recipe(recipe, deployment(recipe).gym)
         return recipe["workflow"]["method"]
 
-    settings = resolve(
-        "xmimic_v6",
-        world_model={"semi_implicit": None},
-        lr_schedule={"adaptive": True},
-    )
-    assert settings["world_model"]["semi_implicit"] is None
-    assert settings["lr_schedule"]["adaptive"]
-    with pytest.raises(ValueError, match="Physical progress"):
-        resolve("supermimic", lr_schedule={"adaptive": True})
-    with pytest.raises(ValueError, match="Priority starts"):
-        resolve("xmimic_v2", starts={"priority_share": 0.1})
     with pytest.raises(ValueError, match="requires enabled EMA"):
         resolve("supermimic", screen={"every": 250, "actor": "ema"})
     method = resolve(
@@ -1181,8 +1167,6 @@ def test_curriculum_ablation_validates_effective_sources() -> None:
     [
         (dict(horizon_switch=0), "horizon_switch"),
         (dict(method=dict(muon=dict(normuon=False))), "Preconditioning"),
-        (dict(method=dict(ema=dict(start_seconds=30))), "update-based EMA"),
-        (dict(method=dict(symmetry=dict(average_actor=True))), "tied weights"),
         (dict(method=dict(ema=dict(enabled=False))), "EMA"),
     ],
 )
@@ -1218,19 +1202,3 @@ def test_v6_components_can_be_removed_without_changing_the_deployment():
     assert not method["symmetry"]["tie_critic"]
     assert method["muon"]["world_model"] and not method["muon"]["normuon"]
     assert canonical_recipe(cfg) != canonical_recipe(original)
-
-
-def test_actor_reward_discount_never_changes_the_bootstrap_discount() -> None:
-    """Only the actor reward clock is replaceable by this override."""
-    recipe = _load_recipe("xmimic_v6.g1")
-    recipe["algorithm"] = dict(cfg=dict(reward_gamma=1.02, normalize_return=False))
-    config = compose(recipe, Path.cwd())
-    gym = deployment(config).gym
-    validate_recipe(config, gym)
-    cfg = config["algorithm"]["cfg"]
-    assert cfg["gamma"] == 0.99
-    assert cfg["reward_gamma"] == 1.02 and not cfg["normalize_return"]
-    assert deployment_options(gym)["gamma"] == cfg["gamma"]
-    cfg["reward_gamma"] = -0.1
-    with pytest.raises(ValueError, match="reward_gamma"):
-        validate_recipe(config, gym)

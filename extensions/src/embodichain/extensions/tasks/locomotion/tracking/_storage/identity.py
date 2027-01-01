@@ -110,8 +110,6 @@ def _fixed_recipe(config: dict) -> bool:
     flow = config["workflow"]
     method = flow["method"]
     defaults = MethodCfg().to_dict()
-    if config["algorithm"]["cfg"].keys() & {"reward_gamma", "normalize_return"}:
-        return False
     if any(
         method.get("muon", {}).pop(k, 0.95) != 0.95
         for k in ("actor_momentum", "world_momentum")
@@ -122,10 +120,7 @@ def _fixed_recipe(config: dict) -> bool:
     for key in (
         "bound_critic",
         "adjoint_clip",
-        "adjoint_clip_mode",
         "action_adjoint_rms_clip",
-        "soap",
-        "archive",
         "starts",
         "screen",
         "snapshots",
@@ -134,67 +129,22 @@ def _fixed_recipe(config: dict) -> bool:
         if method.pop(key, defaults[key]) != defaults[key]:
             return False
     for block, keys in (
-        (
-            flow,
-            (
-                "horizon_switch",
-                "late_horizon",
-                "late_batch",
-                "wm_only_cycles",
-                "wm_switch_cycle",
-                "wm_switch_seconds",
-                "wm_staged_batches",
-                "wm_batches_after_switch",
-                "lagged_actor",
-            ),
-        ),
-        (method["symmetry"], ("average_actor", "tie_critic", "tie_world_model")),
-        (
-            method["ema"],
-            (
-                "start_seconds",
-                "half_life_seconds",
-                "ramp_updates",
-                "final_decay",
-                "warmup",
-            ),
-        ),
+        (flow, ("horizon_switch", "late_horizon", "late_batch")),
+        (method["symmetry"], ("tie_critic", "tie_world_model")),
+        (method["ema"], ("ramp_updates", "final_decay", "warmup")),
         (
             method.get("muon", {}),
             ("normuon", "precondition", "critic", "actor_matrix_decay"),
         ),
         (method["lr_schedule"].get("actor_multiplier", {}), ("cosine",)),
-        (method["lr_schedule"], ("adaptive", "phases")),
-        (
-            method["world_model"],
-            (
-                "semi_implicit",
-                "body_loss",
-                "body_frame",
-                "contact_features",
-                "huber_delta",
-            ),
-        ),
-        (config["algorithm"]["cfg"], ("actor_spike_scale", "critic_target_tau")),
-        (
-            config.get("policy", {}).get("cfg", {}),
-            ("twin_critic", "near_frames", "critic_bins"),
-        ),
+        (method["lr_schedule"], ("phases",)),
+        (method["world_model"], ("body_frame", "contact_features", "huber_delta")),
+        (config.get("policy", {}).get("cfg", {}), ("near_frames", "critic_bins")),
     ):
         if any(block.pop(k, None) for k in keys):
             return False
-    config["algorithm"]["cfg"].pop("actor_spike_window", None)
-    # The choice of execution path is not a learning setting. Older runners
-    # can continue with their own implementations of these operations.
-    execution = flow.get("execution", {})
-    for key in (
-        "actor_geometry",
-        "policy_cuda_graph",
-        "compile_fit",
-        "overlap_collection",
-        "device_fit_gate",
-    ):
-        execution.pop(key, None)
+    for key in ("actor_geometry", "policy_cuda_graph"):
+        flow.get("execution", {}).pop(key, None)
     return _fixed_options(flow.get("task_options", {}))
 
 
@@ -214,27 +164,8 @@ def fixed_identity(saved: dict) -> dict | None:
     ):
         return None
     for name, keys in (
-        (
-            "wm",
-            (
-                "semi_implicit",
-                "body_links",
-                "body_loss",
-                "body_frame",
-                "drive_features",
-            ),
-        ),
-        (
-            "policy",
-            (
-                "reflection",
-                "twin_critic",
-                "near_frames",
-                "critic_bins",
-                "body_dim",
-                "critic_limit",
-            ),
-        ),
+        ("wm", ("body_frame", "drive_features")),
+        ("policy", ("near_frames", "critic_bins", "body_dim", "critic_limit")),
     ):
         if any(result.get(name, {}).pop(k, None) for k in keys):
             return None
@@ -256,6 +187,67 @@ def fixed_metadata(config: dict, gym: dict, saved: dict) -> dict | None:
     return dict(config=recipe, gym_config=deployment, identity=fixed)
 
 
+def _omit_defaults(values: dict, **defaults: Any) -> None:
+    for key, default in defaults.items():
+        if key in values and values[key] == default:
+            del values[key]
+
+
+def strip_inactive_experiments(recipe: dict) -> None:
+    """Read expanded schema 9 recipes without accepting retired training behavior.
+
+    Only exact inactive settings can be discarded. Other values stay visible to
+    strict field validation and checkpoint identity comparisons.
+    """
+    flow = recipe["workflow"]
+    method = flow.get("method", {})
+    _omit_defaults(recipe.get("policy", {}).get("cfg", {}), twin_critic=False)
+    _omit_defaults(
+        recipe["algorithm"].get("cfg", {}),
+        critic_target_tau=0,
+        actor_spike_scale=0,
+        actor_spike_window=200,
+    )
+    _omit_defaults(
+        flow.get("execution", {}),
+        compile_fit=False,
+        device_fit_gate=False,
+        overlap_collection=False,
+    )
+    _omit_defaults(
+        flow.get("task_options", {}).get("curriculum", {}),
+        carry_slots=0,
+        reverse_share=0,
+    )
+    _omit_defaults(method.get("world_model", {}), semi_implicit=None, body_loss=0)
+    _omit_defaults(method.get("symmetry", {}), average_actor=False)
+    _omit_defaults(method.get("ema", {}), start_seconds=0, half_life_seconds=0)
+    _omit_defaults(method.get("lr_schedule", {}), adaptive=False)
+    _omit_defaults(method.get("screen", {}), trigger="periodic")
+    _omit_defaults(
+        method.get("starts", {}),
+        memory_share=0,
+        priority_share=0,
+        balance_sources=False,
+        backward_share=0,
+        lateral_share=0,
+        direction_min_speed=0.4,
+        capacity=131072,
+    )
+    _omit_defaults(
+        method.get("actor_cost", {}),
+        progress_weight=0,
+        progress_steps=16,
+        progress_speed_scale=0.25,
+    )
+    _omit_defaults(
+        method,
+        adjoint_clip_mode="rms" if method.get("adjoint_clip") else "median",
+        soap=dict(enabled=False, precondition_every=50, encoder_lr_multiplier=0.1),
+        archive=dict(share=0, capacity=16384),
+    )
+
+
 def resume_identity(saved: dict) -> dict:
     """Compare effective settings without rewriting the stored recipe or clip bank."""
     from .._curriculum import curriculum_identity
@@ -274,79 +266,65 @@ def resume_identity(saved: dict) -> dict:
         task.pop("randomize_friction_once", None)
     if "curriculum" in task:
         task["curriculum"] = curriculum_identity(task["curriculum"])
-    model = result.get("wm", {})
-    for key in ("body_frame", "drive_features"):
-        if not model.get(key):
-            model.pop(key, None)
-    policy = result.get("policy", {})
-    for key in ("near_frames", "body_dim", "critic_bins", "critic_limit"):
-        if policy.get(key) == 0:
-            del policy[key]
+    if "gym" in result:
+        options = result["gym"]["env"]["extensions"]["motion_tracking"]
+        if "curriculum" in options:
+            options["curriculum"] = curriculum_identity(options["curriculum"])
+    model, policy = result.get("wm", {}), result.get("policy", {})
+    _omit_defaults(
+        model,
+        body_frame=False,
+        drive_features=(),
+        semi_implicit=None,
+        body_loss=0,
+        body_links=(),
+    )
+    _omit_defaults(
+        policy,
+        near_frames=0,
+        body_dim=0,
+        critic_bins=0,
+        critic_limit=0,
+        twin_critic=False,
+        reflection=None,
+    )
     if "training" in saved:
         recipe = result["training"]
-        cfg = recipe["algorithm"]["cfg"]
-        if cfg.get("critic_target_tau") == 0:
-            del cfg["critic_target_tau"]
-        if cfg.get("actor_spike_scale", 0) == 0:
-            cfg.pop("actor_spike_scale", None)
-            cfg.pop("actor_spike_window", None)
+        strip_inactive_experiments(recipe)
         flow = recipe["workflow"]
         method = flow["method"]
-        if method.get("adjoint_clip_mode") == "median" or not method.get(
-            "adjoint_clip"
-        ):
-            method.pop("adjoint_clip_mode", None)
-        wm = method.get("world_model", {})
-        if wm.get("loss_decay") == 1.0:
-            del wm["loss_decay"]
-        muon = method.get("muon", {})
-        for key in ("actor_momentum", "world_momentum"):
-            if muon.get(key) == 0.95:
-                del muon[key]
+        _omit_defaults(flow, horizon_switch=0, late_horizon=0, late_batch=0)
+        _omit_defaults(
+            method["world_model"],
+            body_frame=False,
+            contact_features=False,
+            huber_delta=0,
+            loss_decay=1,
+        )
+        _omit_defaults(
+            method.get("muon", {}),
+            actor_momentum=0.95,
+            world_momentum=0.95,
+            actor_matrix_decay=0,
+            normuon=False,
+            critic=False,
+            precondition=0,
+        )
+        _omit_defaults(
+            method.get("symmetry", {}), tie_critic=False, tie_world_model=False
+        )
+        _omit_defaults(method["ema"], warmup=0, ramp_updates=0, final_decay=0)
+        rates = method["lr_schedule"]
+        _omit_defaults(rates.get("actor_multiplier", {}), cosine=False)
         starts = method.get("starts", {})
         if not starts.get("deployment_share"):
             for key in ("deployment_burn", "deployment_worlds", "deployment_steps"):
                 starts.pop(key, None)
         screen = method.get("screen", {})
         if not screen.get("near_threshold"):
-            screen.pop("near_threshold", None)
             screen.pop("rotation", None)
-        if not screen.get("prefix_steps"):
-            screen.pop("prefix_steps", None)
-        if not starts.get("backward_share") and not starts.get("lateral_share"):
-            for key in ("backward_share", "lateral_share", "direction_min_speed"):
-                starts.pop(key, None)
-        cost = method.get("actor_cost", {})
-        if cost.get("progress_weight", 0) == 0:
-            for key in ("progress_weight", "progress_steps", "progress_speed_scale"):
-                cost.pop(key, None)
-        for block, key in (
-            (method.get("lr_schedule", {}).get("actor_multiplier", {}), "cosine"),
-            (wm, "contact_features"),
-            (wm, "body_frame"),
-            (wm, "huber_delta"),
-            (flow, "horizon_switch"),
-            (flow, "late_horizon"),
-            (flow, "late_batch"),
-            (muon, "actor_matrix_decay"),
-            (method.get("symmetry", {}), "tie_critic"),
-            (method.get("symmetry", {}), "tie_world_model"),
-            (method.get("muon", {}), "normuon"),
-            (method.get("muon", {}), "critic"),
-            (method.get("muon", {}), "precondition"),
-            (method["ema"], "warmup"),
-            (method["ema"], "ramp_updates"),
-            (method["ema"], "final_decay"),
-            (flow, "wm_switch_seconds"),
-            (flow, "wm_staged_batches"),
-            (flow, "lagged_actor"),
-            (method, "adjoint_clip"),
-            (method, "action_adjoint_rms_clip"),
-            (method["ema"], "start_seconds"),
-            (method["ema"], "half_life_seconds"),
-        ):
-            if block.get(key) == 0:
-                del block[key]
+        _omit_defaults(screen, prefix_steps=0, near_threshold=0)
+        _omit_defaults(method, adjoint_clip=0, action_adjoint_rms_clip=0)
     return result
 
 

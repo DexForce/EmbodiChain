@@ -242,7 +242,6 @@ class MotionTrackingEnv(EmbodiedEnv):
                 self.num_envs,
                 self.get_generator("motion_curriculum"),
                 profile=self.profile_key,
-                history_shape=(c.task.history_steps, self.task.observation_dim),
                 kinematics=self.kin,
                 clearance=self.profile.clearance,
             )
@@ -496,18 +495,8 @@ class MotionTrackingEnv(EmbodiedEnv):
         state = self._reset_state(
             ids, frames, None if "motion_frames" in kwargs else course
         )
-        carry = course.restore_rows(ids) if course is not None else None
-        if carry is not None:
-            local, measured, action, context, history = carry
-            for key, value in measured.items():
-                state[key][local] = value
-            self.position_action.history_actions[ids[local]] = action
-            if self.motion_cfg.domain_randomization:
-                self._apply_context(ids[local], context)
         self.write_state(ids, state)
         self._refresh(ids, reset_history=True)
-        if carry is not None:
-            self._history[ids[local]] = history
         if kwargs.get("reference_history", False):
             # Warm-start an evaluation window without borrowing another clip's frames.
             lo = self.motion.starts[self.motion.clip_ids(frames)]
@@ -588,27 +577,6 @@ class MotionTrackingEnv(EmbodiedEnv):
                 )
         return state
 
-    def _apply_context(self, ids: torch.Tensor, context: torch.Tensor) -> None:
-        """Restore measured context, keeping fixed per-world properties."""
-        self.position_action.position_bias[ids] = context[:, 1:-3]
-        if not self.motion_cfg.randomize_friction_once:
-            self._friction[ids] = context[:, :1]
-            self.sim.get_rigid_object("floor").set_friction(
-                context[:, 0].contiguous(), env_ids=ids
-            )
-        if not self.motion_cfg.randomize_com_once:
-            self._com_offset[ids] = context[:, -3:]
-            com = self._default_torso_com[ids].clone()
-            com[:, :, :3] += self._com_offset[ids, None]
-            self.robot.set_com_pose(com, link_names=[self.profile.torso], env_ids=ids)
-            if self.profile.torso == self.profile.root:
-                self._root_com[ids] = com[:, 0, :3]
-        if not (
-            self.motion_cfg.randomize_friction_once
-            and self.motion_cfg.randomize_com_once
-        ):
-            self.sim.prepare()
-
     def _reset_views(
         self,
         state: dict[str, torch.Tensor],
@@ -685,7 +653,7 @@ class MotionTrackingEnv(EmbodiedEnv):
         self._goal[rows] = goal
         self._critic_goal[rows] = critic
         self._features[rows] = features
-        # Delay FK until carry and reference-history overrides are installed.
+        # Delay FK until reference-history overrides are installed.
         # A second partial write before the next read invalidates the whole batch.
         if ids is None or len(ids) == len(self._history):
             self._actor_cache = None
@@ -901,17 +869,6 @@ class MotionTrackingEnv(EmbodiedEnv):
                 kwargs["truncateds"],
                 self._transition_valid,
                 self._margin,
-                state=self._transition_state,
-                action=self.position_action.history_actions,
-                context=torch.cat(
-                    (
-                        self._friction,
-                        self.position_action.position_bias,
-                        self._com_offset,
-                    ),
-                    -1,
-                ),
-                history=self._history,
             )
         if adaptive_ends is not None:
             ids = torch.nonzero(adaptive_ends, as_tuple=False).flatten()

@@ -27,7 +27,7 @@ Train, resume and evaluate
 
 Run from the checkout root on one CUDA device. Set ``EMBODICHAIN_DATA_ROOT``
 to a writable directory. Prepare G1 once, then use a fresh output directory
-for each run. The example continues BlinkMimic from seven to eight online
+for each run. The example continues BlinkMimic 2 from seven to eight online
 collections and checks the resulting policy and world model.
 
 .. code-block:: bash
@@ -47,16 +47,15 @@ collections and checks the resulting policy and world model.
      --num-envs 40 --collect-steps 128 --batch-size 32 --horizons 1 8 \
      --output "$out/prediction"
 
-Inspect ``counters`` in ``result.json``. BlinkMimic earns 0.4 policy updates
+Inspect ``counters`` in ``result.json``. BlinkMimic 2 earns 0.4 policy updates
 per collection. After seven collections, two updates are complete and 0.8
 credit remains. The eighth collection triggers five model updates followed
 by one policy update, bringing the totals to 15 and 3 with 0.2 credit left.
 Remove ``--max-steps`` to score full clips.
 
-The ``blinkmimic`` selector trains BlinkMimic 2 on G1, H1 or RP1. It defaults
-to 16,250 online collections. The ``supermimic`` and ``xmimic_v2`` presets
-each default to 60,000. Use a saved expanded recipe when resuming an older
-BlinkMimic run. Its source label does not reselect today's defaults.
+The ``blinkmimic`` selector trains BlinkMimic 2. For XMimic v6, choose
+the short LAFAN1 or large-library :ref:`curriculum <tracking-curricula>`.
+See :ref:`rl-apg-variants` for the training budgets.
 Use ``train.py --iterations`` for a collection target or
 ``embodichain train-rl --updates`` for a policy update target. Both count
 from the beginning of the run. Pair a packaged
@@ -75,27 +74,20 @@ and recovery state.
 Checkpoint and model choices
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
-* Resume the three fixed presets with schema 8 ``latest.pt``. Tracking
-  checks the recipe, deployment, corpus, ordered optimizer groups and update
-  counts. It restores the sampler, random streams, fractional credit and
-  optional actor average. The simulator resets and refills replay without
-  earning update credit. Fresh data can change the subsequent trajectory.
-  All three presets preserve the original schedule fields, optimizer type
-  identifiers and resolved motion paths. To resume a corpus run with an
-  earlier corpus-aware schema 8 reader, keep the same recipe, deployment
-  and corpus location.
+* Resume with ``latest.pt`` and the run's ``configs/train.json``.
+  Tracking checks the recipe, deployment, corpus, ordered optimizer groups
+  and update counts. It restores sampler state, random streams, fractional
+  credit and optional actor averages. The simulator resets and refills
+  replay without earning update credit.
+* SuperMimic and XMimic v2 use schema 8. BlinkMimic 2 and XMimic v6 use
+  schema 9 to retain curriculum evidence, actor starts and snapshot history
+  where enabled. Use the original expanded recipe for older BlinkMimic runs.
 * Early schema 8 checkpoints from PR #1468 support evaluation and resume
   with the original motion archive. The reader recovers the archive path
   from the saved task and disables clustering and failure sampling for
   those files. For G1, prepare the ``UnitreeG1Motion`` asset. The reader
   recognizes the former URDF path and checks the physical declarations
   and joint order. Default evaluation checks motion content and clip order.
-* The active components determine the format. :ref:`tracking-curricula`
-  covers schema 9, which retains curriculum evidence, archived windows,
-  pending frozen actor state and timed phases. Existing schema 9 checkpoints
-  can resume with their original recipe. A fixed preset without curriculum
-  extensions writes schema 8 at the next save. Keep the bound recipe with
-  the full checkpoint and use a separate directory for rollback tests.
 * Score the policy with ``latest.pt`` or an evaluation snapshot
   (``last.pt``, ``best.pt`` or ``policy-*.pt``). Both paths select the same
   configured actor and normalization buffers at a given step. Only a valid
@@ -210,7 +202,7 @@ the training-only ``limit`` and ``clusters`` options for diversity selection.
 .. code-block:: bash
 
    python "$ex/train.py" --env "$task/env.g1.mujoco_warp.yaml" --agent blinkmimic \
- --corpus "$root/g1" --output outputs/g1-mixed --no-evaluate-final
+     --corpus "$root/g1" --output outputs/g1-mixed --no-evaluate-final
    python "$ex/evaluate.py" outputs/g1-mixed/last.pt --generalization "$root/g1" \
      --num-envs 24 --output outputs/g1-mixed/heldout.json
 
@@ -265,166 +257,64 @@ measured frames. A short prefix can have low error despite failing the clip.
 Train and audit a motion curriculum
 -----------------------------------
 
-Choose ``--agent xmimic_v6`` or ``--agent blinkmimic`` on any of the
-three deployments. Both presets enable self-collision and a 1 cm initial
-leg gap target. Use the same physics and pose rule for each comparison.
-BlinkMimic 2 keeps FP32 training references. XMimic v6 uses compact training
-references with FP32 root positions and other columns in FP16.
-Physical evaluation and offline screening use FP32.
-
-From the checkout root, set ``bank`` to the prepared G1 corpus directory.
+Use the same robot, corpus, seed and physics for each comparison.
+Both large-library recipes enable self-collision and target a 1 cm leg
+gap at reset. Only the critic receives measured root position error.
+The example uses a prepared G1 corpus. Set ``method`` to ``blinkmimic``
+or ``xmimic_v6`` and use a fresh output directory.
 
 .. code-block:: bash
 
    ex=examples/learning/motion_tracking
    task=extensions/src/embodichain/extensions/tasks/configs/tasks/locomotion/tracking/motion_tracking
-   bank=outputs/mixed/g1
-   out=outputs/g1-blinkmimic
-   python "$ex/train.py" --env "$task/env.g1.mujoco_warp.yaml" --agent blinkmimic --corpus "$bank" --seed 0 --output "$out"
+   bank=outputs/tracking-data/bones_seed/g1
+   method=blinkmimic
+   out=outputs/g1-$method
+   python "$ex/train.py" --env "$task/env.g1.mujoco_warp.yaml" --agent "$method" \
+     --corpus "$bank" --seed 0 --no-evaluate-final --output "$out"
    python "$ex/evaluate.py" "$out/latest.pt" --output "$out/physical.json"
-   python "$ex/screen.py" "$out/latest.pt" --physical "$out/physical.json" --fraction 0.15 --output "$out/screen.json"
+   python "$ex/screen.py" "$out/latest.pt" --physical "$out/physical.json" \
+     --fraction 0.15 --output "$out/screen.json"
 
-For XMimic v6 on LAFAN1, use the short recipe. Set its
-``trainer.gym_config`` to switch robots. The three-frame shortcut reuses
-preview data. Body errors come from local forward kinematics of joint
-measurements and IMU history. Only the critic receives measured root error.
-The world model uses body-frame increments and contact features.
+**BlinkMimic 2** starts physical exams with the EMA actor after 2,000 policy
+updates and refills replay once. Every 500 updates it predicts up to 300
+steps on selected training clips. The first screen covers the full training
+split. Later screens revisit risky clips and rotate through the remainder.
+From 3,000 updates a separate noise-free model stream supplies up to a
+quarter of policy starts. Only physical transitions train the world model.
+The export averages up to five EMA snapshots taken 500 policy updates apart
+with the latest normalization.
 
-.. code-block:: bash
-
-   out=outputs/g1-xmimic-v6
-   python "$ex/train.py" --config "$ex/xmimic_v6_lafan1.yaml" --output "$out"
-   python "$ex/evaluate.py" "$out/last.pt" --start-gap 0 --output "$out/physical.json"
-
-The short recipe totals 600 policy updates and changes from 32 to 64
-imagined steps after 200 updates. The large-corpus agent totals 1,150
-updates and switches after 650. Risk events and rare postures use the
-training split. Delayed physical rechecks start after 850 updates.
-Report completion alongside the root and body errors. Use the same
-clip order, seed, contact and initial clearance settings across methods.
-Under ``workflow.method``, ``adjoint_clip_mode`` selects the median or RMS
-of the batch's recurrent gradient norms. Use ``rms`` with ``adjoint_clip: 2.0``
-to avoid a zero threshold when only a minority of rows remain active.
-``action_adjoint_rms_clip: 3.0`` separately caps each action gradient at
-three times the batch RMS. Disable the absolute action limit when using it.
-
-For v2 weights, select their saved recipe. The v6 architecture requires a
-fresh training run.
-
-For a timed run add ``--max-wall-seconds 900`` to the training command.
-The wall limit is checked between collections. Check ``wall_seconds_to_export``
-and ``budget_overrun_seconds`` before comparing runs. Screening, construction,
-refill and intermediate saves count toward this time. The clock stops at
-the committed policy in ``last.pt``. Full resume state and final evaluation
-can finish later. Periodic evaluation filenames count physical collections.
-
-For XMimic v6 on BONES-SEED, prepare the same training frames, clip
-boundaries and ordering in both implementations. The example below times
-a fresh run, evaluates its exported policy and then starts an independent
-profile from the saved settings. Use a fresh output directory for each run.
+**XMimic v6** uses body-frame dynamics, contact features and a 32-bin
+critic. The actor adds local link errors and passes the first three targets
+directly to its decoder. The large-library recipe samples risk events
+and rare postures. It doubles the imagined horizon at 650 updates and
+starts physical rechecks at 850. The short LAFAN1 recipe switches at 200
+and omits event sampling and rechecks. Change ``trainer.gym_config`` in a
+copy of the short recipe to use H1 or RP1.
 
 .. code-block:: bash
 
-   bank=outputs/bones_seed/g1
-   out=outputs/g1-xmimic-v6-timed
-   python "$ex/train.py" --env "$task/env.g1.mujoco_warp.yaml" --agent xmimic_v6 \
-     --corpus "$bank" --seed 0 --max-wall-seconds 900 --no-evaluate-final --output "$out"
-   python "$ex/evaluate.py" "$out/last.pt" --num-envs 4096 --output "$out/physical.json"
-   python -m scripts.benchmark.learning.motion_tracking --config "$out/configs/train.json" \
-     --corpus "$bank" --warmup 70 --repeats 100 --output "$out-profile"
-
-Use the full training checkpoint ``latest.pt`` with ``--actor live`` or
-``--actor ema`` to compare actors without retraining. The exported
-``last.pt`` already binds one choice. Compare the mean of per-clip
-``root_xy_rmse_m`` alongside completion and coverage on the same motions.
-
-The profile measures 100 actor updates after 70 warmup updates at the
-32-step horizon. Use ``--warmup 700`` and a new output directory to measure
-the 64-step horizon after the graph rebuild. Compare synchronized wall
-time and actual execution paths in ``profile.json``. Policy time includes
-the optimizer and critic stages. Report startup, graph capture and final
-evaluation separately from steady-state throughput.
-
-The XMimic v6 preset enables ``masked_reset``. On CUDA, the environment
-captures the transition and common refresh sizes before sampling. A sparse
-actor refresh uses the actual number of changed worlds. Uncaptured sizes
-fall back to eager execution. For leg separation, the tree stops at the
-deepest required endpoint while retaining every sibling on the path.
-This keeps both finite-difference probes at their original matrix sizes.
-The solver substeps, collision geometry and contact capacities are unchanged.
-
-For an equal-work comparison, omit the wall limit. The large-corpus
-configuration runs 3,796 online collections, 1,150 actor updates and 4,600
-model fits. Check the counters, invalid transitions and skipped updates in
-``result.json``. Each collection advances 4,096 worlds. Count the 32 prefill
-steps separately from online collections.
-
-To score a policy at a reference training time as well as at the final
-update, add ``--updates 1150 --snapshot-seconds 102.4 --seed 0`` to the
-profiler command. Substitute the measured reference seconds. The snapshot
-clock starts before prefill, includes online logs and excludes setup.
-The profiler writes ``timed.pt`` at the first policy update reaching that
-duration and continues to ``last.pt``. Check ``timed_policy`` in
-``profile.json`` for the actual elapsed time and step counts. It is null
-if the run ended early. Evaluate both files with the same settings.
-Keep the snapshot outside the profile window so its write time does not
-affect the throughput measurement. Physics and reset events are nested in
-collection, and leg projection is nested in reset.
+   out=outputs/g1-xmimic-v6-lafan1
+   python "$ex/train.py" --config "$ex/xmimic_v6_lafan1.yaml" --seed 0 --output "$out"
+   python "$ex/evaluate.py" "$out/last.pt" --output "$out/physical.json"
 
 Screening and physical evaluation
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
-Use ``--segment 0`` for uninterrupted predictions. A paired comparison
-requires the same complete training checkpoint, initial gap and training
-motions. Each scorer binds the digest to the open checkpoint. Preserve a
-copy for cross-command comparisons during training. Nonzero gap comparisons
-also require matching capsule geometry. Set ``--start-gap 0`` on both commands to evaluate raw starts.
-The report distinguishes motion-level and recording-level recall, false
-alarms, localization errors and the best attainable recall at the budget.
-Peak risk ranks clips. Practice uses the first predicted failure across all
-windows, or the peak frame if no failure was predicted. Both frame indices
-are relative to the start of each clip. Localization errors use only selected
-clips that failed in physics.
-Use ``--generalization`` only for a separate physical holdout evaluation.
+Use one immutable full checkpoint for both reports. Apply the same
+``--actor live`` or ``--actor ema`` override and ``--start-gap`` in both
+commands if changing defaults. A projected start requires matching capsule
+geometry. Pass ``--segment 0`` to ``screen.py`` for uninterrupted predictions.
+The comparison reports failure recall at the chosen budget for clips and
+recording groups. Localization uses the first predicted failure or peak
+risk when no prediction crosses the threshold.
 
-XMimic v6 uses measured failures and near misses for review. Its
-differentiable clearance cost affects the actor objective. BlinkMimic 2
-uses 6,500 policy updates and 32,500 world-model fits. The actor sees
-setpoint history and a future heading preview. Root position error is
-available to the critic only. Training adds a per-foot contact reward in
-imagination. The physical score stays unchanged. Both presets bound the
-bootstrap and critic targets by the maximum imagined step reward divided
-by ``1 - gamma``. The default is 11 for BlinkMimic 2's scalar critic
-and 10 for XMimic v6's 32-bin critic.
-
-* At 2,000 policy updates, full-clip exams use the EMA actor under the
-  same physical randomization and noise as practice. The first switch
-  refills 1,000 replay rows. This counts toward physical interactions
-  without advancing the online budget. Later switches cut only affected
-  histories. Exam worlds supply 90% of measured start draws in expectation.
-* Every 500 updates from that boundary, the EMA actor screens up to 300
-  steps per selected clip. The first pass covers the training split.
-  Later passes include at-risk clips and a rotating eighth of the rest.
-  Physical results and predicted failures guide the next exam selection.
-* From 3,000 updates, a separate clean EMA stream of 8,192 model worlds
-  advances twice per policy update after 300 warmup rounds. It supplies
-  up to a quarter of policy starts. Short tails fall back to replay.
-  Only physical transitions enter world-model fitting.
-
-The default
-BlinkMimic 2 export averages the five most recent EMA snapshots, taken
-500 policy updates apart, and retains the newest normalization statistics.
-Schema 9 checkpoints save nominal deployment rows, their sampling stream,
-and the curriculum state. Resume restores the original fallback update. The collector publishes queued rows
-before saving. A checkpoint inside a frozen group retains the actor and its
-normalization until the remaining online rows have been collected. Refilling
-replay uses the live actor and leaves that remainder intact. Earlier schema 9
-files without a frozen group resume with live collection. Generalization
-scores cannot select the best checkpoint or feed the training screen.
-Both presets are
-EmbodiChain adaptations. See the
-`configuration and ablation examples <https://github.com/DexForce/EmbodiChain/blob/main/examples/learning/motion_tracking/curricula.md>`_
-for the independent sampling shares and export rules.
+Compare physical completion, coverage, ``root_xy_rmse_m`` and aligned body
+error on the same motions. Reserve ``--generalization`` for final evaluation
+on a paired held-out split. See the
+`curriculum examples <https://github.com/DexForce/EmbodiChain/blob/main/examples/learning/motion_tracking/curricula.md>`_
+for paired ablations and profiling with ``--snapshot-seconds``.
 
 .. _tracking-ablations:
 
@@ -445,7 +335,7 @@ averaged actor and preserves SuperMimic's world model and learning rates.
        ema: {enabled: true, decay: 0.995, use_buffers: true}
 
 Run from the checkout root after preparing G1. The other examples disable
-actor tying in XMimic v2 and restrict BlinkMimic's Muon to the actor.
+actor tying in XMimic v2 and restrict Muon to the BlinkMimic 2 actor.
 
 .. code-block:: bash
 
@@ -479,7 +369,7 @@ seeds and constraints. For training, add a floating-base embodiment and
 profile, embodiment and default ``motion_path`` in a deployment. Use ``env.mujoco_warp.yaml`` for MuJoCo
 Warp or ``env.dexuni.yaml`` for DexUni, and list it in ``catalog.yaml``.
 Use a motion archive with the same joint order and control period.
-All three methods use normalized task reward for scoring and time to threshold.
+All presets use normalized task reward for scoring and time to threshold.
 Contact diagnostics need local foot sphere centers and head geometry.
 Mirrored sampling and tied actors require explicit joint pairs and signs.
 

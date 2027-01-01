@@ -84,16 +84,12 @@ def validate_parameter_groups(
 ) -> None:
     """Check ordered IDs, names and the static options of bound parameter groups.
 
-    Custom optimizers can validate their own initialized slots with a read-only
-    ``validate_parameter_state(parameter, slots)`` method.
-
     Args:
         optimizer: Live optimizer before applying any saved values.
         state: Candidate optimizer state. Schedules own the learning rate and
             optionally the cycling momentum.
     """
     kind = type(optimizer)
-    validate_slots = getattr(optimizer, "validate_parameter_state", None)
     groups = state.get("param_groups", ())
     current = optimizer.state_dict()["param_groups"]
     if len(groups) != len(current) or not isinstance(state.get("state"), Mapping):
@@ -110,7 +106,6 @@ def validate_parameter_groups(
         )
         if (
             not adam
-            and validate_slots is None
             and "param_names" not in actual
             and kind not in (HiddenMuon, torch.optim.SGD, torch.optim.RMSprop)
         ):
@@ -128,8 +123,8 @@ def validate_parameter_groups(
             slots = state["state"].get(index, {})
             if not isinstance(slots, Mapping):
                 raise ValueError("Incompatible optimizer parameter state")
-            if slots and validate_slots is not None:
-                validate_slots(parameter, slots)
+            if slots and kind is HiddenMuon:
+                optimizer.validate_parameter_state(parameter, slots)
             # Adam allocates moments lazily when a parameter first gets a gradient.
             if slots and (adam or type(optimizer) is torch.optim.RMSprop):
                 if missing := required - slots.keys():

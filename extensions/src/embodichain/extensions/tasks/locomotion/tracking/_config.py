@@ -38,6 +38,7 @@ from ._components import (
     window_counts,
 )
 from .evaluation.protocol import resolve_evaluation
+from ._storage.identity import strip_inactive_experiments
 
 __all__: list[str] = []
 
@@ -63,12 +64,6 @@ _OPTIONAL = {
     "horizon_switch": 0,
     "late_horizon": 0,
     "late_batch": 0,
-    "wm_only_cycles": 0,
-    "wm_switch_cycle": 0,
-    "wm_switch_seconds": 0.0,
-    "wm_staged_batches": 0,
-    "lagged_actor": False,
-    "wm_batches_after_switch": 0,
     "eval_cap": 0,
 }
 
@@ -128,10 +123,6 @@ def _override(
             default = fields[key]
         elif path == "workflow" and key in _OPTIONAL:
             default = _OPTIONAL[key]
-        elif field == "algorithm.cfg.reward_gamma":
-            default = 1.0
-        elif field == "algorithm.cfg.normalize_return":
-            default = True
         else:
             raise ValueError(f"Unknown motion recipe field {field}")
         if isinstance(default, dict):
@@ -148,13 +139,7 @@ def _override(
         ):
             if value is not None and not isinstance(value, str):
                 raise ValueError(f"{field} must be a string or null")
-        elif field == "workflow.method.world_model.semi_implicit" and value is None:
-            base[key] = None
-            continue
-        elif (
-            isinstance(default, float)
-            or field == "workflow.method.world_model.semi_implicit"
-        ):
+        elif isinstance(default, float):
             if type(value) not in (float, int) or not math.isfinite(value):
                 raise ValueError(f"{field} must be a finite number")
             value = float(value)
@@ -211,6 +196,8 @@ def compose(recipe: dict[str, Any], directory: Path) -> dict[str, Any]:
     preset = workflow.pop("preset", None)
     if preset is None and not {"policy", "algorithm"} <= data.keys():
         raise ValueError("Full recipes require policy and algorithm")
+    if "source_preset" in workflow:
+        strip_inactive_experiments(data)
     presets = load_config(f"{_ROOT}/presets.yaml")
     defaults = presets["defaults"]
     defaults["workflow"].update(
@@ -298,18 +285,10 @@ def _validate_components(config: dict, opts: dict) -> None:
         "reference_displacement", True
     ):
         raise ValueError("reference_heading_preview requires reference_displacement")
-    cost = method["actor_cost"]
-    if cost["progress_weight"] and cost["progress_steps"] > flow["horizon"]:
-        raise ValueError("progress_steps exceeds the imagination horizon")
-    if config["algorithm"]["cfg"].get("reward_gamma", 1.0) < 0:
-        raise ValueError("reward_gamma must be nonnegative")
-    if not 0 <= config["algorithm"]["cfg"].get("critic_target_tau", 0) <= 1:
-        raise ValueError("critic_target_tau must lie in [0, 1]")
     if flow["execution"]["actor_geometry"] != "step" and wm["kind"] != "structured":
         raise ValueError("Batched actor_geometry requires a structured world model")
     validate_adjoint_clipping(
         method["adjoint_clip"],
-        method["adjoint_clip_mode"],
         method["action_adjoint_rms_clip"],
     )
     if method["action_adjoint_rms_clip"] and flow.get("action_adjoint_max_norm"):
@@ -321,11 +300,7 @@ def _validate_components(config: dict, opts: dict) -> None:
     curriculum = CurriculumCfg(**opts.get("curriculum", {}))
     if method["symmetry"]["tie_world_model"] and wm["kind"] != "structured":
         raise ValueError("tie_world_model requires structured dynamics")
-    if method["symmetry"]["average_actor"] and method["symmetry"]["tie_actor"]:
-        raise ValueError("Choose either tied weights or actor reflection averaging")
     starts, screen = method["starts"], method["screen"]
-    if starts["priority_share"] and not screen["every"]:
-        raise ValueError("Priority starts require world-model screening")
     if (screen["prefix_steps"] or screen["near_threshold"]) and (
         curriculum.kind != "exam" or not screen["every"]
     ):
@@ -342,15 +317,8 @@ def _validate_components(config: dict, opts: dict) -> None:
         raise ValueError("The risk-based exam share requires exams and screening")
     if starts["exam_share"] and curriculum.kind != "exam":
         raise ValueError("Exam starts require a physical exam curriculum")
-    physical_clock = screen["every"] and screen["trigger"] == "physical"
-    if (
-        method["lr_schedule"]["adaptive"] or physical_clock
-    ) and curriculum.kind == "none":
-        raise ValueError("Physical progress requires a physical practice curriculum")
     snapshots = method["snapshots"]
     recheck = curriculum.review_start > 0 and curriculum.risk_share > 0
-    if recheck and flow.get("lagged_actor") and curriculum.actor == "ema":
-        raise ValueError("lagged_actor cannot prefetch EMA rechecks")
     for label, source, enabled in (
         ("exams", curriculum.actor, curriculum.kind == "exam" or recheck),
         ("screen", screen["actor"], screen["every"]),
@@ -380,7 +348,7 @@ def _validate_components(config: dict, opts: dict) -> None:
         _validate_optimizer(
             algorithm["critic_optimizer"], "critic_optimizer", muon=True
         )
-        if len(policy["critic_hidden"]) < 2 or policy.get("twin_critic"):
+        if len(policy["critic_hidden"]) < 2:
             raise ValueError("Critic Muon requires one critic with interior weights")
     late = tuple(
         flow.get(k, 0) for k in ("horizon_switch", "late_horizon", "late_batch")
@@ -389,23 +357,6 @@ def _validate_components(config: dict, opts: dict) -> None:
         raise ValueError(
             "Set positive horizon_switch, a longer late_horizon and positive late_batch together"
         )
-    if flow["execution"]["device_fit_gate"] and (
-        wm["kind"] != "structured"
-        or muon["world_model"]
-        or wm["optimizer"]["name"].lower() != "adam"
-        or not wm["optimizer"]["kwargs"]["fused"]
-        or flow.get("wm_staged_batches")
-    ):
-        raise ValueError(
-            "device_fit_gate needs structured, fused Adam and unstaged fitting"
-        )
-    if method["soap"]["enabled"] and (
-        muon["actor_encoder"]
-        or muon["actor_decoder"]
-        or algorithm["optimizer"]["name"].lower() != "adam"
-        or algorithm["optimizer"]["kwargs"]["weight_decay"]
-    ):
-        raise ValueError("SOAP requires Adam without weight decay or actor Muon")
     _validate_optimizer(
         wm["optimizer"],
         "workflow.method.world_model.optimizer",
@@ -434,7 +385,7 @@ def _validate_components(config: dict, opts: dict) -> None:
             "policy.cfg.latent_dim and normalization_epsilon must be positive"
         )
     bins = policy.get("critic_bins", 0)
-    if type(bins) is not int or (bins and (bins < 3 or policy["twin_critic"])):
+    if type(bins) is not int or (bins and bins < 3):
         raise ValueError(
             "critic_bins requires zero or at least three bins and one critic"
         )
@@ -493,43 +444,6 @@ def validate_recipe(config: dict, gym: dict) -> None:
     if type(clip) not in (int, float) or not math.isfinite(clip) or clip < 0:
         raise ValueError("action_adjoint_max_norm must be finite and nonnegative")
     fixed = w.get("learning_mode") == "fixed_world_model"
-    switch = w.get("wm_switch_cycle", 0)
-    switch_time = w.get("wm_switch_seconds", 0.0)
-    later = w.get("wm_batches_after_switch", 0)
-    staged = w.get("wm_staged_batches", 0)
-    if not 0 <= staged <= min(w["wm_batches"], later or w["wm_batches"]):
-        raise ValueError("wm_staged_batches exceeds the smallest online fit budget")
-    lagged = w.get("lagged_actor", False)
-    if lagged and (
-        fixed
-        or staged
-        or not 0.125 <= w["updates_per_collect"] <= 1
-        or w["execution"]["compile_mode"] is not None
-        or deployment_options(gym).get("curriculum", {}).get("kind") == "exam"
-    ):
-        raise ValueError(
-            "lagged_actor requires online collection, 1–8 steps per cycle, "
-            "no exams, no staged fits and compile_mode: null"
-        )
-    if w["execution"]["overlap_collection"] and (
-        not (staged or lagged) or w["execution"]["compile_mode"] is not None
-    ):
-        raise ValueError(
-            "overlap_collection needs staged batches or lagged_actor and compile_mode: null"
-        )
-    initial = w.get("wm_only_cycles", 0)
-    if (
-        min(switch, later, initial) < 0
-        or not 0 <= switch_time < math.inf
-        or bool(switch or switch_time) != bool(later)
-        or (fixed and (switch or switch_time or initial))
-        or (
-            initial
-            and initial
-            >= math.floor(w["collections"] * w["updates_per_collect"] + 1e-12)
-        )
-    ):
-        raise ValueError("Invalid online world model schedule")
     if (
         w["kind"] not in ("test", "convergence")
         or w.get("learning_mode", "online") not in ("online", "fixed_world_model")

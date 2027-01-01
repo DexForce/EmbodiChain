@@ -6,7 +6,6 @@ defaults:
   policy:
     name: motion_tracking
     cfg:
-      twin_critic: false
       near_frames: 0
       critic_bins: 0
       latent_dim: 128
@@ -40,9 +39,6 @@ defaults:
       critic_epochs: 5
       critic_minibatches: 4
       actor_grad_value_clip: 0.1
-      critic_target_tau: 0.0
-      actor_spike_scale: 0.0
-      actor_spike_window: 200
       update_critic_normalization: true
   workflow:
     kind: convergence
@@ -145,7 +141,7 @@ methods:
       <<: *compact_schedule
       collections: 16250
       deterministic_fraction: 0.0
-      execution:
+      execution: &batched_execution
         compile_mode: null
         fit_cuda_graph: true
         replay_cuda_graph: true
@@ -236,13 +232,7 @@ methods:
       late_batch: 1024
       snapshot_every: 0
       checkpoint_every: 0
-      execution:
-        compile_mode: null
-        fit_cuda_graph: true
-        replay_cuda_graph: true
-        optimizer_cuda_graph: true
-        policy_cuda_graph: true
-        actor_geometry: batched
+      execution: *batched_execution
       task_options:
         <<: *residual_task
         compact_motion: true
@@ -259,9 +249,7 @@ methods:
           kind: review
           actor: ema
           train_steps: 150
-          carry_slots: 0
           review_share: 0.1
-          reverse_share: 0.0
           review_start: 850
           risk_share: 0.3
           rare_share: 0.15
@@ -269,7 +257,6 @@ methods:
       method:
         bound_critic: true
         adjoint_clip: 2.0
-        adjoint_clip_mode: rms
         action_adjoint_rms_clip: 3.0
         actor_cost: {leg_weight: 1.0, body_weight: 0.1, body_floor: 0.01}
         symmetry: {tie_actor: true, tie_critic: true, tie_world_model: true}

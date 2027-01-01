@@ -1371,8 +1371,8 @@ class _TruncatedBPTTCUDAGraphRunner:
                         raise FloatingPointError(
                             "TruncatedBPTTStrategy(use_cuda_graph=True) produced non-finite or excessive actor gradients."
                         )
-                algo._after_gradient_clip(None if skipped_update else grad_norm_val)
-                if not skipped_update:
+                else:
+                    algo._after_gradient_clip()
                     algo.optimizer.step()
                     algo._step_scheduler()
 

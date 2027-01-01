@@ -13,11 +13,13 @@ import warp as wp
 
 from embodichain.compute.kinematics._warp.tree import (
     _apply,
+    _array,
     _product,
     _nt_product,
     _tn_product,
     _mac,
     _reduce,
+    _sum9,
 )
 from embodichain.utils.device_utils import current_warp_stream
 
@@ -72,14 +74,6 @@ def _angle(d: wp.vec3):
     k = wp.mat33(0.0, -d[2], d[1], d[2], 0.0, -d[0], -d[1], d[0], 0.0)
     k2 = _product(k, k)
     return k, k2, q, s, t, a, b
-
-
-@wp.func
-def _sum9(x: wp.mat33) -> float:
-    # CUDA sum over the nine matrix entries, in the original shuffle order.
-    return (((x[0, 0] + x[2, 2]) + x[1, 1]) + (x[0, 2] + x[2, 0])) + (
-        (x[0, 1] + x[1, 2]) + (x[1, 0] + x[2, 1])
-    )
 
 
 @wp.func
@@ -222,13 +216,7 @@ def _launch(kernel: Any, state: torch.Tensor, *args: Any) -> None:
         kernel,
         dim=(len(state), 1 + (state.shape[1] - 18) // 2),
         inputs=[
-            (
-                wp.from_torch(
-                    t.detach().resolve_neg(), dtype=wp.float32, requires_grad=False
-                )
-                if isinstance(t, torch.Tensor)
-                else t
-            )
+            _array(t, wp.float32) if isinstance(t, torch.Tensor) else t
             for t in (state, *args)
         ],
         device=str(state.device),

@@ -108,23 +108,6 @@ def _preview_map(mirror: Mirror, task: Any) -> Map:
     return _join(*([preview] * len(task.cfg.future_offsets)))
 
 
-def actor_reflection(
-    task: Any, mapping: tuple[list[int], list[float]]
-) -> dict[str, list[int]]:
-    """Encode a deployment's signed, one-based permutations for policy export."""
-    mirror = Mirror(mapping, task.reference_weight.device)
-    history, goal, joint = _actor_maps(mirror, task)
-
-    def encode(pair: Map) -> list[int]:
-        index, sign = pair
-        return ((index + 1) * sign.long()).tolist()
-
-    inputs = (history, goal)
-    if getattr(task.cfg, "actor_body_errors", False):
-        inputs += (_body_map(mirror, task),)
-    return {"observation": encode(_join(*inputs)), "action": encode(joint)}
-
-
 def moving_link_map(task: Any, mirror: Mirror) -> Map:
     """Conjugate the joint reflection by the URDF moving-link traversal."""
     order = mirror.index.new_tensor(task.kinematics.moving_joint_indices)
@@ -298,9 +281,7 @@ class TiedCritic(TiedNetwork):
         fields.extend((scalar, joints, vector, scalar))
         self.inputs = _join(*fields)
         outputs = _diagonal(v.new_ones(policy.cfg.critic_bins or 1))
-        heads = policy.critic if policy.cfg.twin_critic else (policy.critic,)
-        for head in heads:
-            self.add_layers(head, self.inputs, outputs)
+        self.add_layers(policy.critic, self.inputs, outputs)
         self.project()
 
     def normalize(self, stats: nn.Module) -> None:

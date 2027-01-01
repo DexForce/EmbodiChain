@@ -285,10 +285,7 @@ class DifferentiableCollector:
             and on_step_callback is None
             and stop_condition is None
         ):
-            # Action-adjoint hooks must stay visible to eager autograd.
-            batched = iter(
-                actor_steps(num_steps, act, allow_fusion=gradient_stats is None)
-            )
+            batched = iter(actor_steps(num_steps, act))
 
         for _ in range(num_steps):
             observation = self._flatten_observation(self._observation).clone()

@@ -443,7 +443,6 @@ class APG(BaseAlgorithm[DifferentiableRollout]):
 
         parameters = self._optimization_parameters()
         if not self._update_valid:
-            self._after_gradient_clip(None)
             metrics = self._accumulated_metrics(
                 grad_norm=float("nan"),
                 skipped_update=1.0,
@@ -470,7 +469,6 @@ class APG(BaseAlgorithm[DifferentiableRollout]):
             dropped = sum(s.dropped_rows for s in self._action_gradient_stats)
             dropped_all = bool((rows > 0) & (dropped == rows))
         if excessive_gradient or dropped_all:
-            self._after_gradient_clip(None)
             self.optimizer.zero_grad(set_to_none=True)
             if dropped_all and not self.cfg.skip_nonfinite_updates:
                 raise FloatingPointError(
@@ -483,7 +481,7 @@ class APG(BaseAlgorithm[DifferentiableRollout]):
             )
             self._update_active = False
             return metrics
-        self._after_gradient_clip(grad_norm)
+        self._after_gradient_clip()
         self.optimizer.step()
         self._step_scheduler()
         metrics = self._accumulated_metrics(
@@ -494,8 +492,8 @@ class APG(BaseAlgorithm[DifferentiableRollout]):
         self._update_active = False
         return metrics
 
-    def _after_gradient_clip(self, grad_norm: float | None) -> None:
-        """Transform clipped gradients given the original norm, or None on rejection."""
+    def _after_gradient_clip(self) -> None:
+        """Apply algorithm-specific gradient transforms after norm validation."""
 
     def cancel_update(self) -> None:
         self.optimizer.zero_grad(set_to_none=True)

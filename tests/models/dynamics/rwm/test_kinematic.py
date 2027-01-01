@@ -44,7 +44,7 @@ URDF = """<robot name="one"><link name="base"/><link name="arm"/>
 <origin xyz="1 0 0"/><axis xyz="0 0 1"/><limit lower="-3" upper="3"/></joint></robot>"""
 
 
-def model_and_state(**options):
+def model_and_state():
     model = KinematicWorldModel(
         URDF,
         KinematicWorldModelCfg(
@@ -53,7 +53,6 @@ def model_and_state(**options):
             action_dim=1,
             context_dim=0,
             hidden_dims=(16, 16),
-            **options,
         ),
     )
     state = torch.zeros(2, 20)
@@ -216,130 +215,6 @@ def test_structured_drift_and_loss_statistics(norm: str) -> None:
     torch.testing.assert_close(model(state, action), target)
     model(state, action).sum().backward()
     assert model.net[-1].weight.grad.abs().sum() > 0
-
-
-def test_kinematic_velocity_drift_separates_residual_and_full_statistics() -> None:
-    model, state = model_and_state(semi_implicit=0.75)
-    state[:, 12] = 1
-    state[:, 19] = 2
-    target = state.clone()
-    target[:, 0] = 0.02
-    target[:, 18] = 0.1
-    target[:, 19] = 6
-    action = torch.zeros(2, 1)
-    model.update_normalization(state, action, target)
-    torch.testing.assert_close(model.output_normalizer.mean[0, -2], torch.tensor(0.0))
-    torch.testing.assert_close(
-        model.increment_normalizer.mean[0, -2], torch.tensor(0.1)
-    )
-    torch.testing.assert_close(model(state, action), target, atol=2e-6, rtol=1e-5)
-
-
-def test_world_body_error_uses_measured_displacement_and_ignores_padding() -> None:
-    model, state = model_and_state(body_loss=2.0, body_links=("arm",))
-    action = torch.zeros(2, 1)
-    target = state.clone()
-    target[:, 0] = 0.02
-    model.update_normalization(state, action, target)
-    # A one-step translation in x changes one of three position coordinates.
-    torch.testing.assert_close(model._body_error(state, target), torch.ones(2))
-    actions = action[:, None].expand(-1, 2, -1)
-    expected = state[:, None].expand(-1, 2, -1).clone()
-    objective = RobotWorldModelObjective(error_floor=1.0)
-    dense = objective._complete_loss(model, state, actions, None, expected)[0]
-    # The unshared masked path evaluates FK from stacked predictions. The
-    # complete path reuses each subsequent input's FK except the final state.
-    unshared = objective.compute_loss(
-        model,
-        SupervisedBatch(
-            {"initial_state": state, "actions": actions},
-            expected,
-            {"valid": torch.ones(2, 2, dtype=torch.bool)},
-        ),
-    ).loss
-    torch.testing.assert_close(dense, unshared)
-    torch.testing.assert_close(
-        torch.autograd.grad(dense, tuple(model.parameters())),
-        torch.autograd.grad(unshared, tuple(model.parameters())),
-    )
-    mask = torch.tensor([[True, True], [True, False]])
-    expected[~mask] = torch.nan
-    result = objective.compute_loss(
-        model,
-        SupervisedBatch(
-            {"initial_state": state, "actions": actions}, expected, {"valid": mask}
-        ),
-    )
-    # The model predicts roughly one and two displacements respectively.
-    torch.testing.assert_close(dense, torch.tensor(5.0), atol=0.002, rtol=0)
-    torch.testing.assert_close(result.loss, torch.tensor(4.0), atol=0.002, rtol=0)
-    result.loss.backward()
-    assert torch.isfinite(model.net[-1].weight.grad).all()
-
-
-def test_split_window_compilation_matches_weighted_structured_gradients() -> None:
-    """Keep the body loss and BPTT connected across both compiled regions."""
-    torch.manual_seed(17)
-    urdf = URDF.replace(
-        "</robot>",
-        """<link name="tip"/>
-    <joint name="end" type="fixed"><parent link="arm"/><child link="tip"/>
-    <origin xyz="1 0 0"/></joint></robot>""",
-    )
-    model = build_transition_model(
-        urdf,
-        KinematicWorldModelCfg(
-            joint_names=("joint",),
-            resting_position=(0.0,),
-            action_dim=1,
-            context_dim=1,
-            hidden_dims=(16,),
-            body_links=("tip", "base"),
-            body_loss=1.0,
-            semi_implicit=0.625,
-        ),
-        device=torch.device("cpu"),
-        kind="structured",
-        hidden_norm="layer",
-        substeps=4,
-    )
-    # Exercise gradients through every layer, including the first action.
-    torch.nn.init.normal_(model.net[-1].weight, std=0.005)
-    state = torch.zeros(2, model.state_dim)
-    state[:, 3:12] = torch.eye(3).flatten()
-    actions = torch.randn(2, 3, 1, requires_grad=True)
-    contexts = torch.randn_like(actions, requires_grad=True)
-    target = state[:, None].repeat(1, 3, 1)
-    target[:, :, 18] = torch.randn(2, 3) * 0.1
-    target[:, :, 0] = 0.02
-    model.update_normalization(state, actions[:, 0], target[:, 0], contexts[:, 0])
-    weights = torch.linspace(0.5, 1.5, model.increment_dim)
-    objective = RobotWorldModelObjective(
-        None, temporal_reduction="sum", error_weights=tuple(weights.tolist())
-    )
-    # Index one step at a time to independently verify packed window gradients.
-    frames = []
-    current = state
-    for index in range(actions.shape[1]):
-        current = model(current, actions[:, index], contexts[:, index])
-        frames.append(current)
-    reference = objective._window_loss(
-        model, torch.stack(frames, 1).flatten(0, 1), None, target, weights
-    )
-    predict = torch.compile(
-        objective._predict_window, backend="aot_eager", fullgraph=True, dynamic=False
-    )
-    score = torch.compile(
-        objective._window_loss, backend="aot_eager", fullgraph=True, dynamic=False
-    )
-    predicted, positions = predict(model, state, actions, contexts)
-    actual = score(model, predicted, positions, target, weights)
-    torch.testing.assert_close(actual, reference)
-    parameters = (actions, contexts, *model.parameters())
-    expected = torch.autograd.grad(reference[0], parameters)
-    assert expected[0][:, 0].abs().sum() > 0
-    assert expected[1][:, 0].abs().sum() > 0
-    torch.testing.assert_close(torch.autograd.grad(actual[0], parameters), expected)
 
 
 def test_body_frame_contact_and_drive_features_when_pelvis_points_down() -> None:

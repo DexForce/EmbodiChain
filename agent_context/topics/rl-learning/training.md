@@ -349,16 +349,10 @@ and valid bootstrap successors contribute, while complete-rollout post-terminal
 suffixes do not. Critic minibatches contain only positive-weight samples. An
 empty valid set leaves parameters and optimizer momentum unchanged.
 
-A positive `critic_target_tau` uses a slow parameter copy for detached lambda
-targets only. Each successful critic minibatch updates the copy. Normalization
-stays shared and the terminal actor gradient still uses the online critic.
-
-For the motion workflow, separate learning choices from runtime switches.
-`workflow.lagged_actor` freezes the collector and delays publication, even
-when serial. `execution.overlap_collection` schedules that same group alongside
-learning. Set staged fit batches to zero in this mode. Compare both the
-optimizer counters and synchronized wall time. Replay eligibility and
-directional actor starts are different from changes to the model sampler.
+For CUDA graph replay, `FullBPTTStrategy` requires a fixed-horizon environment
+and one microbatch. Sample starts in `prepare_graph_rollout` outside capture.
+Capture `reset_graph_rollout` and `fixed_backward`, then call
+`accept_fixed_backward` once per replay before stepping the optimizer.
 
 ## Experimental host replay
 

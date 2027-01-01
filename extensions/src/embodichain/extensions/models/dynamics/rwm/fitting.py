@@ -53,7 +53,6 @@ class RWMFitter:
         loss_decay: float = 1.0,
         compile_mode: str | None = None,
         cuda_graph: bool = False,
-        compile_fit: bool = False,
     ) -> RWMFitter:
         """Construct the standard multi-step objective and its update backend.
 
@@ -65,7 +64,6 @@ class RWMFitter:
             loss_decay: Geometric discount within each measured window.
             compile_mode: Compiler mode for the eager learner.
             cuda_graph: Capture only complete CUDA batches.
-            compile_fit: Compile prediction and scoring separately inside capture.
 
         Returns:
             A fitter with eagerly validated updates and optional graph replay.
@@ -80,30 +78,19 @@ class RWMFitter:
             loss_decay=loss_decay,
             compile_mode=None if capture else compile_mode,
         )
-        learner = backend(model, objective, optimizer, max_grad_norm=1.0)
-        if capture:
-            learner.compile_fit = compile_fit
-        return cls(learner)
+        return cls(backend(model, objective, optimizer, max_grad_norm=1.0))
 
     def update(
-        self,
-        windows: Mapping[str, torch.Tensor],
-        *,
-        update_normalization: bool,
-        flush: bool | None = None,
+        self, windows: Mapping[str, torch.Tensor], *, update_normalization: bool
     ) -> dict[str, float | int]:
         """Consume one batch after task-specific sampling and augmentation.
 
         Args:
             windows: Consecutive state, control, successor and optional context rows.
             update_normalization: Refresh input statistics before the forward pass.
-            flush: For complete captured windows with fused Adam, defer diagnostics
-                until the last update of a group (True). Leave unset for ordinary
-                per-update validation. Eager fitting always validates immediately.
 
         Returns:
-            Per-update metrics, or a single group mean at the flush boundary.
-            Deferred updates return an empty mapping until that boundary.
+            Metrics of the supervised learner update.
         """
         if update_normalization:
             model = self.learner.model
@@ -113,7 +100,4 @@ class RWMFitter:
             model.update_normalization(*(windows[k].flatten(0, 1) for k in fields))
             if self.project_statistics is not None:
                 self.project_statistics(model)
-        batch = replay_supervised_batch(windows)
-        if flush is not None and isinstance(self.learner, _GraphWorldLearner):
-            return self.learner.fit_window(batch, flush=flush)
-        return self.learner.update(batch)
+        return self.learner.update(replay_supervised_batch(windows))

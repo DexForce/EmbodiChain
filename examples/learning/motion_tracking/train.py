@@ -18,10 +18,6 @@
 
 from __future__ import annotations
 
-import time
-
-_STARTED = time.perf_counter()
-
 import argparse
 from pathlib import Path
 from embodichain.utils.config_paths import resolve_config_path
@@ -49,11 +45,6 @@ def main() -> None:
     parser.add_argument("--wm-checkpoint", type=Path)
     parser.add_argument(
         "--evaluate-final", action=argparse.BooleanOptionalAction, default=None
-    )
-    parser.add_argument(
-        "--max-wall-seconds",
-        type=float,
-        help="Stop at a collection boundary and export the policy, including startup time",
     )
     parser.add_argument("--output", type=Path, required=True)
     parser.add_argument("--eval-cap", type=int)
@@ -84,7 +75,7 @@ def main() -> None:
                 workflow={"preset": agent},
             )
         )
-        train(recipe, config_path=config_path, started_at=_STARTED, **args)
+        train(recipe, config_path=config_path, **args)
     except (ValueError, FileNotFoundError) as exc:
         parser.error(str(exc))
 

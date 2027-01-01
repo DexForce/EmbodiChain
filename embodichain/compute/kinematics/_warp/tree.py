@@ -29,6 +29,7 @@ from typing import Any
 import torch
 import warp as wp
 
+from embodichain.utils.device_utils import current_warp_stream
 from ..tree import _MIN_FUSED_BATCH, LinkKinematics, TreeKinematics
 
 __all__ = ["WarpTree"]
@@ -361,14 +362,6 @@ def _array(t: torch.Tensor | None, dtype: Any = wp.vec3) -> wp.array | None:
     return wp.from_torch(t.detach().resolve_neg(), dtype=dtype, requires_grad=False)
 
 
-def _stream(device: torch.device) -> wp.Stream | None:
-    return (
-        wp.stream_from_torch(torch.cuda.current_stream(device))
-        if device.type == "cuda"
-        else None
-    )
-
-
 class _Levels(torch.autograd.Function):
     @staticmethod
     def forward(
@@ -383,7 +376,7 @@ class _Levels(torch.autograd.Function):
         qpos: torch.Tensor,
         qvel: torch.Tensor,
     ) -> tuple[torch.Tensor, ...]:
-        stream = _stream(gyro.device)
+        stream = current_warp_stream(gyro.device)
         if local is None:
             shape = len(plan.joints), len(qpos)
             local = qpos.new_empty((*shape, 3, 3))
@@ -521,7 +514,7 @@ class _Levels(torch.autograd.Function):
             grad(dw),
             plan.levels[-1][0],
         ]
-        stream = _stream(gyro.device)
+        stream = current_warp_stream(gyro.device)
         for start, count in plan.reverse:
             wp.launch(
                 _backward,
