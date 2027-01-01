@@ -18,6 +18,9 @@
 from __future__ import annotations
 
 from embodichain.utils._scene_config.scene import (
+    SceneAssetSwapChange,
+    SceneJointInitChange,
+    ScenePhysicsChange,
     ScenePoseChange,
     SceneVariant,
     _variant_id,
@@ -28,4 +31,10 @@ from embodichain.utils._scene_config.values import (
     _rigid_pose,
 )
 
-__all__ = ["ScenePoseChange", "SceneVariant"]
+__all__ = [
+    "SceneAssetSwapChange",
+    "SceneJointInitChange",
+    "ScenePhysicsChange",
+    "ScenePoseChange",
+    "SceneVariant",
+]

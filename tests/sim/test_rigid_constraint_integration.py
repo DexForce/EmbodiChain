@@ -40,6 +40,7 @@ from embodichain.data import get_data_path
 from embodichain.lab.sim import SimulationManager, SimulationManagerCfg
 from embodichain.lab.sim.cfg import (
     ArticulationCfg,
+    ArticulationRootPropertiesCfg,
     BodyRefCfg,
     DefaultPhysicsCfg,
     NewtonPhysicsCfg,
@@ -168,11 +169,15 @@ class TestRigidConstraintCUDA(BaseRigidConstraintTest):
     [
         "selection",
         "link",
+        "articulation_link",
+        "solref_stiffness",
         "split",
         "dexuni_lifecycle",
         "default_lifecycle",
         "default_cuda_lifecycle",
         "default_link",
+        "default_articulation_link",
+        "default_cuda_articulation_link",
     ],
 )
 def test_batched_rigid_constraint(case: str, tmp_path: Path) -> None:
@@ -416,12 +421,209 @@ def _exercise_link(sim: SimulationManager, tmp_path: Path, *, split: bool) -> No
     assert weld.is_valid() == []
 
 
+def _exercise_articulation_link(sim: SimulationManager, tmp_path: Path) -> None:
+    """Weld a link of one articulation to a link of a second articulated tool."""
+    arm_urdf = tmp_path / "arm.urdf"
+    arm_urdf.write_text(
+        """<robot name="arm"><link name="base"/>
+    <link name="tip"><inertial><mass value="1"/>
+    <inertia ixx=".01" ixy="0" ixz="0" iyy=".01" iyz="0" izz=".01"/></inertial>
+    <collision><geometry><box size=".08 .08 .08"/></geometry></collision></link>
+    <joint name="slide" type="prismatic"><parent link="base"/><child link="tip"/>
+    <axis xyz="1 0 0"/><limit lower="-1" upper="1" effort="50" velocity="2"/></joint></robot>"""
+    )
+    tool_urdf = tmp_path / "tool.urdf"
+    tool_urdf.write_text("""<robot name="tool">
+    <link name="body"><inertial><mass value="0.5"/>
+    <inertia ixx=".005" ixy="0" ixz="0" iyy=".005" iyz="0" izz=".005"/></inertial>
+    <collision><geometry><box size=".06 .06 .12"/></geometry></collision></link>
+    <link name="button"><inertial><mass value="0.05"/>
+    <inertia ixx=".0005" ixy="0" ixz="0" iyy=".0005" iyz="0" izz=".0005"/></inertial>
+    <collision><geometry><box size=".02 .02 .02"/></geometry></collision></link>
+    <joint name="btn" type="prismatic"><parent link="body"/><child link="button"/>
+    <origin xyz="0 0 0.07"/><axis xyz="0 0 -1"/>
+    <limit lower="0" upper="0.01" effort="10" velocity="1"/></joint></robot>""")
+    sim.add_articulation(
+        ArticulationCfg(
+            uid="arm",
+            fpath=str(arm_urdf),
+            init_pos=(0, 0, 1.0),
+            root_props=ArticulationRootPropertiesCfg(fixed_base=True),
+            build_pk_chain=False,
+        )
+    )
+    tool = sim.add_articulation(
+        ArticulationCfg(
+            uid="tool",
+            fpath=str(tool_urdf),
+            init_pos=(0.3, 0, 1.0),
+            root_props=ArticulationRootPropertiesCfg(fixed_base=False),
+            build_pk_chain=False,
+        )
+    )
+    solref = (0.004, 1.0)
+    solimp = (0.95, 0.99, 0.001, 0.5, 2.0)
+    cfg = RigidConstraintCfg(
+        uid="arm_tool",
+        body_a=BodyRefCfg("arm", "tip"),
+        body_b=BodyRefCfg("tool", "body"),
+        newton_solref=solref,
+        newton_solimp=solimp,
+    )
+    weld = sim.add_rigid_constraint(cfg)
+    sim.prepare()
+    revision = sim.spawn_result.topology_revision
+
+    if sim.physics.name == "newton":
+        from dexsim.engine.newton_physics.backend_registry import get_newton_backend
+
+        solver = get_newton_backend(sim.get_world()).mujoco_solver
+        np.testing.assert_allclose(
+            solver.mjw_model.eq_solref.numpy()[:, 0, :],
+            np.tile(solref, (3, 1)),
+            atol=1e-6,
+        )
+        np.testing.assert_allclose(
+            solver.mjw_model.eq_solimp.numpy()[:, 0, :],
+            np.tile(solimp, (3, 1)),
+            atol=1e-6,
+        )
+
+    weld.attach([1])
+    assert sim.spawn_result.topology_revision == revision
+    sim.update(step=120)
+    z = tool.get_link_pose("body", to_matrix=True)[:, 2, 3]
+    assert z[1].item() == pytest.approx(1.0, abs=0.01)
+    assert z[0].item() < 0.8 and z[2].item() < 0.8
+    np.testing.assert_allclose(weld.data.pose_error[1].cpu(), 0.0, atol=0.01)
+
+    # Detaching lets the previously welded articulation fall under gravity.
+    weld.detach([1])
+    sim.update(step=120)
+    assert tool.get_link_pose("body", to_matrix=True)[1, 2, 3].item() < 0.8
+
+    # Reset restores poses and keeps the weld cleanly reusable without rebuild.
+    sim.reset_objects_state(env_ids=[1])
+    assert weld.data.active.tolist() == [False, False, False]
+    weld.attach([1])
+    assert sim.spawn_result.topology_revision == revision
+    sim.update(step=80)
+    assert tool.get_link_pose("body", to_matrix=True)[1, 2, 3].item() == pytest.approx(
+        1.0, abs=0.01
+    )
+
+    sim.remove_asset("tool")
+    assert "arm_tool" not in sim.rigid_constraints
+    assert not weld.is_bound
+
+
+def _exercise_solref_stiffness(sim: SimulationManager) -> None:
+    """Verify per-weld solref/solimp values compile distinctly and affect stiffness."""
+    from dexsim.engine.newton_physics.backend_registry import get_newton_backend
+
+    a1 = _cube(sim, "a1", 0.0)
+    b1 = _cube(sim, "b1", 0.3)
+    a2 = _cube(sim, "a2", 0.0)
+    b2 = _cube(sim, "b2", -0.3)
+    extra = _cube(sim, "extra", 0.6)
+    del a1, a2, extra
+
+    stiff_solref = (0.004, 1.0)
+    stiff_solimp = (0.95, 0.99, 0.001, 0.5, 2.0)
+    soft_solref = (0.08, 1.0)
+
+    stiff = sim.add_rigid_constraint(
+        RigidConstraintCfg(
+            uid="stiff",
+            body_a=BodyRefCfg("a1"),
+            body_b=BodyRefCfg("b1"),
+            enabled=True,
+            newton_solref=stiff_solref,
+            newton_solimp=stiff_solimp,
+        )
+    )
+    soft = sim.add_rigid_constraint(
+        RigidConstraintCfg(
+            uid="soft",
+            body_a=BodyRefCfg("a2"),
+            body_b=BodyRefCfg("b2"),
+            enabled=True,
+            newton_solref=soft_solref,
+        )
+    )
+    sim.prepare()
+
+    def _check_compiled_params() -> None:
+        backend = get_newton_backend(sim.get_world())
+        solver = backend.mujoco_solver
+        proj = backend.get_mujoco_index_map("mujoco:equality_constraint").numpy()
+        mapping = solver.mjc_eq_to_newton_eq.numpy()
+        labels = backend.model.mujoco.equality_constraint_label
+        mjw_ref = solver.mjw_model.eq_solref.numpy()
+        mjw_imp = solver.mjw_model.eq_solimp.numpy()
+        found = {}
+        for mjc_idx, newton_idx in enumerate(mapping[0].tolist()):
+            if newton_idx >= 0:
+                label = labels[proj[newton_idx]]
+                for key in ("stiff", "soft", "default_extra"):
+                    if label.endswith(f"/embodichain_weld_{key}"):
+                        found[key] = mjc_idx
+        np.testing.assert_allclose(
+            mjw_ref[:, found["stiff"], :], np.tile(stiff_solref, (3, 1)), atol=1e-6
+        )
+        np.testing.assert_allclose(
+            mjw_imp[:, found["stiff"], :], np.tile(stiff_solimp, (3, 1)), atol=1e-6
+        )
+        np.testing.assert_allclose(
+            mjw_ref[:, found["soft"], :], np.tile(soft_solref, (3, 1)), atol=1e-6
+        )
+        np.testing.assert_allclose(
+            mjw_imp[:, found["soft"], :],
+            np.tile((0.9, 0.95, 0.001, 0.5, 2.0), (3, 1)),
+            atol=1e-6,
+        )
+        if "default_extra" in found:
+            np.testing.assert_allclose(
+                mjw_ref[:, found["default_extra"], :],
+                np.tile((0.02, 1.0), (3, 1)),
+                atol=1e-6,
+            )
+
+    _check_compiled_params()
+
+    # Apply the same impulse kick to both welded partners and compare transient error.
+    vel = torch.tensor([[3.0, 0.0, 0.0]] * 3, device=sim.device)
+    b1.set_velocity(lin_vel=vel)
+    b2.set_velocity(lin_vel=vel)
+    peak_stiff = 0.0
+    peak_soft = 0.0
+    for _ in range(15):
+        sim.update(step=1)
+        peak_stiff = max(
+            peak_stiff, float(stiff.data.pose_error[:, :3].norm(dim=-1).max().item())
+        )
+        peak_soft = max(
+            peak_soft, float(soft.data.pose_error[:, :3].norm(dim=-1).max().item())
+        )
+    assert peak_stiff < peak_soft * 0.5
+
+    # Adding a third default weld triggers a topology rebuild and preserves prior params.
+    sim.create_rigid_constraint(
+        RigidConstraintCfg(
+            uid="default_extra", body_a=BodyRefCfg("a1"), body_b=BodyRefCfg("extra")
+        ),
+        [0],
+    )
+    _check_compiled_params()
+
+
 if __name__ == "__main__":
     case = sys.argv[1]
     solver = {"solver_type": "dexuni", "kernel": "composed"}
     if case == "split":
         # A dynamic mechanism with explicit coupling leaves the free box in VBD.
         solver["coupling"] = "two_way"
+    gravity = (0, 0, -9.81) if "articulation_link" in case else (0, 0, 0)
     with SimulationManager(
         SimulationManagerCfg(
             headless=True,
@@ -431,13 +633,13 @@ if __name__ == "__main__":
             physics_cfg=(
                 DefaultPhysicsCfg(
                     device="cuda:0" if "cuda" in case else "cpu",
-                    gravity=(0, 0, 0),
+                    gravity=gravity,
                     physics_dt=0.002,
                 )
                 if case.startswith("default")
                 else NewtonPhysicsCfg(
                     device="cuda:0",
-                    gravity=(0, 0, 0),
+                    gravity=gravity,
                     physics_dt=0.002,
                     num_substeps=1,
                     solver_cfg=solver,
@@ -449,5 +651,9 @@ if __name__ == "__main__":
             _exercise_selection(sim)
         elif case.endswith("lifecycle"):
             _exercise_lifecycle(sim)
+        elif "articulation_link" in case:
+            _exercise_articulation_link(sim, Path(sys.argv[2]))
+        elif case == "solref_stiffness":
+            _exercise_solref_stiffness(sim)
         else:
             _exercise_link(sim, Path(sys.argv[2]), split=case == "split")

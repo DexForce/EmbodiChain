@@ -26,7 +26,13 @@ from importlib import import_module
 from typing import Any
 
 from .cfg import SceneExpansionCfg
-from .contracts import ScenePoseChange, SceneVariant
+from .contracts import (
+    SceneAssetSwapChange,
+    SceneJointInitChange,
+    ScenePhysicsChange,
+    ScenePoseChange,
+    SceneVariant,
+)
 from .conditions import SceneLayoutCondition
 from .source import FixedSceneCandidateSource
 
@@ -34,8 +40,20 @@ __all__ = [
     "SceneExpansionCfg",
     "SceneLayoutCondition",
     "ScenePoseChange",
+    "ScenePhysicsChange",
+    "SceneJointInitChange",
+    "SceneAssetSwapChange",
     "SceneVariant",
     "FixedSceneCandidateSource",
+    "PlanarRegionConstraint",
+    "PlanarBoxExclusion",
+    "PlanarCircleExclusion",
+    "MinPairwiseClearance",
+    "EntityPlacementSpec",
+    "ConstrainedExpansionSpec",
+    "sample_constrained_variants",
+    "apply_scene_variant_to_fragment",
+    "apply_scene_variant_extras",
     "SceneLayoutInput",
     "PreparedSceneRandomization",
     "SceneRandomizationBatch",
@@ -62,15 +80,29 @@ _POLICY_EXPORTS = {
     "SupportOverrideCfg",
 }
 _IO_EXPORTS = {"LoadedSceneVariants", "save_scene_variants", "load_scene_variants"}
+_CONSTRAINT_EXPORTS = {
+    "PlanarRegionConstraint",
+    "PlanarBoxExclusion",
+    "PlanarCircleExclusion",
+    "MinPairwiseClearance",
+    "EntityPlacementSpec",
+    "ConstrainedExpansionSpec",
+    "sample_constrained_variants",
+    "apply_scene_variant_to_fragment",
+    "apply_scene_variant_extras",
+}
 
 
 def __getattr__(name: str) -> Any:
     """Load geometry and persistence APIs only when requested."""
     if name not in __all__:
         raise AttributeError(name)
-    module = (
-        "_policy"
-        if name in _POLICY_EXPORTS
-        else "persistence" if name in _IO_EXPORTS else "layout"
-    )
+    if name in _POLICY_EXPORTS:
+        module = "_policy"
+    elif name in _IO_EXPORTS:
+        module = "persistence"
+    elif name in _CONSTRAINT_EXPORTS:
+        module = "constraints"
+    else:
+        module = "layout"
     return getattr(import_module(f"{__name__}.{module}"), name)

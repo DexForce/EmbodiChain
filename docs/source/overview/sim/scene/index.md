@@ -1,10 +1,12 @@
 # Scene Services
 
 `embodichain.lab.sim.scene` provides reusable scene composition, layout,
-physical-state operations, and measured checks. Use it to assemble a workcell,
-propose object placements, or prepare another initial state in an existing
-simulation. Standalone scripts, GenSim, Gym reset events, and expansion hosts
-share these services.
+physical-state operations, measured checks, and policy-free provider/bridge
+contracts for registered scenes. Use it to assemble a workcell, consume a
+registered reusable scene from `embodichain.scene_registry`, propose object
+placements, or prepare another initial state in an existing simulation.
+Standalone scripts, Playground, GenSim, Gym deployments/reset events, and
+Expansion Engine hosts share these services.
 
 Start with [the usage workflows](workflows.md) for runnable examples, or
 [the integration map](integrations.md) to find the production callers. Signatures
@@ -20,24 +22,55 @@ show service use, rather than an execution schedule:
 
 ```mermaid
 flowchart TD
-    scripts["Standalone recipes"] --> scene["sim.scene: composition, layout, state, checks"]
-    gensim["GenSim: generation and editing"] --> scene
-    gym["Gym: reset events"] --> expansion["scene.expansion: layout proposals"]
+    catalog["Core metadata: scene_registry & demo_registry"] --> ext_scenes["Extension: embodichain.extensions.scenes (entry point: embodichain.scenes)"]
+    ext_scenes --> provider["sim.scene.provider & providers: SceneProvider, Usd, GenSim"]
+    playground["Playground: lab.policy.scene_session (DirectSceneSession)"] --> catalog
+    playground --> provider
+    playground --> scene["sim.scene: composition, layout, state, checks"]
+    gym["Gym: scene.id + embodiment.anchor & reset events"] --> gym_adapter["sim.scene.gym_adapter"]
+    gym_adapter --> provider
+    gym --> expansion["scene.expansion & expansion_bridge"]
+    expansion --> provider
     expansion --> scene
+    gensim["GenSim: generation, editing & bidirectional export"] --> provider
+    gensim --> scene
     host["Task Program and Expansion Engine hosts"] --> scene
     host --> feasibility["scene.feasibility: joint scene and robot search"]
     feasibility --> expansion
     scene --> compute["compute.geometry: numerical kernels"]
     scene --> runtime["SimulationManager, Spawn, and Object APIs"]
+    playground --> runtime
     host --> runtime
     gym --> runtime
 ```
+
+## Core SDK vs Official Scene Extensions
+
+Reusable scene support is split cleanly across the core SDK (`embodichain`) and
+the optional official extensions package (`embodichain-extensions`), mirroring
+the `robot_registry` ↔ `extensions.robots` boundary:
+
+| Layer | Package / Entry Point | Owns | Must Not Import |
+| --- | --- | --- | --- |
+| Core pure metadata | `embodichain.scene_registry` | `SceneSpec`, anchors, regions, typed `params`, expansion presets, presentation packs, 5-axis independent `SceneEvidenceSpec`, manifest loader, compatibility checks, `embodichain.scenes` discovery | `torch`, `dexsim`, `open3d`, `embodichain.lab`, `embodichain.data` |
+| Core policy-free contracts & bridges | `embodichain.lab.sim.scene.{provider,providers,gym_adapter,expansion_bridge}` | `SceneProvider` / `ProceduralSceneProvider` / `ExpandableSceneProvider` / `GenSimEditableSceneProvider`, `SceneBuildOptions`, `SceneTerrainData`, `UsdSceneProvider`, `GenSimSceneProvider`, `resolve_scene_for_gym()`, `prepare_scene_expansion()` | `embodichain.lab.policy`, `embodichain.extensions.*` |
+| Official scene extensions | `embodichain.extensions.scenes` (`embodichain.scenes` entry point) | Concrete official scene catalog (`_catalog.py`), shared `prefabs/`, and domain providers (`household/`, `assembly/`, `locomotion/`, `_usd_rooms.py`) | `embodichain.lab.policy`, `embodichain.extensions.playground`, `embodichain.extensions.tasks` |
+| Host consumers | `embodichain.lab.policy.scene_session`, `embodichain.lab.gym`, `embodichain.lab.expansion`, `embodichain.gen_sim` | World lifecycle, stepping, rendering/presentation policy, Gym `scene.id` + `embodiment.anchor` assembly, expansion candidate execution, and CLI UX | Parallel scene registries or duplicate provider protocols |
+
+Because `SceneProvider` and all cross-subsystem adapters live in policy-free
+`embodichain.lab.sim.scene`, Gym, Expansion Engine, GenSim, and Playground all
+consume registered scenes through one shared contract without circular
+dependencies. Third-party packages register additional scenes using the same
+`embodichain.scenes` entry point or standalone `schema_version: 1` YAML
+manifests.
 
 Several APIs describe a scene at different levels. Choose the representation
 that matches the operation:
 
 | Representation | What it owns | Where it is used |
 | --- | --- | --- |
+| `SceneSpec` (`embodichain.scene_registry`) | Pure-metadata scene identity, anchors, regions, typed parameters, expansion presets, presentation packs, artifacts, and 5-axis capability evidence | Cold CLI/API discovery, compatibility checks, manifest loading, and entry-point registration (`embodichain.scenes`) |
+| `SceneProvider` / `SceneBuildResult` (`sim.scene.provider`) | Lazy asset preparation and policy-free scene declarations (`usd_cfg`, `fragment`, `presentation_fragment`, `recipe`, `terrain_data`, `lights`) | Shared runtime bridge across Playground, Gym (`scene.id`), Expansion Engine, and GenSim |
 | `SceneFragment` | Copies of rigid-object/articulation configs and named anchors | Composition before declaration; robots are configured through embodiments |
 | `SceneRecipe` / `GeneratedScene` | Explicit layout inputs / one proposal and its geometric checks | Seeded configuration-based construction |
 | `SceneView` | A fixed-topology selection of existing physical bindings and environment rows | Reading poses, capturing state, applying changes, and settling |
@@ -58,6 +91,8 @@ services remain in their owning submodules.
 
 | Need | Entry points | Result and responsibility |
 | --- | --- | --- |
+| Discover & build registered scenes | `embodichain.scene_registry`, `SceneProvider`, `UsdSceneProvider`, `GenSimSceneProvider`, `load_gensim_scene_spec`, `export_fragment_to_gensim` | Pure-metadata discovery, lazy asset preparation, policy-free `SceneBuildResult`, and bidirectional GenSim export/import |
+| Consume registered scenes in Gym or Expansion | `resolve_scene_for_gym`, `prepare_scene_expansion` | Gym `EnvCfg` scene dict + anchor map (`scene.id` / `embodichain.anchor`) and `FixedSceneCandidateSource` bundles from declared expansion presets |
 | Reuse a physical assembly | `SceneFragment`, `compose`, `declare_fragment` | Owned configs, optional UID namespace and anchor alignment; the caller declares the complete scene and invokes `sim.prepare()` |
 | Generate a tabletop layout | `SceneRecipe`, `generate`, `LayoutProblem`, `solve_layout` | Fixed-orientation XY AABB proposals with explicit bounds, relations, budgets, and status |
 | Detect support or move a group | `detect_support_region`, `clamp_group`, `align_group_height`, `separate_aabbs` | Support geometry or numeric placement proposals; the caller applies them |
@@ -125,6 +160,9 @@ decides which checks are required for its use case.
   AABBs; group proxies need measured bounds for all members. A valid XY layout
   alone does not establish vertical support, collision-free motion, or task success.
 - State restoration preflights ownership, backend, topology, and joint limits.
+  On Newton with multiple articulations, a full-world snapshot coordinates
+  `sim.clear_articulation_dynamics(env_ids=...)` once before writing per-articulation
+  states with `clear_dynamics=False`.
   Physical parameters have a separate baseline API. Solver history, episode
   progress, and dataset state belong to their respective hosts.
 - A pose write returns cache refresh requests even when simulation time has not

@@ -589,6 +589,42 @@ def _decode_rl_task(value: object, modules: Sequence[str]) -> RLTaskCfg:
     )
 
 
+def _canonicalize_registration_value(value: Any) -> Any:
+    """Convert array-backed scene fields into deterministic JSON-safe values."""
+    if isinstance(value, np.ndarray):
+        if value.dtype == object:
+            return _canonicalize_registration_value(value.tolist())
+        if np.issubdtype(value.dtype, np.floating) and not np.isfinite(value).all():
+            raise ValueError(
+                "Configured RL registration signature cannot contain NaN or Inf values."
+            )
+        normalized = value
+        if np.issubdtype(normalized.dtype, np.floating):
+            normalized = np.where(normalized == 0, 0, normalized)
+        canonical_dtype = normalized.dtype.newbyteorder("<")
+        contiguous = np.ascontiguousarray(normalized, dtype=canonical_dtype)
+        return {
+            "__ndarray__": True,
+            "dtype": str(canonical_dtype),
+            "shape": list(contiguous.shape),
+            "sha256": hashlib.sha256(contiguous.tobytes()).hexdigest(),
+        }
+    if isinstance(value, np.generic):
+        scalar = value.item()
+        if isinstance(scalar, float) and not math.isfinite(scalar):
+            raise ValueError(
+                "Configured RL registration signature cannot contain NaN or Inf values."
+            )
+        return scalar
+    if isinstance(value, Mapping):
+        return {
+            key: _canonicalize_registration_value(item) for key, item in value.items()
+        }
+    if isinstance(value, (list, tuple)):
+        return [_canonicalize_registration_value(item) for item in value]
+    return value
+
+
 def _register_configured_rl(
     config: Mapping[str, Any],
     max_episode_steps: int,
@@ -662,8 +698,9 @@ def _register_configured_rl(
         )
         if key in config
     }
+    canonical_signature = _canonicalize_registration_value(signature)
     fingerprint = hashlib.sha256(
-        json.dumps(signature, sort_keys=True, allow_nan=False).encode()
+        json.dumps(canonical_signature, sort_keys=True, allow_nan=False).encode()
     ).hexdigest()
     with _RL_REGISTRATION_LOCK:
         existing = REGISTERED_ENVS.get(env_id)

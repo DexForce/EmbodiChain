@@ -4,6 +4,24 @@ Scene services have several production consumers with different lifecycles.
 Choose an integration based on who owns initialization, stepping, and result
 acceptance. The paths below are repository-relative change sites.
 
+## Registered scenes, official extensions, and Playground
+
+Reusable SimReady scenes are registered as pure metadata in
+`embodichain.scene_registry` (`embodichain.scenes` entry point) and realized by
+policy-free providers implementing `embodichain.lab.sim.scene.provider`:
+
+| Owner | Responsibility |
+| --- | --- |
+| `embodichain/scene_registry.py` | Cold, dependency-free discovery of `SceneSpec` records, anchors, regions, parameter schemas, expansion presets, presentation packs, and 5-axis independent evidence |
+| `embodichain/lab/sim/scene/provider.py` & `providers.py` | Core `SceneProvider` / `ProceduralSceneProvider` / `ExpandableSceneProvider` / `GenSimEditableSceneProvider` protocols, generic `UsdSceneProvider`, and bidirectional `GenSimSceneProvider` / `load_gensim_scene_spec()` / `export_fragment_to_gensim()` |
+| `extensions/src/embodichain/extensions/scenes/` | Official catalog (`_catalog.py`), shared `prefabs/`, and domain providers (`household/`, `assembly/`, `locomotion/`, `_usd_rooms.py`); strictly isolated from `lab.policy`, `extensions.playground`, and `extensions.tasks` |
+| `embodichain/lab/policy/scene_session.py` | Host-owned `DirectSceneSession`, static/runtime/multi-env `validate_scene_spec()`, `run_scene_playground()`, and `run_demo_playground()` backing `embodichain playground scene` and `embodichain list-scene` |
+| `embodichain/lab/sim/scene/gym_adapter.py` & `expansion_bridge.py` | Direct `resolve_scene_for_gym()` adapter for Gym `scene.id` + `embodiment.anchor` deployments and `prepare_scene_expansion()` bridge producing `FixedSceneCandidateSource` bundles |
+
+See {doc}`/guides/policy_playground` for the Core SDK vs Extensions dependency
+diagram and registration guide, and {doc}`/features/policy_playground` for the
+official scene catalog and CLI reference.
+
 ## GenSim generation and editing
 
 Scene Engine keeps model calls, asset preparation, its editable support graph,
@@ -22,12 +40,29 @@ the scene geometry and layout strategies:
 
 The image/edit pipelines do not need to construct a `SceneRecipe`. That API is
 the explicit configuration-based route shown in the
-[usage workflows](workflows.md). See [Scene Engine](../../generative_sim/scene_engine.md)
+[usage workflows](workflows.md). In addition,
+`embodichain/lab/sim/scene/providers.py` provides bidirectional GenSim
+interoperability: `load_gensim_scene_spec()` wraps a GenSim `scene_export/`
+directory, USD, or ZIP archive as a standard `SceneSpec` backed by
+`GenSimSceneProvider`, while `export_fragment_to_gensim()` (also exposed via
+`embodichain playground scene export-gensim`) exports any compatible registered
+scene into editable Y-up GLBs plus `scene_config.json` / `scene_graph.json`.
+See [Scene Engine](../../generative_sim/scene_engine.md)
 and the [adapter reference](../../../api_reference/embodichain/embodichain.gen_sim.scene_adapters.rst)
 for generation commands and adapter APIs.
 
 ## Gym initialization for expert and RL tasks
 
+Registered physical scenes can be referenced directly in runnable Gym YAML
+deployments via `scene.id` (mutually exclusive with `scene.component`) alongside
+`embodiment.anchor`, handled by
+`embodichain/lab/gym/utils/_component_composition.py` through
+`embodichain/lab/sim/scene/gym_adapter.py:resolve_scene_for_gym()`. The
+deployment retains its file-owned `physics` backend, merges task-local entities
+by UID (rejecting duplicates), and mounts the embodiment robot onto the named
+scene anchor. See {doc}`/guides/configuration` for the full schema.
+
+For runtime layout randomization inside an existing environment,
 `embodichain/lab/gym/envs/managers/randomization/_scene_layout.py` implements
 `ExpandSceneLayout`. It uses the shared expansion APIs as an ordinary reset
 event; handwritten expert and simulator RL environments can use it without a
@@ -102,6 +137,9 @@ services for [layout sampling](../../generative_sim/expansion/scene.md) and offl
 collection. In particular, `scene.py` applies joint scene/robot candidates;
 `_gym_prepare.py` captures physical and parameter baselines; `visual.py` publishes
 saved measured states through `restore_render_state` with physics disabled.
+Registered scenes exposing `expansion_presets` or `SceneRecipe` connect directly
+through `embodichain/lab/sim/scene/expansion_bridge.py:prepare_scene_expansion()`,
+which returns a `SceneExpansionBundle` wrapping a `FixedSceneCandidateSource`.
 The host owns execution, reset, recording, and persistence.
 
 `scene.feasibility` searches declared scene-group and robot-installation
@@ -132,3 +170,21 @@ cooked shapes, and contact observations have different contracts; select the
 acquisition API required by the consumer. See the
 [scene geometry API](../../../api_reference/embodichain/embodichain.lab.sim.scene.rst)
 and [cuRobo planner overview](../motion/planners/curobo_planner.md).
+
+## Reusable scene extensions and declarative expansion
+
+Core `embodichain.lab.sim.scene.expansion` defines simulator-free multi-modal
+proposal channels (`ScenePoseChange`, `ScenePhysicsChange`,
+`SceneJointInitChange`, `SceneAssetSwapChange`) on `SceneVariant` (preserving
+pose-only `scene-variant/v1` hashes when extra channels are empty) alongside
+composable spatial constraints (`PlanarRegionConstraint`, `PlanarBoxExclusion`,
+`PlanarCircleExclusion`, `MinPairwiseClearance`, `ConstrainedExpansionSpec`,
+`sample_constrained_variants`) and fragment/runtime application helpers
+(`apply_scene_variant_to_fragment`, `apply_scene_variant_extras`). Pure-NumPy
+procedural Z-up heightfield generation and triangulation live in
+`embodichain.compute.geometry.terrain`.
+
+Concrete domain scene packages under `embodichain.extensions.scenes` declare
+their regions, exclusion pads, clearances, and physics/joint ranges using these
+core contracts rather than embedding duplicate rejection loops or numerical
+triangulation kernels.

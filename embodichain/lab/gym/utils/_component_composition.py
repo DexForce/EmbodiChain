@@ -426,6 +426,7 @@ def _resolve_embodiment_component(
     *,
     base_dir: Path,
     sources: Mapping[Path, Mapping[str, object]] | None = None,
+    scene_anchors: Mapping[str, object] | None = None,
 ) -> tuple[dict[str, object], list[object], dict[str, object] | None]:
     """Resolve robot, sensors, and an optional Task Program skill profile."""
     if isinstance(value, str):
@@ -436,7 +437,7 @@ def _resolve_embodiment_component(
             value,
             path="embodiment",
             required=frozenset({"component"}),
-            optional=frozenset({"overrides", "camera_overrides"}),
+            optional=frozenset({"overrides", "camera_overrides", "anchor"}),
         )
         component_field = "embodiment.component"
     component_path = _component_path(
@@ -476,6 +477,25 @@ def _resolve_embodiment_component(
             if key in _EMBODIMENT_OVERRIDE_FIELDS
         }
     )
+    if "init_pos" in overrides or "init_rot" in overrides:
+        simulation.pop("init_local_pose", None)
+    if "anchor" in declaration:
+        anchor_name = _identifier(declaration["anchor"], path="embodiment.anchor")
+        if "init_pos" in overrides or "init_rot" in overrides:
+            raise ValueError(
+                "embodiment.anchor cannot be combined with overrides.init_pos or "
+                "overrides.init_rot."
+            )
+        if not scene_anchors or anchor_name not in scene_anchors:
+            available = sorted(scene_anchors or ())
+            raise ValueError(
+                f"embodiment.anchor {anchor_name!r} was not found in the selected "
+                f"scene anchors (available: {available})."
+            )
+        anchor_obj = scene_anchors[anchor_name]
+        simulation.pop("init_local_pose", None)
+        simulation["init_pos"] = list(anchor_obj.pos)
+        simulation["init_rot"] = list(anchor_obj.to_euler_xyz_deg())
     if "urdf_attachments" in overrides:
         attachments = _owned_sequence(
             overrides["urdf_attachments"], path="embodiment.overrides.urdf_attachments"
@@ -699,8 +719,65 @@ def _resolve_scene_component(
     *,
     base_dir: Path,
     sources: Mapping[Path, Mapping[str, object]] | None = None,
-) -> dict[str, object]:
-    """Resolve physical scene simulation fields."""
+    physics_backend: str = "default",
+    num_envs: int = 1,
+) -> tuple[dict[str, object], Mapping[str, object] | None, bool, bool | None]:
+    """Resolve physical scene simulation fields from ``scene.component`` or ``scene.id``.
+
+    Returns:
+        ``(simulation_dict, anchors_map, is_registered_scene, default_ground_plane)``
+    """
+    if not isinstance(value, Mapping):
+        raise TypeError("scene must be a mapping.")
+    has_component = "component" in value
+    has_id = "id" in value
+    if has_component == has_id:
+        raise ValueError("scene must declare exactly one of 'component' or 'id'.")
+    if has_id:
+        declaration = _mapping(
+            value,
+            path="scene",
+            required=frozenset({"id"}),
+            optional=frozenset(
+                {
+                    "params",
+                    "seed",
+                    "include_presentation",
+                    "presentation_pack",
+                    "exclude_uids",
+                    "entity_overrides",
+                    "offline",
+                    "data_root",
+                }
+            ),
+        )
+        scene_id = _identifier(declaration["id"], path="scene.id")
+        from embodichain.lab.sim.scene.gym_adapter import resolve_scene_for_gym
+
+        resolved_scene = resolve_scene_for_gym(
+            scene_id,
+            physics_backend=physics_backend,
+            seed=declaration.get("seed"),
+            params=declaration.get("params"),
+            include_presentation=bool(declaration.get("include_presentation", False)),
+            presentation_pack=declaration.get("presentation_pack"),
+            exclude_uids=tuple(declaration.get("exclude_uids") or ()),
+            entity_overrides=declaration.get("entity_overrides"),
+            data_root=(
+                None
+                if declaration.get("data_root") is None
+                else Path(str(declaration["data_root"]))
+            ),
+            offline=bool(declaration.get("offline", False)),
+            num_envs=num_envs,
+        )
+        return (
+            deepcopy(dict(resolved_scene.simulation)),
+            resolved_scene.anchors,
+            True,
+            resolved_scene.enable_ground_plane,
+        )
+
     declaration = _mapping(
         value,
         path="scene",
@@ -728,7 +805,7 @@ def _resolve_scene_component(
     )
     resolved = deepcopy(dict(simulation))
     _resolve_local_resource_paths(resolved, base_dir=component_path.parent)
-    return resolved
+    return resolved, None, False, None
 
 
 def _physical_scene_uids(
@@ -922,6 +999,108 @@ def _resolve_gym_components(
             sources=sources,
         )
 
+    scene_component_selected = "scene" in resolved
+    scene_config = None
+    scene_anchors: Mapping[str, object] | None = None
+    if scene_component_selected:
+        raw_num_envs = resolved.get("num_envs", 1)
+        if (
+            isinstance(raw_num_envs, bool)
+            or not isinstance(raw_num_envs, int)
+            or raw_num_envs <= 0
+        ):
+            raise ValueError("num_envs must be a positive integer.")
+        (
+            scene_config,
+            scene_anchors,
+            is_registered_scene,
+            scene_ground_plane,
+        ) = _resolve_scene_component(
+            resolved.pop("scene"),
+            base_dir=selected_base_dir,
+            sources=sources,
+            physics_backend=str(resolved.get("physics", "default")),
+            num_envs=raw_num_envs,
+        )
+        if not is_registered_scene:
+            duplicate_fields = sorted(set(scene_config).intersection(resolved))
+            if duplicate_fields:
+                raise ValueError(
+                    "scene.component fields must not also appear in the Gym config: "
+                    f"{duplicate_fields}."
+                )
+            resolved.update(scene_config)
+        else:
+            list_merge_fields = frozenset(
+                {"background", "rigid_object", "articulation", "visual_object"}
+            )
+            for field_name, scene_val in scene_config.items():
+                if field_name not in resolved:
+                    resolved[field_name] = scene_val
+                    continue
+                if (
+                    field_name in list_merge_fields
+                    and isinstance(scene_val, list)
+                    and isinstance(resolved[field_name], list)
+                ):
+                    base_uids = {
+                        item.get("uid")
+                        for item in scene_val
+                        if isinstance(item, Mapping) and item.get("uid")
+                    }
+                    extra_uids = {
+                        item.get("uid")
+                        for item in resolved[field_name]
+                        if isinstance(item, Mapping) and item.get("uid")
+                    }
+                    overlap = sorted(base_uids & extra_uids)
+                    if overlap:
+                        raise ValueError(
+                            f"Gym config {field_name} duplicates scene entity UIDs "
+                            f"{overlap}; use scene.entity_overrides or scene.exclude_uids."
+                        )
+                    resolved[field_name] = [*scene_val, *resolved[field_name]]
+                else:
+                    raise ValueError(
+                        f"scene.id field {field_name!r} conflicts with top-level Gym config."
+                    )
+            if "enable_ground_plane" not in resolved and scene_ground_plane is not None:
+                resolved["enable_ground_plane"] = scene_ground_plane
+            scene_config = {
+                field_name: deepcopy(resolved[field_name])
+                for field_name in _SCENE_SIMULATION_FIELDS
+                if field_name in resolved
+            }
+        # background and rigid_object share add_rigid_object() UID namespace.
+        seen_rigid_uids: dict[str, str] = {}
+        for section in ("background", "rigid_object"):
+            items = resolved.get(section)
+            if not isinstance(items, list):
+                continue
+            for item in items:
+                if not isinstance(item, Mapping):
+                    continue
+                uid = item.get("uid")
+                if not uid:
+                    continue
+                uid_str = str(uid)
+                prev_section = seen_rigid_uids.get(uid_str)
+                if prev_section is not None:
+                    raise ValueError(
+                        f"Gym config {section} duplicates rigid entity UID "
+                        f"{uid_str!r} already declared in {prev_section}; "
+                        "use scene.entity_overrides or scene.exclude_uids."
+                    )
+                seen_rigid_uids[uid_str] = section
+    elif environment_selected or any(
+        field_name in resolved for field_name in _SCENE_SIMULATION_FIELDS
+    ):
+        scene_config = {
+            field_name: deepcopy(resolved[field_name])
+            for field_name in _SCENE_SIMULATION_FIELDS
+            if field_name in resolved
+        }
+
     embodiment_selected = "embodiment" in resolved
     embodiment_skill_profile = None
     if embodiment_selected:
@@ -937,33 +1116,10 @@ def _resolve_gym_components(
             resolved.pop("embodiment"),
             base_dir=selected_base_dir,
             sources=sources,
+            scene_anchors=scene_anchors,
         )
         resolved["robot"] = robot
         resolved["sensor"] = sensors
-
-    scene_component_selected = "scene" in resolved
-    scene_config = None
-    if scene_component_selected:
-        scene_config = _resolve_scene_component(
-            resolved.pop("scene"),
-            base_dir=selected_base_dir,
-            sources=sources,
-        )
-        duplicate_fields = sorted(set(scene_config).intersection(resolved))
-        if duplicate_fields:
-            raise ValueError(
-                "scene.component fields must not also appear in the Gym config: "
-                f"{duplicate_fields}."
-            )
-        resolved.update(scene_config)
-    elif environment_selected or any(
-        field_name in resolved for field_name in _SCENE_SIMULATION_FIELDS
-    ):
-        scene_config = {
-            field_name: deepcopy(resolved[field_name])
-            for field_name in _SCENE_SIMULATION_FIELDS
-            if field_name in resolved
-        }
 
     usd_scene_inventory = None
     if scene_config is not None and "usd_scene" in scene_config:

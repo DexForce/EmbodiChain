@@ -5118,6 +5118,10 @@ class SimulationManager:
                 or not previous.is_bound
                 or previous._has_active()
             ):
+                if previous._matches_endpoints(cfg):
+                    raise ValueError(
+                        f"Constraint {cfg.name!r} is registered with different Newton solver parameters."
+                    )
                 raise ValueError(
                     f"Constraint {cfg.name!r} is registered for different endpoints."
                 )
@@ -5186,6 +5190,10 @@ class SimulationManager:
                 raise ValueError(
                     f"Constraint {cfg.name!r} is registered for different endpoints."
                 )
+            if not existing._matches_solver_params(cfg, allow_omitted=False):
+                raise ValueError(
+                    f"Constraint {cfg.name!r} is registered with different Newton solver parameters."
+                )
             return existing
         if self._spawn_scene.builder.is_finalized:
             raise RuntimeError("Declare rigid constraints before prepare().")
@@ -5220,7 +5228,11 @@ class SimulationManager:
             return existing or RigidConstraint(
                 cfg, [None] * self.num_envs, device=self.device
             )
-        if existing is not None and existing._matches_endpoints(cfg):
+        if (
+            existing is not None
+            and existing._matches_endpoints(cfg)
+            and existing._matches_solver_params(cfg, allow_omitted=True)
+        ):
             cfg._validate_for_scene(self.num_envs)
             if existing._active_env_ids(ids):
                 raise RuntimeError(

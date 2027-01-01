@@ -35,6 +35,13 @@ __all__ = [
     "convex_projection_distance_to_origin",
     "axis_contact_pose",
     "signed_distance_to_polygon",
+    "CURRICULUM_TERRAIN_SEQUENCE",
+    "GeneratedTerrain",
+    "VALID_TERRAIN_TYPES",
+    "generate_curriculum_terrain",
+    "generate_terrain_tile_heightfield",
+    "sample_heightfield_elevation",
+    "triangulate_heightfield",
 ]
 
 _EXPORT_MODULES = {
@@ -51,6 +58,13 @@ _EXPORT_MODULES = {
     "convex_projection_distance_to_origin": "convex_projection",
     "axis_contact_pose": "rigid",
     "signed_distance_to_polygon": "polygon",
+    "CURRICULUM_TERRAIN_SEQUENCE": "terrain",
+    "GeneratedTerrain": "terrain",
+    "VALID_TERRAIN_TYPES": "terrain",
+    "generate_curriculum_terrain": "terrain",
+    "generate_terrain_tile_heightfield": "terrain",
+    "sample_heightfield_elevation": "terrain",
+    "triangulate_heightfield": "terrain",
 }
 
 

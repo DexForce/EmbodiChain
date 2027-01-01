@@ -346,3 +346,65 @@ def get_data_path(data_path_in_config: str) -> str:
                     _VERIFIED_EXTRACT_DIRS.clear()
                 _VERIFIED_EXTRACT_DIRS[cache_key] = (data_dir, archives)
     return os.path.join(data_dir, *sub_path_parts)
+
+
+def _resolve_data_subpath(
+    subpath: str,
+    *,
+    data_root: str | os.PathLike[str] | None = None,
+    download: bool = False,
+) -> Path:
+    """Resolve an asset subpath under ``data_root`` using shared cache rules.
+
+    Unlike :func:`get_data_path`, callers may supply an explicit ``data_root``
+    and opt into offline-only inspection (``download=False``).
+    """
+    from embodichain.data.constants import EMBODICHAIN_DEFAULT_DATA_ROOT
+
+    root = (
+        Path(data_root).expanduser().resolve()
+        if data_root is not None
+        else Path(EMBODICHAIN_DEFAULT_DATA_ROOT).expanduser().resolve()
+    )
+    candidate = Path(subpath).expanduser()
+    if candidate.is_absolute():
+        if candidate.exists():
+            return candidate.resolve()
+        raise FileNotFoundError(f"Data asset path does not exist: {candidate}")
+    local_direct = root / candidate
+    if local_direct.exists():
+        return local_direct.resolve()
+    parts = candidate.parts
+    if not parts:
+        raise ValueError("Data asset subpath cannot be empty.")
+    asset_name = parts[0]
+    rel = Path(*parts[1:]) if len(parts) > 1 else Path()
+    try:
+        asset_cls = get_data_class(asset_name)
+    except AttributeError:
+        asset_cls = None
+    prefix = (
+        str(getattr(asset_cls, "cache_prefix", asset_cls.__name__))
+        if asset_cls is not None
+        else asset_name
+    )
+    expected = root / "extract" / prefix / rel
+    if expected.exists():
+        return expected.resolve()
+    if not download:
+        raise FileNotFoundError(
+            f"Scene asset {subpath!r} is not cached under {root}. "
+            "Run 'embodichain playground scene prepare <scene_id>' or omit --offline."
+        )
+    if asset_cls is None:
+        raise FileNotFoundError(
+            f"Unknown data asset {asset_name!r} while resolving {subpath!r}."
+        )
+    dataset = asset_cls(data_root=str(root))
+    resolved = Path(dataset.extract_dir) / rel
+    if not resolved.exists():
+        raise FileNotFoundError(
+            f"Prepared data asset {asset_name!r} did not contain {rel.as_posix()!r} "
+            f"(checked {resolved})."
+        )
+    return resolved.resolve()

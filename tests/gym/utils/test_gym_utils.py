@@ -3743,6 +3743,8 @@ def test_gym_declares_fixed_constraints_after_endpoints(
         "body_a": {"uid": "arm", "link_name": "tip"},
         "body_b": {"uid": "box"},
         "enabled": True,
+        "newton_solref": [0.004, 1.0],
+        "newton_solimp": [0.95, 0.99, 0.001, 0.5, 2.0],
     }
     config = {
         "id": "EmbodiedEnv-v1",
@@ -3766,6 +3768,8 @@ def test_gym_declares_fixed_constraints_after_endpoints(
     assert joint.body_a == BodyRefCfg("arm", "tip")
     assert joint.rigid_object_b_uid == "box"
     assert joint.enabled
+    assert joint.newton_solref == (0.004, 1.0)
+    assert joint.newton_solimp == (0.95, 0.99, 0.001, 0.5, 2.0)
     assert RigidConstraintCfg(**cfg.to_dict()["rigid_constraint"][0]) == joint
     host = Mock(cfg=cfg, _physical_replay=None)
     EmbodiedEnv._prepare_scene(host)

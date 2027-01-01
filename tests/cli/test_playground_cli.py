@@ -34,8 +34,10 @@ from typing import Any
 import pytest
 import yaml
 
+from embodichain import demo_registry as dr
 from embodichain import policy_registry as pr
 from embodichain import robot_registry as rr
+from embodichain import scene_registry as sr
 from embodichain.cli import main as cli
 from embodichain.cli import playground as playground_cli
 from embodichain.lab.policy.playground import PlaygroundResult
@@ -44,6 +46,7 @@ from embodichain.lab.policy.provider import (
     PlaygroundRunOptions,
     PreparedArtifacts,
 )
+from embodichain.lab.policy.scene_session import ScenePlaygroundResult
 from embodichain.policy_registry import list_policy_specs
 
 pytestmark = pytest.mark.no_sim
@@ -67,6 +70,20 @@ def isolated_catalogs(monkeypatch: pytest.MonkeyPatch) -> Iterator[None]:
                 group="embodichain.policies",
             )
         ],
+        "embodichain.scenes": [
+            metadata.EntryPoint(
+                name="official",
+                value="embodichain.extensions.scenes._catalog:SCENE_SPECS",
+                group="embodichain.scenes",
+            )
+        ],
+        "embodichain.playground_demos": [
+            metadata.EntryPoint(
+                name="official",
+                value="embodichain.extensions.playground._demos:DEMO_PRESETS",
+                group="embodichain.playground_demos",
+            )
+        ],
     }
 
     def fake_entry_points(*, group: str | None = None) -> list[Any]:
@@ -77,9 +94,19 @@ def isolated_catalogs(monkeypatch: pytest.MonkeyPatch) -> Iterator[None]:
     rr._robot_specs.cache_clear()
     pr.clear_policy_registry_cache()
     pr._MANUAL_SPECS.clear()
+    sr.clear_scene_registry_cache()
+    sr._MANUAL_SPECS.clear()
+    dr.clear_demo_registry_cache()
+    dr._MANUAL_SPECS.clear()
     monkeypatch.setattr(rr.metadata, "entry_points", fake_entry_points)
     monkeypatch.setattr(pr.metadata, "entry_points", fake_entry_points)
+    monkeypatch.setattr(sr.metadata, "entry_points", fake_entry_points)
+    monkeypatch.setattr(dr.metadata, "entry_points", fake_entry_points)
     yield
+    dr._MANUAL_SPECS.clear()
+    dr.clear_demo_registry_cache()
+    sr._MANUAL_SPECS.clear()
+    sr.clear_scene_registry_cache()
     pr._MANUAL_SPECS.clear()
     pr.clear_policy_registry_cache()
     rr._robot_specs.cache_clear()
@@ -602,3 +629,378 @@ def test_playground_probe_artifact_status_calls_real_provider_and_maps_extras(
     assert status["ready"] is False
     assert status["missing"] == ["policies/g1-flat-ppo-newton"]
     assert playground_cli._EXTRA_MODULE_MAP["policy-deploy"] == "onnxruntime"
+
+
+def test_playground_scene_list_alias_and_info_json(
+    capsys: pytest.CaptureFixture[str],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """``playground scene list`` and ``list-scene`` produce identical tables and JSON export."""
+    monkeypatch.setenv("COLUMNS", "120")
+    monkeypatch.setenv("NO_COLOR", "1")
+
+    cli.main(["playground", "scene", "list", "--interactive"])
+    out_scene = capsys.readouterr().out
+
+    cli.main(["list-scene", "--interactive"])
+    out_alias = capsys.readouterr().out
+
+    assert out_scene == out_alias
+    assert "kitchen-appliance-workcell" in out_scene
+    assert "cabinet-storage-workcell" in out_scene
+    assert "tabletop-four-bases" in out_scene
+
+    cli.main(
+        [
+            "playground",
+            "scene",
+            "info",
+            "kitchen-appliance-workcell",
+            "--no-cache-check",
+            "--json",
+        ]
+    )
+    payload = json.loads(capsys.readouterr().out)
+    assert payload["scene"]["scene_id"] == "kitchen-appliance-workcell"
+    assert payload["playground"]["schema_version"] == 1
+    assert "validate" in payload["playground"]
+    assert payload["artifact_status"] is None
+
+
+def test_playground_demo_info_and_run_dispatch(
+    capsys: pytest.CaptureFixture[str],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Demo info reports assumption invalidation and run --scene/--demo route cleanly."""
+    cli.main(
+        [
+            "playground",
+            "demo",
+            "info",
+            "rp1-carry-step",
+            "--scene-params",
+            '{"platform_height_m": 0.65}',
+            "--json",
+        ]
+    )
+    info = json.loads(capsys.readouterr().out)
+    assert info["demo"]["demo_id"] == "rp1-carry-step"
+    assert info["validation"]["valid"] is False
+    assert info["validation"]["invalidated_assumptions"] == ["platform_height_m"]
+
+    captured: dict[str, Any] = {}
+
+    def fake_run_scene(
+        scene: str, *, options: Any = None, **kwargs: Any
+    ) -> ScenePlaygroundResult:
+        captured["scene"] = scene
+        captured["options"] = options
+        return ScenePlaygroundResult(
+            scene_id=scene,
+            kind="hybrid",
+            mode="headless",
+            physics_backend="newton",
+            reason="physics steps reached",
+            physics_steps=25,
+        )
+
+    monkeypatch.setattr(
+        "embodichain.lab.policy.scene_session.run_scene_playground",
+        fake_run_scene,
+    )
+    cli.main(
+        [
+            "playground",
+            "run",
+            "--scene",
+            "kitchen-appliance-workcell",
+            "--headless",
+            "--simulate",
+            "--steps",
+            "25",
+            "--json",
+        ]
+    )
+    run_out = json.loads(capsys.readouterr().out)
+    assert run_out["scene_id"] == "kitchen-appliance-workcell"
+    assert captured["scene"] == "kitchen-appliance-workcell"
+    assert captured["options"].simulate is True
+    assert captured["options"].steps == 25
+
+    with pytest.raises(SystemExit) as exc_info:
+        playground_cli.main(
+            ["run", "--scene", "demo-studio", "--demo", "rp1-carry-step"]
+        )
+    assert exc_info.value.code == 2
+    assert "only one of --scene, --gensim, or --demo" in capsys.readouterr().err
+
+    with pytest.raises(SystemExit) as exc_info:
+        playground_cli.main(["run", "g1-flat-ppo-newton", "--viser"])
+    assert exc_info.value.code == 2
+    assert "--viser is supported" in capsys.readouterr().err
+
+
+def test_playground_scene_info_validate_and_export_gensim_cli(
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """CLI exposes scene params/regions/presets, contract validation flags, and export-gensim."""
+    cli.main(
+        ["playground", "scene", "info", "locomotion-terrain-course", "--no-cache-check"]
+    )
+    info_text = capsys.readouterr().out
+    assert "Fingerprint:" in info_text
+    assert "Parameters (" in info_text
+    assert "Semantic Regions (" in info_text
+    assert "Expansion Presets (" in info_text
+    assert "Presentation Packs (" in info_text
+
+    export_dir = tmp_path / "locomotion_export"
+    cli.main(
+        [
+            "playground",
+            "scene",
+            "export-gensim",
+            "locomotion-terrain-course",
+            "--output",
+            str(export_dir),
+            "--seed",
+            "3",
+            "--offline",
+            "--json",
+        ]
+    )
+    exported = json.loads(capsys.readouterr().out)
+    assert exported["scene_id"] == "locomotion-terrain-course"
+    assert exported["editable"] is False
+    assert exported["export_mode"] == "portable"
+    assert (export_dir / "scene_config.json").is_file()
+    assert (export_dir / "scene_graph.json").is_file()
+    assert (export_dir / "terrain.npz").is_file()
+
+    cli.main(
+        [
+            "playground",
+            "scene",
+            "validate",
+            "locomotion-terrain-course",
+            "--check-expansion",
+            "--check-gym",
+            "--check-gensim-export",
+            "--offline",
+            "--json",
+        ]
+    )
+    val_report = json.loads(capsys.readouterr().out)
+    assert val_report["passed"] is True
+    checks_by_name = {c["name"]: c for c in val_report["checks"]}
+    assert checks_by_name["contract.gym_adapter"]["status"] == "passed"
+    assert checks_by_name["contract.expansion"]["status"] == "passed"
+    gs_check = checks_by_name["contract.gensim_export_roundtrip"]
+    assert gs_check["status"] == "passed"
+    assert gs_check["metrics"]["supports_editable_gensim"] == 0.0
+    assert gs_check["metrics"]["editable_editor_verified"] == 0.0
+    assert "portable" in gs_check["message"]
+
+
+def test_playground_local_manifest_quickstarts_demo_filters_viser_and_report_guard(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """Verify local manifest quickstarts, demo filters, demo option forwarding, Viser guard, and report guard."""
+    import shlex
+    import yaml
+
+    # 1. Local scene & demo manifest quickstarts dispatch cleanly through CLI parser.
+    scene_manifest = tmp_path / "local_scene.yaml"
+    scene_manifest.write_text(
+        yaml.safe_dump(
+            {
+                "schema_version": 1,
+                "scene_id": "local-test-scene",
+                "title": "Local Test Scene",
+                "description": "Disposable local scene manifest.",
+                "kind": "procedural",
+                "provider_path": "embodichain.extensions.scenes.locomotion.terrain_course:LocomotionTerrainCourseSceneProvider",
+                "runtime": {
+                    "physics_backends": ["default", "newton"],
+                    "default_physics_backend": "newton",
+                },
+                "artifacts": {"source": "unit-test"},
+            }
+        ),
+        encoding="utf-8",
+    )
+    demo_manifest = tmp_path / "local_demo.yaml"
+    demo_manifest.write_text(
+        yaml.safe_dump(
+            {
+                "schema_version": 1,
+                "demo_id": "local-test-demo",
+                "title": "Local Test Demo",
+                "description": "Disposable local scene demo manifest.",
+                "scene_id": "locomotion-terrain-course",
+                "physics_backend": "newton",
+                "tags": ["local-only-tag"],
+            }
+        ),
+        encoding="utf-8",
+    )
+
+    cli.main(
+        [
+            "playground",
+            "scene",
+            "info",
+            "--manifest",
+            str(scene_manifest),
+            "--no-cache-check",
+            "--json",
+        ]
+    )
+    scene_info = json.loads(capsys.readouterr().out)
+    headless_scene_cmd = next(
+        item["run"]
+        for item in scene_info["playground"]["launches"]
+        if item["mode"] == "headless"
+    )
+
+    cli.main(["playground", "demo", "info", "--manifest", str(demo_manifest), "--json"])
+    demo_info = json.loads(capsys.readouterr().out)
+    headless_demo_cmd = demo_info["playground"]["headless"]
+
+    scene_calls: list[dict[str, Any]] = []
+    demo_calls: list[dict[str, Any]] = []
+
+    def fake_run_scene(scene: Any = None, **kwargs: Any) -> ScenePlaygroundResult:
+        scene_calls.append({"scene": scene, **kwargs})
+        return ScenePlaygroundResult(
+            scene_id="local-test-scene",
+            kind="procedural",
+            mode="headless",
+            physics_backend="newton",
+            reason="loaded",
+        )
+
+    def fake_run_demo(demo: Any = None, **kwargs: Any) -> ScenePlaygroundResult:
+        demo_calls.append({"demo": demo, **kwargs})
+        return ScenePlaygroundResult(
+            scene_id="locomotion-terrain-course",
+            kind="procedural",
+            mode="headless",
+            physics_backend="newton",
+            reason="loaded",
+        )
+
+    monkeypatch.setattr(
+        "embodichain.lab.policy.scene_session.run_scene_playground", fake_run_scene
+    )
+    monkeypatch.setattr(
+        "embodichain.lab.policy.scene_session.run_demo_playground", fake_run_demo
+    )
+
+    # Execute generated quickstart commands directly through cli.main (drop leading 'embodichain').
+    cli.main(shlex.split(headless_scene_cmd)[1:])
+    assert len(scene_calls) == 1
+    assert scene_calls[0]["scene"] is None
+    assert scene_calls[0]["manifest"] == scene_manifest
+
+    cli.main(shlex.split(headless_demo_cmd)[1:])
+    assert len(demo_calls) == 1
+    assert demo_calls[0]["demo"] is None
+    assert demo_calls[0]["manifest"] == demo_manifest
+
+    # 2. Scene demo run forwards --num-envs, --presentation-pack, and Viser options.
+    demo_calls.clear()
+    cli.main(
+        [
+            "playground",
+            "run",
+            "--demo",
+            "local-test-demo",
+            "--manifest",
+            str(demo_manifest),
+            "--viser",
+            "--num-envs",
+            "2",
+            "--presentation-pack",
+            "outdoor-studio",
+            "--viser-env-ids",
+            "1",
+            "--viser-fps",
+            "3",
+            "--viser-image-fps",
+            "1",
+            "--viser-soft-body-fps",
+            "0.5",
+        ]
+    )
+    capsys.readouterr()
+    sopts = demo_calls[0]["scene_options"]
+    assert sopts.num_envs == 2
+    assert sopts.presentation_pack == "outdoor-studio"
+    assert sopts.viser_env_ids == [1]
+    assert sopts.viser_fps == pytest.approx(3.0)
+    assert sopts.viser_image_fps == pytest.approx(1.0)
+    assert sopts.viser_soft_body_fps == pytest.approx(0.5)
+
+    # 3. Policy-only demo rejects --viser before launching policy viewer.
+    with pytest.raises(SystemExit) as exc_info:
+        cli.main(["playground", "run", "--demo", "rp1-carry-step", "--viser"])
+    assert exc_info.value.code == 2
+    assert "--viser is supported" in capsys.readouterr().err
+
+    # 4. playground demo list applies filters to --manifest-loaded demos.
+    cli.main(
+        [
+            "playground",
+            "demo",
+            "list",
+            "--manifest",
+            str(demo_manifest),
+            "--scene",
+            "kitchen-appliance-workcell",
+            "--json",
+        ]
+    )
+    filtered_demos = json.loads(capsys.readouterr().out)
+    assert all(item["demo_id"] != "local-test-demo" for item in filtered_demos)
+
+    cli.main(
+        [
+            "playground",
+            "demo",
+            "list",
+            "--manifest",
+            str(demo_manifest),
+            "--tag",
+            "local-only-tag",
+            "--json",
+        ]
+    )
+    matched_demos = json.loads(capsys.readouterr().out)
+    assert [item["demo_id"] for item in matched_demos] == ["local-test-demo"]
+
+    # 5. --report resolving to --manifest is rejected before writing (exact and relative paths).
+    original_bytes = scene_manifest.read_bytes()
+    for report_arg in (
+        str(scene_manifest),
+        str(scene_manifest.parent / "." / scene_manifest.name),
+    ):
+        with pytest.raises(SystemExit) as exc_info:
+            cli.main(
+                [
+                    "playground",
+                    "scene",
+                    "validate",
+                    "--offline",
+                    "--manifest",
+                    str(scene_manifest),
+                    "--report",
+                    report_arg,
+                ]
+            )
+        assert exc_info.value.code == 2
+        assert "--report cannot point to the same path" in capsys.readouterr().err
+        assert scene_manifest.read_bytes() == original_bytes

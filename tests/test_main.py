@@ -49,6 +49,7 @@ EXPECTED_COMMANDS = {
     "label-grasps",
     "list-policy",
     "list-robot",
+    "list-scene",
     "list-task",
     "playground",
     "show-task",

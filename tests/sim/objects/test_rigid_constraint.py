@@ -246,6 +246,13 @@ class MockArena:
         h.get_relative_transform.return_value = np.eye(4, dtype=np.float32)
         return h
 
+    def create_fixed_constraint_bodies(
+        self, name, body0, body1, local_frame0, local_frame1
+    ):
+        return self.create_fixed_constraint(
+            name, body0, body1, local_frame0, local_frame1
+        )
+
     def remove_constraint(self, name):
         self.removed.append(name)
 
@@ -300,6 +307,7 @@ class _RigidConstraintTestSim:
     _require_open = SimulationManager._require_open
     _register_rigid_constraint = SimulationManager._register_rigid_constraint
     add_rigid_constraint = SimulationManager.add_rigid_constraint
+    declare_rigid_constraint = SimulationManager.declare_rigid_constraint
     delete_rigid_constraint = SimulationManager.delete_rigid_constraint
     rigid_constraints = SimulationManager.rigid_constraints
     # bind the real method under test
@@ -770,3 +778,160 @@ def test_only_fully_released_implicit_welds_can_change_endpoints():
     with pytest.raises(ValueError, match="endpoints"):
         sim.create_rigid_constraint(b, [0])
     assert sim.rigid_constraints["grasp"] is fixed
+
+
+def _register_articulation(sim, uid, link_names, num_envs, z=0.0):
+    """Register a mock Articulation with per-link physical bodies and poses."""
+    art = MagicMock()
+    art.uid = uid
+    art.num_instances = num_envs
+    art.is_spawn_bound = True
+    art.link_names = list(link_names)
+    bodies_by_env = [{name: object() for name in link_names} for _ in range(num_envs)]
+    entities = []
+    for i in range(num_envs):
+        ent = MagicMock(name=f"{uid}_{i}")
+        ent.render_articulation.get_physical_body.side_effect = (
+            lambda link, env_bodies=bodies_by_env[i]: env_bodies.get(link)
+        )
+        entities.append(ent)
+    art._entities = entities
+    art._bodies_by_env = bodies_by_env
+
+    def _get_link_pose(link, env_ids=None, to_matrix=True):
+        count = num_envs if env_ids is None else len(env_ids)
+        pose = torch.eye(4, dtype=torch.float32).unsqueeze(0).repeat(count, 1, 1)
+        pose[:, 2, 3] = z
+        return pose
+
+    art.get_link_pose.side_effect = _get_link_pose
+    sim._articulations[uid] = art
+    return art
+
+
+def test_rigid_constraint_cfg_newton_solref_and_solimp_validation_and_roundtrip():
+    """Validate normalization, round-trip, and rejection of invalid Newton parameters."""
+    default_cfg = RigidConstraintCfg("weld", "a", "b")
+    assert default_cfg.newton_solref is None
+    assert default_cfg.newton_solimp is None
+
+    cfg = RigidConstraintCfg(
+        uid="weld",
+        body_a=BodyRefCfg("arm", "tip"),
+        body_b=BodyRefCfg("tool", "body"),
+        newton_solref=[0.004, 1.0],
+        newton_solimp=[0.95, 0.99, 0.001, 0.5, 2.0],
+    )
+    assert cfg.newton_solref == (0.004, 1.0)
+    assert cfg.newton_solimp == (0.95, 0.99, 0.001, 0.5, 2.0)
+    restored = RigidConstraintCfg(**cfg.to_dict())
+    assert restored == cfg
+    assert cfg.replace(newton_solref=(0.01, 1.0)).newton_solref == (0.01, 1.0)
+
+    for bad_solref in (
+        (0.0, 1.0),
+        (0.004, -1.0),
+        (0.004, float("nan")),
+        (0.004,),
+        (True, 1.0),
+        "0.004 1.0",
+    ):
+        with pytest.raises(ValueError, match="newton_solref"):
+            RigidConstraintCfg("weld", "a", "b", newton_solref=bad_solref)
+
+    for bad_solimp in (
+        (0.99, 0.9, 0.001, 0.5, 2.0),
+        (0.9, 0.95, 0.0, 0.5, 2.0),
+        (0.9, 0.95, 0.001, 1.2, 2.0),
+        (0.9, 0.95, 0.001, 0.5, 0.5),
+        (0.9, 0.95, 0.001),
+        "0.9 0.95 0.001 0.5 2.0",
+    ):
+        with pytest.raises(ValueError, match="newton_solimp"):
+            RigidConstraintCfg("weld", "a", "b", newton_solimp=bad_solimp)
+
+
+def test_articulation_to_articulation_constraint_allowed_and_same_owner_rejected():
+    """Two distinct articulation links can be welded; same owner stays rejected."""
+    sim = _RigidConstraintTestSim(num_envs=2)
+    arm = _register_articulation(sim, "arm", ["base", "tip"], 2, z=1.0)
+    tool = _register_articulation(sim, "tool", ["body", "button"], 2, z=0.8)
+
+    with pytest.raises(ValueError, match="distinct owners"):
+        sim.add_rigid_constraint(
+            RigidConstraintCfg(
+                uid="self_weld",
+                body_a=BodyRefCfg("arm", "base"),
+                body_b=BodyRefCfg("arm", "tip"),
+            )
+        )
+    with pytest.raises(ValueError, match="Unknown constraint link"):
+        sim.add_rigid_constraint(
+            RigidConstraintCfg(
+                uid="bad_link",
+                body_a=BodyRefCfg("arm", "tip"),
+                body_b=BodyRefCfg("tool", "missing"),
+            )
+        )
+
+    cfg = RigidConstraintCfg(
+        uid="arm_tool",
+        body_a=BodyRefCfg("arm", "tip"),
+        body_b=BodyRefCfg("tool", "body"),
+        newton_solref=(0.004, 1.0),
+        newton_solimp=(0.95, 0.99, 0.001, 0.5, 2.0),
+    )
+    weld = sim.add_rigid_constraint(cfg)
+    sim.prepare()
+    weld.attach([1])
+
+    assert sim._arenas[0].created == []
+    assert len(sim._arenas[1].created) == 1
+    name, body_a, body_b, frame_a, frame_b = sim._arenas[1].created[0]
+    assert name == "arm_tool_1"
+    assert body_a is arm._bodies_by_env[1]["tip"]
+    assert body_b is tool._bodies_by_env[1]["body"]
+    np.testing.assert_allclose(frame_a, np.eye(4), atol=1e-6)
+    np.testing.assert_allclose(frame_b[:3, 3], [0.0, 0.0, 0.2], atol=1e-5)
+
+    weld.detach([1])
+    assert sim._arenas[1].removed == ["arm_tool_1"]
+    weld.destroy()
+    assert "arm_tool" not in sim.rigid_constraints
+
+
+def test_conflicting_newton_solver_params_rejected_unless_dormant_on_demand():
+    """Verify declare/create checks on newton_solref and newton_solimp."""
+    sim = _RigidConstraintTestSim(num_envs=2)
+    _register_object(sim, "a", 2)
+    _register_object(sim, "b", 2)
+
+    declared_cfg = RigidConstraintCfg("hold", "a", "b", newton_solref=(0.004, 1.0))
+    declared = sim.declare_rigid_constraint(declared_cfg)
+    # Matching re-declaration is idempotent.
+    assert sim.declare_rigid_constraint(declared_cfg) is declared
+    # Conflicting solver params on declaration raise.
+    with pytest.raises(ValueError, match="Newton solver parameters"):
+        sim.declare_rigid_constraint(declared_cfg.replace(newton_solref=(0.02, 1.0)))
+    # Activating via create with omitted solver params reuses declared batch.
+    sim.prepare()
+    assert (
+        sim.create_rigid_constraint(RigidConstraintCfg("hold", "a", "b"), [0])
+        is declared
+    )
+    # Explicit conflicting solver params during create raise.
+    with pytest.raises(ValueError, match="Newton solver parameters"):
+        sim.create_rigid_constraint(
+            declared_cfg.replace(newton_solref=(0.01, 1.0)), [1]
+        )
+    declared.destroy()
+
+    # On-demand weld can change solver params once all arenas are released.
+    first = sim.create_rigid_constraint(declared_cfg, [0])
+    sim.remove_rigid_constraint("hold")
+    updated = sim.create_rigid_constraint(
+        declared_cfg.replace(newton_solref=(0.01, 1.0)), [1]
+    )
+    assert updated is not first
+    assert updated.cfg.newton_solref == (0.01, 1.0)
+    assert not first.is_bound
