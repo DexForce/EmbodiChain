@@ -84,6 +84,37 @@ def _fmt_sps(stats: dict[str, Any] | None) -> str:
     return f"{float(stats['mean']) / 1000.0:.1f}k"
 
 
+def _fmt_pp(val: float | None) -> str:
+    if val is None or not math.isfinite(float(val)):
+        return "—"
+    return f"{float(val) * 100.0:+.2f} pp"
+
+
+def _fmt_ci_pct(val: float | None, lo: float | None, hi: float | None) -> str:
+    if val is None or not math.isfinite(float(val)):
+        return "—"
+    if (
+        lo is not None
+        and hi is not None
+        and math.isfinite(float(lo))
+        and math.isfinite(float(hi))
+    ):
+        return f"{float(val) * 100.0:.1f}% [{float(lo) * 100.0:.1f}%, {float(hi) * 100.0:.1f}%]"
+    return f"{float(val) * 100.0:.1f}%"
+
+
+def _fmt_speedup(val: float | None) -> str:
+    if val is None or not math.isfinite(float(val)):
+        return "—"
+    return f"{float(val):.2f}x"
+
+
+def _fmt_sec(stats: dict[str, Any] | None) -> str:
+    if not stats or stats.get("n", 0) == 0 or stats.get("mean") is None:
+        return "—"
+    return f"{float(stats['mean']):.1f}s"
+
+
 def _compute_method_rollups(report: dict[str, Any]) -> list[dict[str, Any]]:
     """Aggregate equal-task-weight means across completed tasks per method."""
     meta = report.get("metadata", {})
@@ -126,8 +157,11 @@ def _compute_method_rollups(report: dict[str, Any]) -> list[dict[str, Any]]:
 
         aucs = _task_means("sample_auc")
         strict_aucs = _task_means("strict_auc")
+        fw_aucs = _task_means("fixed_wall_time_auc")
         finals = _task_means("final_success")
         strict_finals = _task_means("final_strict_success")
+        gait_stricts = _task_means("final_gait_strict")
+        hack_gaps = _task_means("hacking_gap")
         sps_vals = _task_means("training_sps")
         rollups.append(
             {
@@ -143,9 +177,16 @@ def _compute_method_rollups(report: dict[str, Any]) -> list[dict[str, Any]]:
                 "mean_strict_auc": (
                     statistics.fmean(strict_aucs) if strict_aucs else None
                 ),
+                "mean_fixed_wall_auc": (statistics.fmean(fw_aucs) if fw_aucs else None),
                 "mean_final_success": statistics.fmean(finals) if finals else None,
                 "mean_final_strict": (
                     statistics.fmean(strict_finals) if strict_finals else None
+                ),
+                "mean_gait_strict": (
+                    statistics.fmean(gait_stricts) if gait_stricts else None
+                ),
+                "mean_hacking_gap": (
+                    statistics.fmean(hack_gaps) if hack_gaps else None
                 ),
                 "mean_sps": statistics.fmean(sps_vals) if sps_vals else None,
             }
@@ -189,8 +230,8 @@ def render_markdown_report(report: dict[str, Any]) -> str:
         "",
         "## 1. Executive Summary (EmbodiChain-Native Methods)",
         "",
-        "| Method | Family | Runtime | Tasks | Runs (Exploded) | Sample AUC | Strict AUC | Final Success | Final Strict | Train SPS |",
-        "| --- | --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |",
+        "| Method | Family | Runtime | Tasks | Runs (Exploded) | Sample AUC | Fixed-Wall AUC | Final Success | Gait-Strict | Hacking Gap | Train SPS |",
+        "| --- | --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |",
     ]
     for r in rollups:
         auc_s = (
@@ -198,9 +239,9 @@ def render_markdown_report(report: dict[str, Any]) -> str:
             if r["mean_sample_auc"] is not None
             else "—"
         )
-        sauc_s = (
-            f"{r['mean_strict_auc'] * 100:.2f}%"
-            if r["mean_strict_auc"] is not None
+        fw_s = (
+            f"{r['mean_fixed_wall_auc'] * 100:.2f}%"
+            if r.get("mean_fixed_wall_auc") is not None
             else "—"
         )
         fin_s = (
@@ -208,17 +249,109 @@ def render_markdown_report(report: dict[str, Any]) -> str:
             if r["mean_final_success"] is not None
             else "—"
         )
-        sfin_s = (
-            f"{r['mean_final_strict'] * 100:.2f}%"
-            if r["mean_final_strict"] is not None
-            else "—"
-        )
+        gs_val = r.get("mean_gait_strict")
+        if gs_val is None:
+            gs_val = r.get("mean_final_strict")
+        gs_s = f"{gs_val * 100:.2f}%" if gs_val is not None else "—"
+        hg_s = _fmt_pp(r.get("mean_hacking_gap"))
         sps_s = f"{r['mean_sps'] / 1000.0:.1f}k" if r["mean_sps"] is not None else "—"
         lines.append(
             f"| {r['method_label']} | `{r['method_family']}` | `{r['runtime_backend']}` | "
             f"{r['completed_tasks']} | {r['completed_runs']} ({r['exploded_runs']}) | "
-            f"{auc_s} | {sauc_s} | {fin_s} | {sfin_s} | {sps_s} |"
+            f"{auc_s} | {fw_s} | {fin_s} | {gs_s} | {hg_s} | {sps_s} |"
         )
+
+    rl_sum = meta.get("rliable_summary") or {}
+    rl_metrics = rl_sum.get("metrics") or {}
+    if rl_metrics:
+        lines.extend(
+            [
+                "",
+                "### 1.1 Statistical Rigor (rliable: IQM, 95% Stratified Bootstrap CI & P(Method > PPO))",
+                "",
+                "| Method | Gait-Strict IQM (95% CI) | P(Gait-Strict > PPO) | Sample AUC IQM (95% CI) | P(Sample AUC > PPO) | Fixed-Wall AUC IQM (95% CI) | P(Fixed-Wall > PPO) |",
+                "| --- | ---: | ---: | ---: | ---: | ---: | ---: |",
+            ]
+        )
+        for arm in arms:
+            label = meta.get("method_labels", {}).get(arm, arm)
+            m_gs = (rl_metrics.get("gait_strict") or {}).get(arm) or {}
+            m_sa = (rl_metrics.get("sample_auc") or {}).get(arm) or {}
+            m_fw = (rl_metrics.get("fixed_wall_time_auc") or {}).get(arm) or {}
+            p_gs = m_gs.get("prob_improvement_vs_ppo") or {}
+            p_sa = m_sa.get("prob_improvement_vs_ppo") or {}
+            p_fw = m_fw.get("prob_improvement_vs_ppo") or {}
+            lines.append(
+                f"| {label} "
+                f"| {_fmt_ci_pct(m_gs.get('iqm'), m_gs.get('iqm_ci_low'), m_gs.get('iqm_ci_high'))} "
+                f"| {_fmt_ci_pct(p_gs.get('prob'), p_gs.get('ci_low'), p_gs.get('ci_high'))} "
+                f"| {_fmt_ci_pct(m_sa.get('iqm'), m_sa.get('iqm_ci_low'), m_sa.get('iqm_ci_high'))} "
+                f"| {_fmt_ci_pct(p_sa.get('prob'), p_sa.get('ci_low'), p_sa.get('ci_high'))} "
+                f"| {_fmt_ci_pct(m_fw.get('iqm'), m_fw.get('iqm_ci_low'), m_fw.get('iqm_ci_high'))} "
+                f"| {_fmt_ci_pct(p_fw.get('prob'), p_fw.get('ci_low'), p_fw.get('ci_high'))} |"
+            )
+        # Performance profile for Gait-Strict
+        gs_map = rl_metrics.get("gait_strict") or {}
+        sample_prof = next(
+            (
+                v.get("performance_profile")
+                for v in gs_map.values()
+                if v.get("performance_profile")
+            ),
+            [],
+        )
+        if sample_prof:
+            taus = [pt["threshold"] for pt in sample_prof]
+            hdr = " | ".join(f"≥{int(round(t * 100))}%" for t in taus)
+            sep = " | ".join("---:" for _ in taus)
+            lines.extend(
+                [
+                    "",
+                    "### 1.2 Performance Profile (Fraction of Runs Reaching Gait-Strict ≥ τ)",
+                    "",
+                    f"| Method | {hdr} |",
+                    f"| --- | {sep} |",
+                ]
+            )
+            for arm in arms:
+                prof = (gs_map.get(arm) or {}).get("performance_profile") or []
+                if not prof:
+                    continue
+                label = meta.get("method_labels", {}).get(arm, arm)
+                vals = " | ".join(f"{pt['fraction'] * 100.0:.1f}%" for pt in prof)
+                lines.append(f"| {label} | {vals} |")
+
+    dof_groups = rl_sum.get("by_dof_group") or {}
+    if dof_groups:
+        lines.extend(
+            [
+                "",
+                "### 1.3 Scaling by Action Dimension (DoF)",
+                "",
+                "| Action DoF Group | Method | Tasks | Sample AUC (Mean) | Gait-Strict (Mean) | Hacking Gap | P(Sample AUC > PPO) | P(Gait-Strict > PPO) |",
+                "| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: |",
+            ]
+        )
+        for grp_data in dof_groups.values():
+            grp_label = grp_data.get("label", "")
+            m_map = grp_data.get("methods") or {}
+            for arm in arms:
+                st = m_map.get(arm)
+                if not st:
+                    continue
+                label = meta.get("method_labels", {}).get(arm, arm)
+                sa = st.get("sample_auc_mean")
+                gs = st.get("gait_strict_mean")
+                psa = (st.get("prob_imp_sample_auc") or {}).get("prob")
+                pgs = (st.get("prob_imp_gait_strict") or {}).get("prob")
+                lines.append(
+                    f"| {grp_label} | {label} | {int(st.get('num_tasks', 0))} "
+                    f"| {f'{sa * 100:.2f}%' if sa is not None else '—'} "
+                    f"| {f'{gs * 100:.2f}%' if gs is not None else '—'} "
+                    f"| {_fmt_pp(st.get('hacking_gap_mean'))} "
+                    f"| {f'{psa * 100:.1f}%' if psa is not None else '—'} "
+                    f"| {f'{pgs * 100:.1f}%' if pgs is not None else '—'} |"
+                )
 
     lines.extend(["", "## 2. Per-Task Results (Sample Mean ± Sample SD, ddof=1)", ""])
     agg_index = {
@@ -265,6 +398,44 @@ def render_markdown_report(report: dict[str, Any]) -> str:
                     f"{_fmt_pct(agg.get('final_gait_strict'))} | "
                     f"{_fmt_pct(agg['final_survival'])} | "
                     f"{_fmt_return(agg)} | {_fmt_sps(agg['training_sps'])} |"
+                )
+        lines.append("")
+
+    # Section 2.2: Continuous Physical Quality & Train-Only Wall-Clock Speedup vs PPO
+    completed_aggs = [
+        a for a in report.get("aggregates", []) if int(a.get("n_completed", 0)) > 0
+    ]
+    if completed_aggs:
+        lines.extend(
+            [
+                "### Continuous Physical Quality & Train-Only Wall-Clock Speedup vs PPO",
+                "",
+                "| Task | DoF | Method | Vel XY Err (P90) | Mech Work (J/m) | Contact Slip | Hacking Gap | Fixed-Wall AUC | Train Wall to 80% (3x) | Sample Speedup | Wall Speedup |",
+                "| --- | ---: | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |",
+            ]
+        )
+        for task in meta.get("tasks", []):
+            for arm in arms:
+                agg = agg_index.get((task, arm))
+                if not agg or int(agg.get("n_completed", 0)) == 0:
+                    continue
+                vxy = (agg.get("vel_xy_err_clean") or {}).get("mean")
+                vxy_p90 = (agg.get("vel_xy_err_p90_clean") or {}).get("mean")
+                vxy_str = (
+                    f"{_fmt_num(vxy, digits=3)} ({_fmt_num(vxy_p90, digits=3)})"
+                    if vxy is not None and vxy_p90 is not None
+                    else _fmt_num(vxy, digits=3)
+                )
+                jpm = (agg.get("mech_work_jpm_clean") or {}).get("mean")
+                cslip = (agg.get("contact_slip_mps") or {}).get("mean")
+                hgap = (agg.get("hacking_gap") or {}).get("mean")
+                lines.append(
+                    f"| `{task}` | {agg.get('action_dim') or '—'} | {agg['method_label']} "
+                    f"| {vxy_str} | {_fmt_num(jpm, digits=1)} | {_fmt_num(cslip, digits=3)} "
+                    f"| {_fmt_pp(hgap)} | {_fmt_pct(agg.get('fixed_wall_time_auc'))} "
+                    f"| {_fmt_sec(agg.get('train_wall_sec_to_80pct_3x'))} "
+                    f"| {_fmt_speedup(agg.get('sample_speedup_vs_ppo'))} "
+                    f"| {_fmt_speedup(agg.get('train_wall_speedup_vs_ppo'))} |"
                 )
         lines.append("")
 
@@ -575,6 +746,46 @@ def render_html_report(
         separators=(",", ":"),
     )
 
+    rliable_html = ""
+    rl_sum = meta.get("rliable_summary") or {}
+    dof_groups = rl_sum.get("by_dof_group") or {}
+    if dof_groups:
+        dof_rows = []
+        for grp_key, grp_data in dof_groups.items():
+            grp_label = grp_data.get("label", grp_key)
+            m_map = grp_data.get("methods") or {}
+            for arm in arms:
+                st = m_map.get(arm)
+                if not st:
+                    continue
+                label = meta.get("method_labels", {}).get(arm, arm)
+                sa = st.get("sample_auc_mean")
+                gs = st.get("gait_strict_mean")
+                psa = (st.get("prob_imp_sample_auc") or {}).get("prob")
+                pgs = (st.get("prob_imp_gait_strict") or {}).get("prob")
+                dof_rows.append(
+                    f"<tr id='dof-{esc(grp_key)}-{esc(arm)}'>"
+                    f"<td>{esc(grp_label)}</td><td>{esc(label)}</td>"
+                    f"<td class='num'>{esc(int(st.get('num_tasks', 0)))}</td>"
+                    f"<td class='num'>{esc(f'{sa * 100:.2f}%' if sa is not None else '—')}</td>"
+                    f"<td class='num'>{esc(f'{gs * 100:.2f}%' if gs is not None else '—')}</td>"
+                    f"<td class='num'>{esc(_fmt_pp(st.get('hacking_gap_mean')))}</td>"
+                    f"<td class='num'>{esc(f'{psa * 100:.1f}%' if psa is not None else '—')}</td>"
+                    f"<td class='num'>{esc(f'{pgs * 100:.1f}%' if pgs is not None else '—')}</td>"
+                    "</tr>"
+                )
+        rliable_html = (
+            "<section id='section-dof-scaling' class='panel'>"
+            "<h2>Action-Dimension Scaling &amp; rliable Summary (DoF Breakdown)</h2>"
+            "<div class='table-wrap'><table><thead><tr>"
+            "<th>Action DoF Group</th><th>Method</th><th>Tasks</th>"
+            "<th>Sample AUC</th><th>Gait-Strict</th><th>Hacking Gap</th>"
+            "<th>P(Sample AUC &gt; PPO)</th><th>P(Gait-Strict &gt; PPO)</th>"
+            "</tr></thead><tbody>"
+            + "".join(dof_rows)
+            + "</tbody></table></div></section>"
+        )
+
     return f"""<!DOCTYPE html>
 <html lang="zh-CN">
 <head>
@@ -681,6 +892,7 @@ def render_html_report(
       <svg id="learning-curve-svg" class="chart" viewBox="0 0 960 320"></svg>
       <div id="curve-legend" class="meta" style="margin-top:8px;"></div>
     </section>
+    {rliable_html}
     {"".join(batch_sections)}
     {video_section_html}
   </main>

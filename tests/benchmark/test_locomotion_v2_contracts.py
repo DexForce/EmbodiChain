@@ -269,3 +269,144 @@ def test_v2_local8_includes_g1_29dof_in_batch1(tmp_path: Path) -> None:
     payload = json.loads(res_path.read_text(encoding="utf-8"))
     assert payload["metadata"]["task_batches"]["g1_29dof_flat"] == "batch1_implicit_pd"
     assert payload["metadata"]["task_batches"]["g1_29dof_rough"] == "batch1_implicit_pd"
+
+
+def test_contracts_export_rliable_dof_scaling_and_fixed_wall_auc(
+    tmp_path: Path,
+) -> None:
+    """Verify fixed-wall-time AUC, hacking gap, speedup, and rliable DoF summary."""
+    root = tmp_path / "runs"
+    # Two tasks in different DoF buckets: go2_rough (12 DoF) and g1_29dof_rough (29 DoF)
+    entries = [
+        ("go2_rough", "ppo", 11, 0.85, 0.85, 200.0, 20_000_000, 100.0),
+        ("go2_rough", "cg_shac", 11, 0.88, 0.88, 180.0, 16_000_000, 72.0),
+        ("g1_29dof_rough", "ppo", 11, 0.80, 0.10, 300.0, 28_000_000, 200.0),
+        ("g1_29dof_rough", "cg_shac", 11, 0.91, 0.91, 260.0, 20_000_000, 130.0),
+    ]
+    for task, arm, seed, prim, gstrict, train_w, hit_steps, hit_tw in entries:
+        run_dir = root / "spec_v2_0" / task / f"{arm}_seed{seed}"
+        run_dir.mkdir(parents=True)
+        (run_dir / "effective.json").write_text(
+            json.dumps(
+                {
+                    "args": {"method": arm, "num_envs": 4096, "horizon": 16},
+                    "resolved_seeds": {"model_seed": seed, "rollout_seed": seed},
+                }
+            ),
+            encoding="utf-8",
+        )
+        (run_dir / "summary.json").write_text(
+            json.dumps(
+                {
+                    "task": task,
+                    "method": arm,
+                    "seed": seed,
+                    "status": "completed",
+                    "final_env_steps": 41_287_680,
+                    "final_wall_sec": train_w + 100.0,
+                    "train_only_wall_sec": train_w,
+                    "peak_vram_mb": 5200.0,
+                    "final_success": prim,
+                    "final_return": 80.0,
+                }
+            ),
+            encoding="utf-8",
+        )
+        pts = [
+            {
+                "env_steps": 0,
+                "wall_sec": 10.0,
+                "train_wall_sec": 0.0,
+                "eval_success": 0.0,
+                "eval_strict_success": 0.0,
+                "eval_gait_valid_rate": 0.0,
+                "eval_gait_strict_success": 0.0,
+                "eval_survival_rate": 0.0,
+                "eval_return": 0.0,
+                "eval_error_vel_xy": 0.8,
+                "eval_error_vel_xy_p90": 1.1,
+                "eval_mech_work_jpm": 250.0,
+            },
+            {
+                "env_steps": hit_steps,
+                "wall_sec": hit_tw + 50.0,
+                "train_wall_sec": hit_tw,
+                "eval_success": prim,
+                "eval_strict_success": gstrict,
+                "eval_gait_valid_rate": 0.99,
+                "eval_gait_strict_success": gstrict,
+                "eval_survival_rate": 0.95,
+                "eval_return": 75.0,
+                "eval_error_vel_xy": 0.22,
+                "eval_error_vel_xy_p90": 0.35,
+                "eval_mech_work_jpm": 180.0,
+            },
+            {
+                "env_steps": int(0.75 * 41_287_680),
+                "wall_sec": train_w * 0.75 + 80.0,
+                "train_wall_sec": train_w * 0.75,
+                "eval_success": prim,
+                "eval_strict_success": gstrict,
+                "eval_gait_valid_rate": 0.99,
+                "eval_gait_strict_success": gstrict,
+                "eval_survival_rate": 0.95,
+                "eval_return": 78.0,
+                "eval_error_vel_xy": 0.20,
+                "eval_error_vel_xy_p90": 0.31,
+                "eval_mech_work_jpm": 175.0,
+            },
+            {
+                "env_steps": 41_287_680,
+                "wall_sec": train_w + 100.0,
+                "train_wall_sec": train_w,
+                "eval_success": prim,
+                "eval_strict_success": gstrict,
+                "eval_gait_valid_rate": 0.99,
+                "eval_gait_strict_success": gstrict,
+                "eval_survival_rate": 0.95,
+                "eval_return": 80.0,
+                "eval_error_vel_xy": 0.18,
+                "eval_error_vel_xy_p90": 0.29,
+                "eval_mech_work_jpm": 170.0,
+            },
+        ]
+        (run_dir / "curve.jsonl").write_text(
+            "\n".join(json.dumps(p) for p in pts) + "\n", encoding="utf-8"
+        )
+
+    report_dir = tmp_path / "report"
+    res_path, _ = export_study_to_contracts(
+        study="v2_local8",
+        root=root,
+        out_dir=report_dir,
+        tasks=["go2_rough", "g1_29dof_rough"],
+        arms=["ppo", "cg_shac"],
+        seeds=[11],
+    )
+    payload = json.loads(res_path.read_text(encoding="utf-8"))
+    aggs = {(a["task_id"], a["method_id"]): a for a in payload["aggregates"]}
+    assert aggs[("g1_29dof_rough", "ppo")]["hacking_gap"]["mean"] == pytest.approx(0.70)
+    assert aggs[("g1_29dof_rough", "cg_shac")]["hacking_gap"]["mean"] == pytest.approx(
+        0.0
+    )
+    assert aggs[("g1_29dof_rough", "cg_shac")]["fixed_wall_time_auc"]["mean"] > (
+        aggs[("g1_29dof_rough", "ppo")]["fixed_wall_time_auc"]["mean"]
+    )
+    rl = payload["metadata"]["rliable_summary"]
+    assert "dof_10_12" in rl["by_dof_group"]
+    assert "dof_29_plus_g1" in rl["by_dof_group"]
+    assert rl["metrics"]["gait_strict"]["cg_shac"]["prob_improvement_vs_ppo"][
+        "prob"
+    ] == pytest.approx(1.0)
+
+    html_path, md_path = build_v2_report(report_dir)
+    md_text = md_path.read_text(encoding="utf-8")
+    html_text = html_path.read_text(encoding="utf-8")
+    assert "Statistical Rigor (rliable" in md_text
+    assert "Scaling by Action Dimension (DoF)" in md_text
+    assert (
+        "Continuous Physical Quality & Train-Only Wall-Clock Speedup vs PPO" in md_text
+    )
+    assert "section-dof-scaling" in html_text
+    ids = re.findall(r"""\bid=['"]([^'"]+)['"]""", html_text)
+    assert {k: v for k, v in Counter(ids).items() if v > 1} == {}

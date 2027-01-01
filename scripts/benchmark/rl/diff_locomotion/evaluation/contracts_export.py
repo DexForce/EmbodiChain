@@ -47,7 +47,14 @@ from embodichain.extensions.benchmarks.model_based_rl.contracts import (
 from ..config import load_suite_config
 from ..envs.robots import get_task_spec
 from ..experiments import plan
-from .scoring import normalized_auc, summarize_learning_curve
+from .scoring import (
+    fixed_budget_auc,
+    normalized_auc,
+    performance_profile,
+    probability_of_improvement,
+    stratified_bootstrap_iqm,
+    summarize_learning_curve,
+)
 
 __all__ = [
     "EXPLOSION_RETURN_ABS_LIMIT",
@@ -61,6 +68,40 @@ __all__ = [
 
 EXPLOSION_RETURN_ABS_LIMIT: float = 1.0e5
 EXPLOSION_VEL_ERR_LIMIT: float = 100.0
+
+_TASK_ACTION_DIM: dict[str, int] = {
+    "go2_flat_implicit": 12,
+    "go2_rough_implicit": 12,
+    "go2_flat": 12,
+    "go2_rough": 12,
+    "go1_flat_actnet": 12,
+    "anymal_d_flat": 12,
+    "spot_flat": 12,
+    "cassie_flat": 10,
+    "h1_flat": 19,
+    "h1_rough": 19,
+    "g1_29dof_flat": 29,
+    "g1_29dof_rough": 29,
+    "g1_37dof_flat": 37,
+    "g1_37dof_rough": 37,
+}
+
+
+def _dof_group_key(action_dim: int | None) -> str:
+    if action_dim is None:
+        return "other"
+    if action_dim <= 12:
+        return "dof_10_12"
+    if action_dim <= 19:
+        return "dof_19_h1"
+    return "dof_29_plus_g1"
+
+
+_DOF_GROUP_LABELS: dict[str, str] = {
+    "dof_10_12": "10–12 DoF (Quadruped / Cassie)",
+    "dof_19_h1": "19 DoF (Unitree H1)",
+    "dof_29_plus_g1": "29+ DoF (Unitree G1)",
+}
 
 _METHOD_LABELS: dict[str, str] = {
     "ppo": "PPO (Model-Free)",
@@ -277,9 +318,12 @@ def _load_single_run(
     for dst, src in (
         ("survival_rate", "eval_survival_rate"),
         ("vel_xy_err", "eval_error_vel_xy"),
+        ("vel_xy_err_p90", "eval_error_vel_xy_p90"),
         ("vel_yaw_err", "eval_error_vel_yaw"),
+        ("vel_yaw_err_p90", "eval_error_vel_yaw_p90"),
         ("foot_slip_mps", "eval_foot_slip_mps"),
         ("contact_slip_mps", "eval_contact_slip_mps"),
+        ("mech_work_jpm", "eval_mech_work_jpm"),
         ("isaac_raw_return", "eval_isaac_raw_return"),
         ("gait_valid_rate", "eval_gait_valid_rate"),
         ("gait_strict_success", "eval_gait_strict_success"),
@@ -299,6 +343,27 @@ def _load_single_run(
             normalized_auc(curve, metric="eval_gait_strict_success")
         )
     specialist["exploded"] = 1.0 if exploded else 0.0
+    specialist["train_only_wall_sec"] = float(train_wall_s)
+    if trial.task in _TASK_ACTION_DIM:
+        specialist["action_dim"] = float(_TASK_ACTION_DIM[trial.task])
+    if curve_summary.get("train_wall_sec_to_80pct_3x") is not None:
+        specialist["train_wall_sec_to_80pct_3x"] = float(
+            curve_summary["train_wall_sec_to_80pct_3x"]
+        )
+    if curve_summary.get("train_wall_sec_to_80pct_first") is not None:
+        specialist["train_wall_sec_to_80pct_first"] = float(
+            curve_summary["train_wall_sec_to_80pct_first"]
+        )
+    if curve_summary.get("steps_to_80pct_3x") is not None:
+        specialist["steps_to_80pct_3x"] = float(curve_summary["steps_to_80pct_3x"])
+    eff_strict = specialist.get("gait_strict_success", strict_succ)
+    if (
+        primary_succ is not None
+        and eff_strict is not None
+        and math.isfinite(float(primary_succ))
+        and math.isfinite(float(eff_strict))
+    ):
+        specialist["hacking_gap"] = float(primary_succ) - float(eff_strict)
 
     wall_auc = None
     if curve and train_wall_s > 0.0:
@@ -500,6 +565,65 @@ def _build_aggregates(runs: list[RunRecord]) -> list[dict[str, Any]]:
                         non_exploded, lambda r: r.specialist_metrics.get("vel_xy_err")
                     )
                 ),
+                "action_dim": _TASK_ACTION_DIM.get(task_id),
+                "dof_group": _dof_group_key(_TASK_ACTION_DIM.get(task_id)),
+                "hacking_gap": sample_stats(
+                    _collect(
+                        completed, lambda r: r.specialist_metrics.get("hacking_gap")
+                    )
+                ),
+                "train_only_wall_sec": sample_stats(
+                    _collect(
+                        completed,
+                        lambda r: r.specialist_metrics.get("train_only_wall_sec"),
+                    )
+                ),
+                "train_wall_sec_to_80pct_3x": sample_stats(
+                    _collect(
+                        completed,
+                        lambda r: r.specialist_metrics.get(
+                            "train_wall_sec_to_80pct_3x"
+                        ),
+                    )
+                ),
+                "steps_to_80pct_3x": sample_stats(
+                    _collect(
+                        completed,
+                        lambda r: r.specialist_metrics.get("steps_to_80pct_3x"),
+                    )
+                ),
+                "fixed_wall_time_auc": sample_stats(
+                    _collect(
+                        completed,
+                        lambda r: r.specialist_metrics.get("fixed_wall_time_auc"),
+                    )
+                ),
+                "fixed_wall_time_gait_strict_auc": sample_stats(
+                    _collect(
+                        completed,
+                        lambda r: r.specialist_metrics.get(
+                            "fixed_wall_time_gait_strict_auc"
+                        ),
+                    )
+                ),
+                "vel_xy_err_p90_clean": sample_stats(
+                    _collect(
+                        non_exploded,
+                        lambda r: r.specialist_metrics.get("vel_xy_err_p90"),
+                    )
+                ),
+                "mech_work_jpm_clean": sample_stats(
+                    _collect(
+                        non_exploded,
+                        lambda r: r.specialist_metrics.get("mech_work_jpm"),
+                    )
+                ),
+                "isaac_raw_return_clean": sample_stats(
+                    _collect(
+                        non_exploded,
+                        lambda r: r.specialist_metrics.get("isaac_raw_return"),
+                    )
+                ),
                 "training_sps": sample_stats(
                     _collect(completed, lambda r: r.training_sps)
                 ),
@@ -508,7 +632,188 @@ def _build_aggregates(runs: list[RunRecord]) -> list[dict[str, Any]]:
                 ),
             }
         )
+
+    # Add per-task Sample & Train-Only Wall-Time Speedup vs PPO.
+    ppo_by_task = {a["task_id"]: a for a in aggregates if a["method_id"] == "ppo"}
+    for a in aggregates:
+        pb = ppo_by_task.get(a["task_id"])
+        p_steps = (pb.get("steps_to_80pct_3x") or {}).get("mean") if pb else None
+        c_steps = (a.get("steps_to_80pct_3x") or {}).get("mean")
+        a["sample_speedup_vs_ppo"] = (
+            float(p_steps) / float(c_steps)
+            if p_steps and c_steps and float(c_steps) > 0.0
+            else None
+        )
+        p_wt = (pb.get("train_wall_sec_to_80pct_3x") or {}).get("mean") if pb else None
+        c_wt = (a.get("train_wall_sec_to_80pct_3x") or {}).get("mean")
+        a["train_wall_speedup_vs_ppo"] = (
+            float(p_wt) / float(c_wt) if p_wt and c_wt and float(c_wt) > 0.0 else None
+        )
     return aggregates
+
+
+def _attach_fixed_wall_time_aucs(
+    runs: list[RunRecord], curves: list[dict[str, Any]]
+) -> dict[str, float]:
+    """Compute per-task common train-only wall-time budget and fixed-horizon AUCs."""
+    by_task_arm: dict[tuple[str, str], list[float]] = defaultdict(list)
+    for rec in runs:
+        if rec.status not in ("completed", "passed"):
+            continue
+        tw = rec.specialist_metrics.get("train_only_wall_sec")
+        if tw is not None and float(tw) > 0.0:
+            by_task_arm[(rec.task_id, rec.method_id)].append(float(tw))
+    common_budget: dict[str, float] = {}
+    tasks = sorted({t for (t, _) in by_task_arm})
+    for t in tasks:
+        arm_means = [
+            statistics.fmean(vals)
+            for (tk, _), vals in by_task_arm.items()
+            if tk == t and vals
+        ]
+        if arm_means:
+            common_budget[t] = float(min(arm_means))
+    for rec, crv in zip(runs, curves):
+        pts = crv.get("points") or []
+        b = common_budget.get(rec.task_id)
+        if rec.status not in ("completed", "passed") or not pts or not b:
+            continue
+        f_auc = fixed_budget_auc(
+            pts, metric="eval_success", axis="train_wall_sec", budget=b
+        )
+        if f_auc is not None:
+            rec.specialist_metrics["fixed_wall_time_auc"] = float(f_auc)
+            rec.specialist_metrics["fixed_wall_time_budget_s"] = float(b)
+        g_key = (
+            "eval_gait_strict_success"
+            if all("eval_gait_strict_success" in p for p in pts)
+            else "eval_strict_success"
+        )
+        fg_auc = fixed_budget_auc(pts, metric=g_key, axis="train_wall_sec", budget=b)
+        if fg_auc is not None:
+            rec.specialist_metrics["fixed_wall_time_gait_strict_auc"] = float(fg_auc)
+    return common_budget
+
+
+def _build_rliable_summary(
+    runs: list[RunRecord], *, baseline_arm: str = "ppo"
+) -> dict[str, Any]:
+    """Build rliable IQM, 95% CI, P(> baseline), profile, and DoF scaling."""
+    completed = [r for r in runs if r.status in ("completed", "passed")]
+    arms = list(dict.fromkeys(r.method_id for r in completed))
+    metric_extractors = {
+        "gait_strict": lambda r: (
+            r.specialist_metrics.get("gait_strict_success")
+            if r.specialist_metrics.get("gait_strict_success") is not None
+            else (
+                r.strict_success_rate
+                if r.strict_success_rate is not None
+                else r.primary_success_rate
+            )
+        ),
+        "sample_auc": lambda r: r.efficiency.sample_auc,
+        "fixed_wall_time_auc": lambda r: r.specialist_metrics.get(
+            "fixed_wall_time_auc"
+        ),
+    }
+    metrics_out: dict[str, dict[str, Any]] = {}
+    for m_key, fn in metric_extractors.items():
+        by_arm: dict[str, dict[str, list[float]]] = defaultdict(
+            lambda: defaultdict(list)
+        )
+        for r in completed:
+            val = fn(r)
+            if val is not None and math.isfinite(float(val)):
+                by_arm[r.method_id][r.task_id].append(float(val))
+        base_map = by_arm.get(baseline_arm, {})
+        m_res: dict[str, Any] = {}
+        for arm in arms:
+            tmap = by_arm.get(arm, {})
+            iqm = stratified_bootstrap_iqm(tmap, num_resamples=1000, seed=0)
+            poi = (
+                probability_of_improvement(tmap, base_map, num_resamples=1000, seed=0)
+                if arm != baseline_arm and base_map
+                else None
+            )
+            m_res[arm] = {
+                "num_tasks": len(tmap),
+                "iqm": iqm["iqm"],
+                "iqm_ci_low": iqm["ci_low"],
+                "iqm_ci_high": iqm["ci_high"],
+                "mean": iqm["mean"],
+                "prob_improvement_vs_ppo": poi,
+                "performance_profile": performance_profile(tmap),
+            }
+        metrics_out[m_key] = m_res
+
+    # Action-dimension (DoF) scaling breakdown
+    dof_out: dict[str, dict[str, Any]] = {}
+    for grp in ("dof_10_12", "dof_19_h1", "dof_29_plus_g1"):
+        grp_runs = [
+            r
+            for r in completed
+            if _dof_group_key(_TASK_ACTION_DIM.get(r.task_id)) == grp
+        ]
+        if not grp_runs:
+            continue
+        g_by_arm_gs: dict[str, dict[str, list[float]]] = defaultdict(
+            lambda: defaultdict(list)
+        )
+        g_by_arm_auc: dict[str, dict[str, list[float]]] = defaultdict(
+            lambda: defaultdict(list)
+        )
+        g_by_arm_hack: dict[str, list[float]] = defaultdict(list)
+        for r in grp_runs:
+            gs = metric_extractors["gait_strict"](r)
+            if gs is not None and math.isfinite(float(gs)):
+                g_by_arm_gs[r.method_id][r.task_id].append(float(gs))
+            auc = r.efficiency.sample_auc
+            if auc is not None and math.isfinite(float(auc)):
+                g_by_arm_auc[r.method_id][r.task_id].append(float(auc))
+            hg = r.specialist_metrics.get("hacking_gap")
+            if hg is not None and math.isfinite(float(hg)):
+                g_by_arm_hack[r.method_id].append(float(hg))
+        base_gs = g_by_arm_gs.get(baseline_arm, {})
+        base_auc = g_by_arm_auc.get(baseline_arm, {})
+        grp_methods: dict[str, Any] = {}
+        for arm in arms:
+            t_gs = g_by_arm_gs.get(arm, {})
+            t_auc = g_by_arm_auc.get(arm, {})
+            if not t_gs and not t_auc:
+                continue
+            iqm_gs = stratified_bootstrap_iqm(t_gs, num_resamples=500, seed=0)
+            iqm_auc = stratified_bootstrap_iqm(t_auc, num_resamples=500, seed=0)
+            poi_gs = (
+                probability_of_improvement(t_gs, base_gs, num_resamples=500, seed=0)
+                if arm != baseline_arm and base_gs
+                else None
+            )
+            poi_auc = (
+                probability_of_improvement(t_auc, base_auc, num_resamples=500, seed=0)
+                if arm != baseline_arm and base_auc
+                else None
+            )
+            hgs = g_by_arm_hack.get(arm, ())
+            grp_methods[arm] = {
+                "num_tasks": len(t_gs or t_auc),
+                "gait_strict_mean": iqm_gs["mean"],
+                "gait_strict_iqm": iqm_gs["iqm"],
+                "sample_auc_mean": iqm_auc["mean"],
+                "sample_auc_iqm": iqm_auc["iqm"],
+                "hacking_gap_mean": (statistics.fmean(hgs) if hgs else None),
+                "prob_imp_gait_strict": poi_gs,
+                "prob_imp_sample_auc": poi_auc,
+            }
+        dof_out[grp] = {
+            "label": _DOF_GROUP_LABELS.get(grp, grp),
+            "tasks": sorted({r.task_id for r in grp_runs}),
+            "methods": grp_methods,
+        }
+    return {
+        "baseline_arm": baseline_arm,
+        "metrics": metrics_out,
+        "by_dof_group": dof_out,
+    }
 
 
 def export_study_to_contracts(
@@ -543,7 +848,9 @@ def export_study_to_contracts(
         run_records.append(rec)
         curve_records.append(curve)
 
+    common_wall_budgets = _attach_fixed_wall_time_aucs(run_records, curve_records)
     aggregates = _build_aggregates(run_records)
+    rliable_summary = _build_rliable_summary(run_records)
     batch1 = set(suite_cfg.get("tasks", {}).get("batch1_implicit_pd", ())) | {
         "g1_29dof_flat",
         "g1_29dof_rough",
@@ -574,6 +881,8 @@ def export_study_to_contracts(
                 "vel_xy_err": EXPLOSION_VEL_ERR_LIMIT,
             },
             "task_batches": task_batches,
+            "common_train_wall_budgets_s": common_wall_budgets,
+            "rliable_summary": rliable_summary,
             "method_labels": _METHOD_LABELS,
             "arms": list(dict.fromkeys(r.method_id for r in run_records)),
             "tasks": list(dict.fromkeys(r.task_id for r in run_records)),
