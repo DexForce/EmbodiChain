@@ -62,8 +62,10 @@ def run_training(args: argparse.Namespace) -> dict[str, Any]:
             flush=True,
         )
     t0_process = time.perf_counter()
-    torch.manual_seed(args.seed)
-    np.random.seed(args.seed)
+    model_seed = int(args.seed if args.model_seed is None else args.model_seed)
+    rollout_seed = int(args.seed if args.rollout_seed is None else args.rollout_seed)
+    torch.manual_seed(model_seed)
+    np.random.seed(rollout_seed)
     device = torch.device(args.device)
 
     spec = get_task_spec(args.task)
@@ -82,9 +84,21 @@ def run_training(args: argparse.Namespace) -> dict[str, Any]:
     environments = ExitStack()
     error: BaseException | None = None
     try:
+        output_gain = variant.get("sdk_shac", {}).get("output_gain", args.output_gain)
+        actor_gain, critic_gain = (
+            (0.05, 1.0)
+            if output_gain is None
+            else (float(output_gain), float(output_gain))
+        )
         effective = {
             "args": vars(args),
             "controls": variant,
+            "resolved_seeds": {"model_seed": model_seed, "rollout_seed": rollout_seed},
+            "resolved_init": {
+                "orthogonal_init": True,
+                "actor_output_gain": actor_gain,
+                "critic_output_gain": critic_gain,
+            },
             **runtime_versions(),
             "device": torch.cuda.get_device_name(device),
         }
@@ -99,7 +113,7 @@ def run_training(args: argparse.Namespace) -> dict[str, Any]:
             num_envs=args.num_envs,
             precision_mode=args.precision,
             device=device,
-            seed=args.seed,
+            seed=rollout_seed,
             enable_dr=not args.no_dr,
             enable_obs_noise=not args.no_dr,
             enable_push=not args.no_dr,
@@ -111,6 +125,8 @@ def run_training(args: argparse.Namespace) -> dict[str, Any]:
             max_episode_steps=args.max_episode_steps,
             vel_shaping_weight=args.vel_shaping_weight,
             force_branchless_step=use_branchless_ckpt,
+            policy_only_barrier=bool(getattr(args, "policy_only_barrier", False)),
+            failure_branch_prob=float(getattr(args, "failure_branch_prob", 0.0)),
         )
         environments.callback(env.close)
         eval_env = IsaacVelocityDiffEnv(

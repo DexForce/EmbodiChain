@@ -113,6 +113,8 @@ class IsaacVelocityDiffEnv:
         vel_shaping_weight: float = 0.0,
         force_branchless_step: bool = False,
         record_tracking: bool = False,
+        policy_only_barrier: bool = False,
+        failure_branch_prob: float = 0.0,
     ) -> None:
         self.spec: LocoTaskSpec = get_task_spec(task_id)
         self.task_id = self.spec.task_id
@@ -143,6 +145,18 @@ class IsaacVelocityDiffEnv:
         self.vel_shaping_weight = float(vel_shaping_weight)
         self.force_branchless_step = bool(force_branchless_step)
         self.record_tracking = record_tracking
+        self.policy_only_barrier = bool(policy_only_barrier)
+        if not 0.0 <= float(failure_branch_prob) <= 1.0:
+            raise ValueError("failure_branch_prob must lie in [0, 1].")
+        self.failure_branch_prob = float(failure_branch_prob)
+        self._fail_hist_len = 16
+        self._fail_hist_lag = 12
+        self._hist_phys_ring: torch.Tensor | None = None
+        self._hist_cmd_ring: torch.Tensor | None = None
+        self._hist_ptr: torch.Tensor | None = None
+        self._fail_pool_phys: torch.Tensor | None = None
+        self._fail_pool_cmd: torch.Tensor | None = None
+        self._fail_pool_valid: torch.Tensor | None = None
         self.is_rough = self.spec.terrain_mode == "rough_hfield"
         self.graph_capture_mode: bool = False
 
@@ -1341,7 +1355,9 @@ class IsaacVelocityDiffEnv:
                     undesired_z_rel = u_pos[:, :, 2] - u_gz
                 else:
                     undesired_z_rel = u_pos[:, :, 2]
-            r_total = compute_smooth_reward(
+            policy_only_cost_raw: torch.Tensor | None = None
+            split_pol = self.policy_only_barrier and not self.eval_mode
+            smooth_out = compute_smooth_reward(
                 r_cont_base=r_cont_base,
                 lin_err_sq=lin_err_sq,
                 ang_err_sq=ang_err_sq,
@@ -1379,8 +1395,16 @@ class IsaacVelocityDiffEnv:
                 undesired_z_rel=undesired_z_rel,
                 w_undesired_raw=float(rew_cfg.undesired_contacts_weight),
                 h_undesired=float(self.spec.smooth_undesired_clearance_h),
+                split_policy_only_cost=split_pol,
             )
+            if split_pol:
+                assert isinstance(smooth_out, tuple)
+                r_total, policy_only_cost_raw = smooth_out
+            else:
+                assert isinstance(smooth_out, torch.Tensor)
+                r_total = smooth_out
         else:
+            policy_only_cost_raw = None
             r_total = r_isaac_raw_total
             if self.vel_shaping_weight > 0.0:
                 r_total = r_total - self.vel_shaping_weight * torch.sqrt(
@@ -1393,6 +1417,10 @@ class IsaacVelocityDiffEnv:
         reward = torch.where(nonfinite, torch.zeros_like(reward), reward)
 
         metrics: dict[str, Any] = {}
+        if policy_only_cost_raw is not None:
+            pol_cost = policy_only_cost_raw * self.step_dt
+            pol_cost = torch.where(nonfinite, torch.zeros_like(pol_cost), pol_cost)
+            metrics["policy_only_cost"] = pol_cost
         if self.eval_mode and not self.graph_capture_mode:
             raw_reward = torch.where(
                 nonfinite,
@@ -1535,6 +1563,21 @@ class IsaacVelocityDiffEnv:
         self._cached_xpos = xpos.detach()
         self._cached_xmat = xmat.detach()
         self._update_heading_command(xmat)
+        if self.failure_branch_prob > 0.0 and not self.eval_mode:
+            st0 = self._phys_state.detach()
+            cmd0 = self._vel_cmd.detach()
+            self._hist_phys_ring = (
+                st0.unsqueeze(0).expand(self._fail_hist_len, -1, -1).clone()
+            )
+            self._hist_cmd_ring = (
+                cmd0.unsqueeze(0).expand(self._fail_hist_len, -1, -1).clone()
+            )
+            self._hist_ptr = torch.zeros((), dtype=torch.long, device=self.device)
+            self._fail_pool_phys = st0.clone()
+            self._fail_pool_cmd = cmd0.clone()
+            self._fail_pool_valid = torch.zeros(
+                (self.num_envs,), dtype=torch.bool, device=self.device
+            )
         obs = self._compute_obs(self._phys_state, xpos, xmat, self._prev_action)
         return obs, {}
 
@@ -1804,6 +1847,65 @@ class IsaacVelocityDiffEnv:
         else:
             # Branchless per-env auto-reset with explicit gradient detach boundary (CUDA-Graph & CheckpointedBPTT safe)
             fresh_st = self._sample_initial_state(self.num_envs).detach()
+            # Reset commands & gait buffers for done envs
+            r_cmd, r_head, r_stand, r_is_head = self._sample_commands(
+                self.num_envs, self._rng
+            )
+            # Optional MimicDuo-style pre-failure state branch pool (100% branchless & CUDA-Graph-safe)
+            if (
+                self.failure_branch_prob > 0.0
+                and not self.eval_mode
+                and self._hist_phys_ring is not None
+                and self._hist_cmd_ring is not None
+                and self._hist_ptr is not None
+                and self._fail_pool_phys is not None
+                and self._fail_pool_cmd is not None
+                and self._fail_pool_valid is not None
+            ):
+                lag_slot = (self._hist_ptr - self._fail_hist_lag) % self._fail_hist_len
+                lag_phys = self._hist_phys_ring.index_select(0, lag_slot).squeeze(0)
+                lag_cmd = self._hist_cmd_ring.index_select(0, lag_slot).squeeze(0)
+                record_fail = terminated & (next_step_count >= self._fail_hist_len)
+                self._fail_pool_phys.copy_(
+                    torch.where(
+                        record_fail.unsqueeze(-1), lag_phys, self._fail_pool_phys
+                    )
+                )
+                self._fail_pool_cmd.copy_(
+                    torch.where(record_fail.unsqueeze(-1), lag_cmd, self._fail_pool_cmd)
+                )
+                self._fail_pool_valid.copy_(self._fail_pool_valid | record_fail)
+                self._hist_phys_ring.index_copy_(
+                    0, self._hist_ptr.unsqueeze(0), st.detach().unsqueeze(0)
+                )
+                self._hist_cmd_ring.index_copy_(
+                    0, self._hist_ptr.unsqueeze(0), self._vel_cmd.detach().unsqueeze(0)
+                )
+                self._hist_ptr.copy_((self._hist_ptr + 1) % self._fail_hist_len)
+                u_branch = torch.rand(
+                    (self.num_envs,), generator=self._rng, device=self.device
+                )
+                pool_idx = torch.randint(
+                    0,
+                    self.num_envs,
+                    (self.num_envs,),
+                    generator=self._rng,
+                    device=self.device,
+                )
+                cand_valid = self._fail_pool_valid.index_select(0, pool_idx)
+                use_branch = done & (u_branch < self.failure_branch_prob) & cand_valid
+                use_branch_f = use_branch.unsqueeze(-1)
+                fresh_st = torch.where(
+                    use_branch_f,
+                    self._fail_pool_phys.index_select(0, pool_idx),
+                    fresh_st,
+                )
+                r_cmd = torch.where(
+                    use_branch_f,
+                    self._fail_pool_cmd.index_select(0, pool_idx),
+                    r_cmd,
+                )
+
             done_f = done.unsqueeze(-1)
             self._ep_start_xy = torch.where(
                 done_f,
@@ -1820,10 +1922,6 @@ class IsaacVelocityDiffEnv:
             )
             self._step_count = torch.where(
                 done, torch.zeros_like(next_step_count), next_step_count
-            )
-            # Reset commands & gait buffers for done envs
-            r_cmd, r_head, r_stand, r_is_head = self._sample_commands(
-                self.num_envs, self._rng
             )
             # Expose the draws already made by branchless replay. These
             # candidates are consumed only on the corresponding reset rows.

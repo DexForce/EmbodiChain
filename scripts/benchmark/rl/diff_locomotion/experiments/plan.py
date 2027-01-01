@@ -7,6 +7,9 @@
 from __future__ import annotations
 
 import argparse
+from concurrent.futures import ThreadPoolExecutor, as_completed
+import os
+import queue
 import shlex
 import subprocess
 import sys
@@ -25,7 +28,17 @@ __all__ = ["Trial", "comparison", "study_settings", "study_parser", "main"]
 
 _TABLE = CONFIGS_ROOT / "experiments"
 _BASELINES = frozenset(
-    {"cg_shac", "ppo", "cg_nablapo", "apg", "supermimic", "isaac_lab"}
+    {
+        "cg_shac",
+        "shac_bng",
+        "shac_duo",
+        "hybrid_apg",
+        "ppo",
+        "cg_nablapo",
+        "apg",
+        "supermimic",
+        "isaac_lab",
+    }
 )
 _GO2 = {"go2_flat_implicit", "go2_rough_implicit"}
 
@@ -214,14 +227,66 @@ def study_parser(description: str | None) -> argparse.ArgumentParser:
     return parser
 
 
+def _run_parallel_on_gpus(
+    trials: list[Trial],
+    root: Path,
+    isaac_python: str | None,
+    gpu_ids: list[str],
+    log_dir: Path,
+) -> None:
+    """Schedule distinct trials concurrently across the requested GPU indices."""
+    log_dir.mkdir(parents=True, exist_ok=True)
+    gpu_pool: queue.Queue[str] = queue.Queue()
+    for gid in gpu_ids:
+        gpu_pool.put(gid)
+
+    def _worker(trial: Trial) -> tuple[Trial, str, int]:
+        gid = gpu_pool.get()
+        try:
+            cmd = trial.command(root, isaac_python)
+            env = dict(os.environ)
+            env["CUDA_VISIBLE_DEVICES"] = gid
+            log_path = log_dir / f"{trial.suite}_{trial.task}_{trial.name}.log"
+            print(
+                f"[GPU {gid}] START {trial.task}/{trial.name} -> {log_path}", flush=True
+            )
+            with log_path.open("w", encoding="utf-8") as fh:
+                proc = subprocess.run(cmd, env=env, stdout=fh, stderr=subprocess.STDOUT)
+            print(
+                f"[GPU {gid}] DONE  {trial.task}/{trial.name} rc={proc.returncode}",
+                flush=True,
+            )
+            return trial, gid, proc.returncode
+        finally:
+            gpu_pool.put(gid)
+
+    failures: list[str] = []
+    with ThreadPoolExecutor(max_workers=len(gpu_ids)) as ex:
+        futs = [ex.submit(_worker, t) for t in trials]
+        for fut in as_completed(futs):
+            trial, gid, rc = fut.result()
+            if rc != 0:
+                failures.append(f"{trial.task}/{trial.name} (GPU {gid}, rc={rc})")
+    if failures:
+        raise RuntimeError(
+            f"{len(failures)}/{len(trials)} trial(s) failed: " + ", ".join(failures)
+        )
+
+
 def main() -> None:
-    """Print the plan, or execute it serially in fresh output directories."""
+    """Print the plan, or execute it serially or across multiple GPUs."""
     parser = study_parser(__doc__)
     parser.add_argument(
         "--isaac-python", help="Python inside the official Isaac Lab installation."
     )
     parser.add_argument(
         "--execute", action="store_true", help="Run the printed commands in order."
+    )
+    parser.add_argument(
+        "--gpus",
+        type=str,
+        default=None,
+        help="Comma-separated GPU IDs (e.g. 0,1,4,5) for parallel execution with --execute.",
     )
     parser.add_argument(
         "--reuse",
@@ -253,6 +318,14 @@ def main() -> None:
                 parser.error(
                     f"Output already exists: {path}. Choose a new root, --reuse or restrict --arms."
                 )
+    if args.execute and args.gpus:
+        gpu_ids = [g.strip() for g in args.gpus.split(",") if g.strip()]
+        if not gpu_ids:
+            parser.error("Provide at least one GPU index to --gpus.")
+        _run_parallel_on_gpus(
+            trials, args.root, args.isaac_python, gpu_ids, args.root / "_logs"
+        )
+        return
     for trial in trials:
         cmd = trial.command(args.root, args.isaac_python)
         print(shlex.join(cmd), flush=True)

@@ -1,0 +1,94 @@
+name: spec_v2_0
+description: >-
+  Benchmark Spec v2.0 (PR #1493 core SDK + PR #1492 bounded natural-gradient
+  SHAC + model_based_rl contracts): EmbodiChain-native locomotion matrix across
+  PPO (model-free), CG-SHAC (PR #1493 pure FO with target critic + orthogonal
+  0.01 init + native LR sync + advance_rng), SHAC-BNG (PR #1492 bounded
+  natural-gradient + PR #1493 target critic), and HybridAPG (PR #1493 FO+PPO).
+  Zero external CG-NablaPO* in the default comparison matrix.
+
+protocol:
+  num_envs: 4096
+  total_steps: 41287680
+  eval_interval: 1966080
+  eval_scenes: 256
+  eval_batch_size: 256
+  eval_seed: 9999
+  eval_points: 22
+  reward_mode: diff_smooth_v2
+  precision: fp32_refined
+  deterministic: false
+  enable_physics_dr: false
+  no_early_stop: true
+
+seeds: [11, 23, 37]
+
+methods:
+  dexsim_core: [ppo, cg_shac, shac_bng, shac_duo, hybrid_apg]
+
+tasks:
+  batch1_implicit_pd:
+    - go2_flat_implicit
+    - go2_rough_implicit
+    - cassie_flat
+    - h1_flat
+    - h1_rough
+    - g1_37dof_flat
+    - g1_37dof_rough
+  batch2_explicit_actuators:
+    - go2_flat
+    - go2_rough
+    - go1_flat_actnet
+    - anymal_d_flat
+    - spot_flat
+  local_ready_6:
+    - go2_flat_implicit
+    - go2_rough_implicit
+    - h1_flat
+    - h1_rough
+    - go2_flat
+    - go2_rough
+
+# Exact per-method CLI overrides recorded in Spec v2.0 runs
+method_overrides:
+  ppo: {}
+  cg_shac:
+    horizon: 16
+    output_gain: 0.01
+    target_critic_alpha: 0.2
+    schedule_critic_lr: true
+    advance_rng: true
+  shac_bng:
+    horizon: 16
+    target_critic_alpha: 0.2
+    advance_rng: true
+    shac_bng_limit: 0.02
+    shac_bng_relative_clip: 3.0
+    shac_bng_damping: 0.02
+    shac_bng_iterations: 16
+    shac_bng_warmup: 20
+  shac_duo:
+    horizon: 16
+    output_gain: 0.01
+    target_critic_alpha: 0.2
+    schedule_critic_lr: true
+    advance_rng: true
+    optimizer: normuon
+    critic_optimizer: adam
+    actor_lr: 0.002
+    critic_lr: 0.005
+    muon_lr_mult: 5.0
+    input_whitening_interval: 10
+  hybrid_apg:
+    horizon: 16
+    output_gain: 0.01
+    target_critic_alpha: 0.2
+    schedule_critic_lr: true
+    advance_rng: true
+    actor_lr: 0.0002
+    critic_lr: 0.003
+    hybrid_init_std: 0.5
+    hybrid_ppo_lr: 0.001
+    hybrid_ppo_desired_kl: 0.01
+    hybrid_ppo_ent_coef: 0.005
+    hybrid_ppo_before_fo: true

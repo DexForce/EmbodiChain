@@ -1,0 +1,51 @@
+name: hybrid_apg
+runner: dexsim
+method: hybrid_apg
+provenance: embodichain_upstream
+description: >-
+  Upstream EmbodiChain HybridAPGActorCritic (PR #1493) combining pathwise
+  first-order gradients and on-policy clipped PPO actor epochs on shared
+  differentiable CUDA Graph rollouts and TD(lambda) critic regression.
+
+architecture:
+  policy: ActorCritic (ELU MLP, hidden sizes from task spec in envs/robots.py)
+  observation_normalization: DifferentiableTrainer running normalizer
+  cuda_graph:
+    use_cuda_graph: true
+    warmup_steps: 2
+    capture_critic_update: false
+    advance_rng: true
+  actor_update: Hybrid FO (APG) + ZO (PPO) with ppo_before_fo=true
+  critic_update: Adam + EMA target critic (target_critic_alpha=0.2)
+  normalize_return: true
+
+# Exact CLI arguments mapped 1:1 to runners/train.py
+train_args:
+  method: hybrid_apg
+  horizon: 16
+  precision: fp32_refined
+  deterministic: false
+  enable_physics_dr: false
+  gamma: 0.99
+  gae_lambda: 0.95
+  actor_lr: 0.0002
+  critic_lr: 0.003
+  cosine_lr: true
+  schedule_critic_lr: true
+  shac_critic_epochs: 6
+  shac_critic_minibatches: 4
+  shac_ent_coef: 0.0
+  hybrid_init_std: 0.5
+  output_gain: 0.01
+  target_critic_alpha: 0.2
+  action_adjoint_max_norm: 10.0
+  advance_rng: true
+  hybrid_fo_coef: 1.0
+  hybrid_ppo_coef: 1.0
+  hybrid_ppo_clip_coef: 0.2
+  hybrid_ppo_epochs: 5
+  hybrid_ppo_minibatches: 4
+  hybrid_ppo_lr: 0.001
+  hybrid_ppo_ent_coef: 0.005
+  hybrid_ppo_desired_kl: 0.01
+  hybrid_ppo_before_fo: true

@@ -313,15 +313,70 @@ def test_train_parser_keys_match_valid_config_keys() -> None:
 
 
 def test_algorithm_and_suite_configs_resolve_faithfully() -> None:
-    """Verify all YAML configs load cleanly and reproduce exact Spec v1.0 & v1.1 settings."""
-    expected_algos = {"apg", "cg_nablapo", "cg_shac", "isaac_lab", "ppo", "supermimic"}
+    """Verify all YAML configs load cleanly and reproduce exact Spec v1.0, v1.1 & v2.0 settings."""
+    expected_algos = {
+        "apg",
+        "cg_nablapo",
+        "cg_shac",
+        "hybrid_apg",
+        "isaac_lab",
+        "ppo",
+        "shac_bng",
+        "shac_duo",
+        "supermimic",
+    }
     assert set(_config.list_algorithm_configs()) == expected_algos
     assert set(_config.list_suite_configs()) == {
         "ablations",
         "b_scaling",
         "spec_v1_0",
         "spec_v1_1",
+        "spec_v2_0",
     }
+
+    # Verify Spec v2.0 EmbodiChain-native methods resolve without NablaPO*
+    v2 = _config.load_suite_config("spec_v2_0")
+    assert v2["methods"]["dexsim_core"] == [
+        "ppo",
+        "cg_shac",
+        "shac_bng",
+        "shac_duo",
+        "hybrid_apg",
+    ]
+    assert "cg_nablapo" not in v2["methods"]["dexsim_core"]
+    for algo_name in v2["methods"]["dexsim_core"]:
+        resolved = _config.resolve_train_defaults(
+            algo_config=algo_name, suite_config="spec_v2_0"
+        )
+        expected_method = "cg_shac" if algo_name == "shac_duo" else algo_name
+        assert resolved["method"] == expected_method
+        assert resolved["num_envs"] == 4096
+        assert resolved["total_steps"] == 41_287_680
+        assert resolved["reward_mode"] == "diff_smooth_v2"
+    v2_duo = _config.resolve_train_defaults(
+        algo_config="shac_duo", suite_config="spec_v2_0"
+    )
+    assert v2_duo["horizon"] == 16
+    assert v2_duo["optimizer"] == "normuon"
+    assert v2_duo["critic_optimizer"] == "adam"
+    assert v2_duo["muon_lr_mult"] == 5.0
+    assert v2_duo["input_whitening_interval"] == 10
+    assert v2_duo["target_critic_alpha"] == 0.2
+    assert v2_duo["output_gain"] == 0.01
+    assert v2_duo["advance_rng"] is True
+    assert v2_duo["schedule_critic_lr"] is True
+    v2_shac = _config.resolve_train_defaults(
+        algo_config="cg_shac", suite_config="spec_v2_0"
+    )
+    assert v2_shac["target_critic_alpha"] == 0.2
+    assert v2_shac["output_gain"] == 0.01
+    assert v2_shac["advance_rng"] is True
+    assert v2_shac["schedule_critic_lr"] is True
+    v2_hybrid = _config.resolve_train_defaults(
+        algo_config="hybrid_apg", suite_config="spec_v2_0"
+    )
+    assert v2_hybrid["target_critic_alpha"] == 0.2
+    assert v2_hybrid["hybrid_ppo_before_fo"] is True
 
     # Verify every DexSim algorithm YAML validates cleanly under spec_v1_0 and spec_v1_1
     for suite_name in ("spec_v1_0", "spec_v1_1"):

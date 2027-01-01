@@ -7,7 +7,8 @@ and overrides. A study can refer to runs shared with another study.
 
 | Study | Comparison |
 | --- | --- |
-| `main` | Original CG-SHAC, modified SHAC (`robust`), PPO, CG-NablaPO*. Batch 1, seeds 11, 23, 37, 47, 59 |
+| `v2_native`, `v2_batch1`, `v2_batch2`, `v2_local6` | **Spec v2.0 (PR #1493 + #1492 native)**: `ppo`, `cg_shac` (target critic + 0.01 init + `advance_rng`), `shac_bng` (bounded natural-gradient + target critic), `hybrid_apg` (FO+PPO). Zero external `CG-NablaPO*`. |
+| `main` | Legacy Spec v1.1 archival comparison (Original CG-SHAC, `robust`, PPO, CG-NablaPO*, Batch 1, 5 seeds) |
 | `shac_sdk` | Native CG-SHAC with two output initialization scales and an optional target critic |
 | `shac_combined` | Modified CG-SHAC with the current or target critic on G1 rough and Go2 flat, seed 37 |
 | `ref`, `explicit` | Spec v1.1, batches 1 and 2 including APG and the shared Isaac Lab reference |
@@ -45,46 +46,29 @@ of each network changes. With `target_critic_alpha=0.2`, the SDK retains 20%
 of the previous target weights and takes 80% from the newly fitted critic
 after each round. Both the actor bootstrap and critic targets use this copy.
 
-The [original SDK](https://github.com/DexForce/EmbodiChain/pull/1392)
-supports the two current-critic runs. The full comparison uses the learner
-from [#1466](https://github.com/DexForce/EmbodiChain/pull/1466).
-To reproduce that combination, run the following from the benchmark checkout
-with the dependencies and assets in the [setup guide](../../README.md).
-Choose an unused sibling directory. Only the new worktree receives the SDK
-files. The task registry and viewer stay at the benchmark revision.
+All four `shac_sdk` runs, `shac_combined`, and the Spec v2.0 native comparisons
+(`v2_native`, `v2_batch1`, `v2_batch2`, `v2_local6`) now run directly on the
+consolidated PR `#1493` core SDK (no separate `#1466` worktree overlay is
+required). `APGActorCriticCfg` provides `target_critic_alpha`,
+`schedule_critic_learning_rate`, and `critic_clip_coef` natively in both eager
+and CUDA Graph modes, `HybridAPGActorCritic` (`hybrid_apg`) provides update-level
+FO+PPO optimization, and `_TruncatedBPTTCUDAGraphRunner` provides `_observe_action`
+and `preserve_rng_keys` directly so `shac_bng` runs without duplicating the rollout
+graph.
 
 ```bash
-sdk=6d0440d36a858e34c916f4a9d892aea17c7a52f1
-git fetch --no-tags https://github.com/DexForce/EmbodiChain.git "$sdk"
-git worktree add --detach ../walking-sdk HEAD
-cd ../walking-sdk
-git restore --source="$sdk" --worktree --overlay -- \
-  embodichain/learning/rl embodichain/learning/models/mlp.py embodichain/utils/cuda_graph.py
-git restore --source=HEAD --worktree -- \
-  embodichain/learning/rl/_workflows.py embodichain/learning/rl/policy_evaluation/viewer.py
 export PYTHONPATH="$PWD/extensions/src:$PWD${PYTHONPATH:+:$PYTHONPATH}"
 pkg=scripts.benchmark.rl.diff_locomotion
+# Spec v2.0 EmbodiChain-native benchmark (PPO, CG-SHAC, SHAC-BNG, HybridAPG)
+python -m "$pkg.experiments.plan" v2_native --root outputs/diff_locomotion/v2
+# Legacy shac_sdk / shac_combined studies directly on the same checkout
 python -m "$pkg.experiments.plan" shac_sdk --task g1_37dof_rough --seed 37
+python -m "$pkg.experiments.plan" shac_combined --root outputs/diff_locomotion/v2
 ```
 
-Append `--execute` to train. Use an independent `--root` for each SDK
-revision. To compare versions with the parameters unchanged, run only
-`--arms sdk_reference` on both checkouts.
-
-To test the target critic with the modified SHAC update, stay in the same
-SDK worktree. The two runs keep the historical output gains and all settings
-from `robust`. They write to separate directories from the original study.
-The target critic supplies the value at the end of each segment for both
-the policy gradient and the critic targets.
-
-```bash
-python -m "$pkg.experiments.plan" shac_combined --root outputs/walking-sdk
-```
-
-Inspect the two commands per task, then append `--execute`. Use
-`python -m "$pkg.experiments.compare" shac_combined --root outputs/walking-sdk`
-to compare `robust_current` and `robust_target` within each task. One seed
-per task gives a paired example, with no estimate of variation across seeds.
+Append `--execute` to train, or pass `--reuse` to skip already-completed runs.
+Use `python -m "$pkg.experiments.compare" v2_native --root outputs/diff_locomotion/v2 --reference ppo`
+to compare EmbodiChain-native methods with unified sample standard deviations.
 
 ## SHAC controls
 

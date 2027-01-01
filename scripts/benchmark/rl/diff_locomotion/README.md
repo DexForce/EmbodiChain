@@ -1,45 +1,50 @@
 # Differentiable locomotion benchmark
 
 This package runs velocity tracking on seven implicit-PD tasks and five explicit-actuator tasks.
-The primary comparison uses the original CG-SHAC, the modified single-update SHAC
-(`robust`), EmbodiChain PPO and the local CG-NablaPO* (the `cg_nablapo` method).
-The [experiment index](configs/experiments/README.md) maps each comparison to the
-configurations used by the report. The [protocol](SPEC.md) defines rewards, budgets,
-metrics and limits on comparisons.
+**Spec v2.0** (the current default comparison, `v2_native` / `v2_local6`) runs purely on
+EmbodiChain-native algorithms consolidated in PR `#1493` and PR `#1492`:
+`ppo` (model-free baseline), `cg_shac` (`APGActorCritic` with EMA target critic, `0.01` orthogonal output init, native LR sync and `preserve_rng_keys`),
+`shac_bng` (bounded damped natural-gradient SHAC via `_observe_action` hook + EMA target critic),
+and `hybrid_apg` (`HybridAPGActorCritic` update-level FO+PPO).
+Historical Spec v1.0 / v1.1 archival studies (including the legacy external `cg_nablapo` arm)
+remain reproducible under `studies.yaml` without entering the default Spec v2.0 matrix.
+The [experiment index](configs/experiments/README.md) maps each comparison to its configurations,
+and [contracts_export.py](evaluation/contracts_export.py) + [report_v2.py](evaluation/report_v2.py)
+export results directly into `embodichain.extensions.benchmarks.model_based_rl.contracts` (`SCHEMA_VERSION = "1.0"`)
+and synchronized HTML + Markdown v2.0 reports.
 
 ## Policy updates
 
-For the SHAC and NablaPO* comparison, start with the
-[CPU example](algorithms/README.md). It runs both updates on the same inputs
-without a simulator. The experimental policy updates apply only to this benchmark.
+| Method | Family / Runtime | EmbodiChain implementation | Benchmark code |
+| --- | --- | --- | --- |
+| `ppo` | `model_free` / `eager` | Actor-critic policy, collector, rollout buffer and PPO update | [Training budget and evaluation schedule](runners/ppo.py) |
+| `cg_shac` | `analytic` / `cuda_graph` | PR `#1493` `APGActorCritic` + `TruncatedBPTTStrategy` (`target_critic_alpha`, `schedule_critic_learning_rate`, `preserve_rng_keys`) | [Baseline selection](runners/controls.py) |
+| `shac_bng` | `analytic` / `cuda_graph` | Upstream `_TruncatedBPTTCUDAGraphRunner` via `_observe_action` + `_on_replay_gradients_ready` + EMA target critic | [One bounded policy update](algorithms/shac.py), [strategy](runners/shac.py) |
+| `hybrid_apg` | `hybrid` / `cuda_graph` | PR `#1493` `HybridAPGActorCritic` (`ppo_before_fo=True`) + shared CUDA Graph rollout | [Differentiable runner](runners/differentiable.py) |
+| `cg_nablapo` *(legacy)* | `analytic` / `cuda_graph` | Archival external baseline only (excluded from Spec v2.0) | [Action targets](algorithms/targets.py), [fitting](algorithms/fitting.py) |
 
-| Method | EmbodiChain implementation | Benchmark code |
-| --- | --- | --- |
-| PPO | Actor-critic policy, collector, rollout buffer and PPO update | [Training budget and evaluation schedule](runners/ppo.py) |
-| Original CG-SHAC | Differentiable trainer and native CUDA Graph strategy | [Baseline selection](runners/controls.py) |
-| Modified CG-SHAC | Same trainer, optimizer checks and critic regression | [One bounded policy update](algorithms/shac.py) |
-| CG-NablaPO* | Same trainer and critic regression | [Action targets](algorithms/targets.py) and [repeated fitting](algorithms/fitting.py) |
-
-The [experimental rollout](runners/rollout.py) follows the SDK's private
-CUDA Graph runner. The SDK computes a scalar loss and calls `backward()`
-inside the rollout. Both experimental methods need intermediate action
-derivatives. NablaPO* also differentiates the sum of returns directly.
-The [parity tests](../../../../tests/benchmark/test_locomotion_runners.py)
-compare the original and modified SHAC before the policy update.
-
-For the four native CG-SHAC runs, see the [SDK comparison](configs/experiments/README.md#sdk-comparison).
-It covers smaller initial output weights and an optional target critic.
-The separate `shac_combined` study tests that critic with the modified SHAC update.
+Production `cg_shac`, `shac_bng`, and `hybrid_apg` runs all execute directly on
+EmbodiChain's upstream `_TruncatedBPTTCUDAGraphRunner` without duplicating the rollout graph.
+Only legacy diagnostic controls (`WindowTrace`, `stop_value`, `step_median`) and archival
+`cg_nablapo` use the separate [diagnostic rollout](runners/rollout.py).
+The [parity and contract tests](../../../../tests/benchmark/test_locomotion_v2_contracts.py)
+verify native hook execution, `model_based_rl` contracts export, and Spec v2.0 report hygiene.
 
 ## Reproduce one comparison
 
-Run from the EmbodiChain repository root. Planning and scoring only need Python 3.11+
-and PyYAML. The default command prints one invocation per distinct run.
+Run from the EmbodiChain repository root. Planning, scoring, contracts export, and report
+generation only need Python 3.11+ and PyYAML.
 
 ```bash
 pkg=scripts.benchmark.rl.diff_locomotion
-root=outputs/diff_locomotion/studies
-python -m "$pkg.experiments.plan" main --task h1_rough --seed 11 --root "$root"
+root=outputs/diff_locomotion/v2
+export PYTHONPATH="$PWD/extensions/src:$PWD${PYTHONPATH:+:$PYTHONPATH}"
+python -m "$pkg.experiments.plan" v2_native --root "$root"
+# Run across multiple GPUs with automatic resume of completed runs:
+python -m "$pkg.experiments.plan" v2_native --root "$root" --gpus 0,1,4,5 --reuse --execute
+# Export model_based_rl contracts JSON and build synchronized HTML + Markdown v2.0 report:
+python -m "$pkg.evaluation.contracts_export" v2_native --root "$root" --out-dir "$root/report"
+python -m "$pkg.evaluation.report_v2" --report-dir "$root/report"
 ```
 
 For training, use a CUDA-enabled environment with EmbodiChain's learning dependencies

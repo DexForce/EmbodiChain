@@ -128,6 +128,38 @@ def save_portable_checkpoint(
                 "eps_mode": "outside_sqrt",
             }
 
+    critic_mod = getattr(policy, "critic", None)
+    dist_critic_meta: dict[str, Any] | None = None
+    if critic_mod is not None and hasattr(critic_mod, "hl_gauss_loss"):
+        dist_critic_meta = {
+            "num_critics": int(critic_mod.num_critics),
+            "num_bins": int(critic_mod.num_bins),
+            "v_min": float(critic_mod.v_min),
+            "v_max": float(critic_mod.v_max),
+            "use_symlog": bool(critic_mod.use_symlog),
+        }
+    actor_mod = getattr(policy, "actor", None)
+    z2_meta: dict[str, Any] | None = None
+    if (
+        actor_mod is not None
+        and hasattr(actor_mod, "obs_perm")
+        and hasattr(actor_mod, "out_perm")
+    ):
+        z2_meta = {
+            "obs_perm": actor_mod.obs_perm.detach().cpu().tolist(),
+            "obs_sign": actor_mod.obs_sign.detach().cpu().tolist(),
+            "out_perm": (
+                None
+                if actor_mod.out_perm is None
+                else actor_mod.out_perm.detach().cpu().tolist()
+            ),
+            "out_sign": (
+                None
+                if actor_mod.out_sign is None
+                else actor_mod.out_sign.detach().cpu().tolist()
+            ),
+        }
+
     payload = {
         "task_id": task_id,
         "method": method,
@@ -145,6 +177,8 @@ def save_portable_checkpoint(
         "action_tanh_bound": getattr(policy, "action_tanh_bound", None),
         "policy_hidden": list(env.spec.policy_hidden),
         "policy_class": type(policy).__name__,
+        "distributional_critic": dist_critic_meta,
+        "z2_symmetry": z2_meta,
         "policy_state_dict": {
             k: v.detach().cpu() for k, v in policy.state_dict().items()
         },
@@ -227,6 +261,13 @@ def load_portable_policy(
     elif cls_name == "ActorCritic":
         has_actor_norm = any(k.startswith("actor_obs_normalizer.") for k in sd)
         has_critic_norm = any(k.startswith("critic_obs_normalizer.") for k in sd)
+        dc = ckpt.get("distributional_critic")
+        z2 = ckpt.get("z2_symmetry")
+        z2_tuple = (
+            (z2["obs_perm"], z2["obs_sign"], z2["out_perm"], z2["out_sign"])
+            if z2 is not None and z2.get("out_perm") is not None
+            else None
+        )
         policy = build_loco_actor_critic(
             obs_dim,
             act_dim,
@@ -234,6 +275,13 @@ def load_portable_policy(
             hidden=hidden,
             actor_obs_norm=has_actor_norm,
             critic_obs_norm=has_critic_norm,
+            distributional_critic=dc is not None,
+            critic_num_ensembles=int(dc["num_critics"]) if dc else 2,
+            critic_num_bins=int(dc["num_bins"]) if dc else 32,
+            critic_v_min=float(dc["v_min"]) if dc else -4.0,
+            critic_v_max=float(dc["v_max"]) if dc else 20.0,
+            critic_use_symlog=bool(dc["use_symlog"]) if dc else False,
+            z2_symmetry=z2_tuple,
         )
         needs_external_norm = not has_actor_norm
     else:

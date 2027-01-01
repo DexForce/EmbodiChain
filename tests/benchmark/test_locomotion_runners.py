@@ -152,6 +152,7 @@ def _rollout(
             deterministic_actions=False,
             clip_actions_to_space=True,
             action_adjoint_max_norm=0.1,
+            action_adjoint_clip_quantile=0.0,
         ),
     )
     trainer.observation_normalizer.update(torch.randn(31, 3) + 0.1)

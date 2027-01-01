@@ -97,7 +97,8 @@ def compute_smooth_reward(
     w_undesired_raw: float = 0.0,
     h_undesired: float = 0.12,
     softplus_potential: bool = False,
-) -> torch.Tensor:
+    split_policy_only_cost: bool = False,
+) -> torch.Tensor | tuple[torch.Tensor, torch.Tensor]:
     """Add motion shaping to the task's continuous reward per second.
 
     Args:
@@ -157,25 +158,41 @@ def compute_smooth_reward(
             swing_clr = swing_clr * other_stance
         total = total + float(w_clearance) * torch.mean(swing_clr, dim=-1) * moving_f
 
+    policy_only_cost = torch.zeros_like(total)
+
     # Foot slip is weighted by the estimated contact probability.
     if w_slide != 0.0:
-        total = total + float(w_slide) * torch.sum(
+        slide_pen = abs(float(w_slide)) * torch.sum(
             foot_contact_speed_xy * soft_con, dim=-1
         )
+        if split_policy_only_cost and float(w_slide) < 0.0:
+            policy_only_cost = policy_only_cost + slide_pen
+        else:
+            total = total + float(w_slide) * torch.sum(
+                foot_contact_speed_xy * soft_con, dim=-1
+            )
 
     # Smooth root clearance and tilt barriers.
     if w_safe_barrier > 0.0:
         h_pen = F.softplus((float(z_safe) - root_clearance) / 0.04) * 0.04
         t_pen = F.softplus((float(tilt_safe_cos) - (-proj_grav_z)) / 0.05) * 0.05
-        total = total - float(w_safe_barrier) * (
-            torch.square(h_pen) + torch.square(t_pen)
-        )
+        barrier = float(w_safe_barrier) * (torch.square(h_pen) + torch.square(t_pen))
+        if split_policy_only_cost:
+            policy_only_cost = policy_only_cost + barrier
+        else:
+            total = total - barrier
 
     # Penalize insufficient clearance on selected bodies.
     if undesired_z_rel is not None and w_undesired_raw != 0.0:
         u_pen = F.softplus((float(h_undesired) - undesired_z_rel) / 0.03) * 0.03
-        total = total - abs(float(w_undesired_raw)) * 10.0 * torch.sum(u_pen, dim=-1)
+        undesired = abs(float(w_undesired_raw)) * 10.0 * torch.sum(u_pen, dim=-1)
+        if split_policy_only_cost:
+            policy_only_cost = policy_only_cost + undesired
+        else:
+            total = total - undesired
 
+    if split_policy_only_cost:
+        return total, policy_only_cost
     return total
 
 

@@ -13,6 +13,7 @@ from typing import Any
 from embodichain.learning.rl.bptt import TruncatedBPTTStrategy
 
 from ..config import uses_local_update
+from .rollout import LOCOMOTION_RNG_KEYS
 
 __all__ = ["graph_strategy", "gradual_normalizer"]
 
@@ -20,7 +21,7 @@ __all__ = ["graph_strategy", "gradual_normalizer"]
 def graph_strategy(
     args: Namespace, variant: dict[str, Any], total: int, out_dir: Path
 ) -> TruncatedBPTTStrategy:
-    """Choose the native, direct-update or target-fitting strategy.
+    """Choose the native, bounded natural-gradient, hybrid, or legacy strategy.
 
     Args:
         args: Fully resolved benchmark arguments.
@@ -31,10 +32,57 @@ def graph_strategy(
     Returns:
         One strategy instance that owns its graph state.
     """
+    advance_rng = bool(
+        variant.get("advance_rng", False) or getattr(args, "advance_rng", False)
+    )
+    preserve_rng = LOCOMOTION_RNG_KEYS if advance_rng else None
+    chunk_steps = getattr(args, "graph_chunk_steps", None)
+
+    if args.method == "hybrid_apg":
+        return TruncatedBPTTStrategy(
+            use_cuda_graph=True,
+            warmup_steps=2,
+            capture_critic_update=False,
+            graph_chunk_steps=chunk_steps,
+            preserve_rng_keys=preserve_rng,
+        )
+    if args.method == "shac_bng":
+        from .shac import ExperimentalSHACStrategy, SHACUpdateCfg
+
+        shac_overrides = dict(variant.get("shac", {}))
+        cfg = SHACUpdateCfg(
+            direction=shac_overrides.pop("direction", "natural"),
+            fixed_std=shac_overrides.pop("fixed_std", True),
+            limit=shac_overrides.pop(
+                "limit", float(getattr(args, "shac_bng_limit", 0.02))
+            ),
+            relative_clip=shac_overrides.pop(
+                "relative_clip", float(getattr(args, "shac_bng_relative_clip", 3.0))
+            ),
+            damping=shac_overrides.pop(
+                "damping", float(getattr(args, "shac_bng_damping", 0.02))
+            ),
+            iterations=shac_overrides.pop(
+                "iterations", int(getattr(args, "shac_bng_iterations", 16))
+            ),
+            **shac_overrides,
+        )
+        warmup = int(variant.get("warmup", getattr(args, "shac_bng_warmup", 20)))
+        return ExperimentalSHACStrategy(
+            cfg,
+            total_updates=total,
+            warmup=warmup,
+            advance_rng=advance_rng,
+            graph_chunk_steps=chunk_steps,
+        )
     if args.method == "cg_shac":
         if not uses_local_update(variant):
             return TruncatedBPTTStrategy(
-                use_cuda_graph=True, warmup_steps=2, capture_critic_update=True
+                use_cuda_graph=True,
+                warmup_steps=2,
+                capture_critic_update=True,
+                graph_chunk_steps=chunk_steps,
+                preserve_rng_keys=preserve_rng,
             )
         from .shac import ExperimentalSHACStrategy, SHACUpdateCfg
 
@@ -42,7 +90,8 @@ def graph_strategy(
             SHACUpdateCfg(**variant.get("shac", {})),
             total_updates=total,
             warmup=variant.get("warmup", 0),
-            advance_rng=variant.get("advance_rng", False),
+            advance_rng=advance_rng,
+            graph_chunk_steps=chunk_steps,
         )
     if args.method != "cg_nablapo":
         raise ValueError(f"Unsupported graph method {args.method}.")
@@ -61,7 +110,7 @@ def graph_strategy(
         target_steps=args.nabla_steps,
         target_minibatch_size=args.nabla_minibatch_size,
         target_action_bound=args.nabla_action_bound,
-        advance_rng=variant.get("advance_rng", False),
+        advance_rng=advance_rng,
         sample_seed=args.seed if measure else None,
         fit_log=out_dir / "fit.jsonl" if measure else None,
     )

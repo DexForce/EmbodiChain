@@ -43,6 +43,8 @@ VALID_TRAIN_ARG_KEYS: frozenset[str] = frozenset(
         "trace_substeps",
         "max_updates",
         "seed",
+        "model_seed",
+        "rollout_seed",
         "device",
         "num_envs",
         "total_steps",
@@ -76,6 +78,52 @@ VALID_TRAIN_ARG_KEYS: frozenset[str] = frozenset(
         "shac_init_std",
         "apg_init_std",
         "action_adjoint_max_norm",
+        "output_gain",
+        "target_critic_alpha",
+        "critic_clip_coef",
+        "schedule_critic_lr",
+        "fo_desired_kl",
+        "fo_kl_hard_limit",
+        "graph_chunk_steps",
+        "action_adjoint_clip_quantile",
+        "advance_rng",
+        "optimizer",
+        "critic_optimizer",
+        "muon_lr_mult",
+        "input_whitening_interval",
+        "distributional_critic",
+        "critic_num_ensembles",
+        "critic_num_bins",
+        "critic_v_min",
+        "critic_v_max",
+        "critic_symlog",
+        "critic_replay_windows",
+        "policy_ema",
+        "policy_ema_tau_start",
+        "policy_ema_tau_mid",
+        "policy_ema_tau_end",
+        "horizon_stage2",
+        "horizon_switch_update",
+        "policy_amp_dtype",
+        "policy_only_barrier",
+        "failure_branch_prob",
+        "z2_symmetry",
+        "shac_bng_limit",
+        "shac_bng_relative_clip",
+        "shac_bng_damping",
+        "shac_bng_iterations",
+        "shac_bng_warmup",
+        "hybrid_fo_coef",
+        "hybrid_ppo_coef",
+        "hybrid_ppo_clip_coef",
+        "hybrid_ppo_epochs",
+        "hybrid_ppo_minibatches",
+        "hybrid_ppo_lr",
+        "hybrid_ppo_ent_coef",
+        "hybrid_ppo_desired_kl",
+        "hybrid_ppo_before_fo",
+        "hybrid_fo_stop_update",
+        "hybrid_init_std",
         "nabla_kappa",
         "nabla_step_rms",
         "nabla_step_rms_final",
@@ -299,7 +347,12 @@ def load_variant(name: str | None) -> dict[str, Any]:
         "sdk_shac",
         "train_args",
     }
-    if extra or row["method"] not in ("cg_shac", "cg_nablapo"):
+    if extra or row["method"] not in (
+        "cg_shac",
+        "shac_bng",
+        "hybrid_apg",
+        "cg_nablapo",
+    ):
         raise ValueError(f"Invalid variant {name!r} ({extra}).")
     if "sdk_shac" in row:
         native = row["sdk_shac"]
@@ -366,6 +419,7 @@ def resolve_train_defaults(
     """
     merged: dict[str, Any] = {}
     resolved_method = method
+    algo_name: str | None = None
 
     suite_cfg = load_suite_config(suite_config) if suite_config is not None else {}
     cases = {entry["id"]: entry for entry in suite_cfg.get("cases", [])}
@@ -380,6 +434,7 @@ def resolve_train_defaults(
 
     if algo_config is not None:
         algo_cfg = load_algorithm_config(algo_config)
+        algo_name = str(algo_cfg.get("name") or Path(algo_config).stem)
         if algo_cfg.get("runner", "dexsim") != "dexsim":
             raise ValueError(
                 f"Algorithm config {algo_config!r} targets runner "
@@ -410,11 +465,14 @@ def resolve_train_defaults(
         proto_train = {k: v for k, v in protocol.items() if k in VALID_TRAIN_ARG_KEYS}
         merged.update(proto_train)
         overrides_all = suite_cfg.get("method_overrides") or {}
-        if resolved_method is not None and resolved_method in overrides_all:
-            m_ov = overrides_all[resolved_method] or {}
-            _validate_train_keys(
-                m_ov, f"suite_config={suite_config}[{resolved_method}]"
-            )
+        override_key = (
+            algo_name
+            if (algo_name is not None and algo_name in overrides_all)
+            else resolved_method
+        )
+        if override_key is not None and override_key in overrides_all:
+            m_ov = overrides_all[override_key] or {}
+            _validate_train_keys(m_ov, f"suite_config={suite_config}[{override_key}]")
             merged.update(m_ov)
 
     if selection:

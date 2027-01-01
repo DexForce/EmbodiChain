@@ -28,7 +28,7 @@ import torch
 
 from embodichain.learning.rl._truncated_bptt_cuda_graph import (
     _actor_action_and_entropy,
-    _eval_critic_value,
+    _eval_bootstrap_value,
     _TruncatedBPTTCUDAGraphRunner,
 )
 from embodichain.learning.rl.algo import APGActorCritic
@@ -41,12 +41,22 @@ if TYPE_CHECKING:
     from ..experiments.diagnostics import WindowTrace
 
 
-__all__: list[str] = []
+__all__ = ["LOCOMOTION_RNG_KEYS"]
 
-_GENERATOR_STATE = frozenset({"rng_state", "cmd_rng_state", "obs_noise_rng_state"})
+LOCOMOTION_RNG_KEYS: frozenset[str] = frozenset(
+    {"rng_state", "cmd_rng_state", "obs_noise_rng_state"}
+)
+_GENERATOR_STATE = LOCOMOTION_RNG_KEYS
 
 
 class _LocomotionGraph(_TruncatedBPTTCUDAGraphRunner):
+    """Legacy diagnostic / external-target rollout graph for NablaPO* and probes.
+
+    Production SHAC and bounded natural-gradient SHAC runs inherit directly
+    from :class:`_TruncatedBPTTCUDAGraphRunner` via ``_observe_action``,
+    ``preserve_rng_keys``, and ``_on_replay_gradients_ready``.
+    """
+
     _entropy_coef: float = 0.0
     _detach_bootstrap: bool = False
     _advance_rng: bool = False
@@ -57,16 +67,15 @@ class _LocomotionGraph(_TruncatedBPTTCUDAGraphRunner):
     def _bind_env_to_static_state(
         self, env: Any, *, obs: torch.Tensor | None = None
     ) -> None:
-        if not self._advance_rng or obs is None:
-            # Capture and explicit checkpoint restoration must replay all state.
-            super()._bind_env_to_static_state(env, obs=obs)
-            return
-        # Graph replay has already advanced these three device generators.
-        # Rewind neither them nor the original metadata retained for capture.
-        if not isinstance(self._in_meta, dict) or getattr(env, "_managed", False):
+        if self._advance_rng and not self._preserve_rng_keys:
+            self._preserve_rng_keys = LOCOMOTION_RNG_KEYS
+        if (
+            self._advance_rng
+            and obs is not None
+            and (not isinstance(self._in_meta, dict) or getattr(env, "_managed", False))
+        ):
             raise TypeError("Advancing RNGs requires a locomotion checkpoint mapping.")
-        meta = {k: v for k, v in self._in_meta.items() if k not in _GENERATOR_STATE}
-        env.restore_checkpoint_state(self._in_state, meta)
+        super()._bind_env_to_static_state(env, obs=obs)
 
     def _prepare_backward(
         self, trainer: DifferentiableTrainer, horizon: int, zero_grads: bool
@@ -237,11 +246,7 @@ class _LocomotionGraph(_TruncatedBPTTCUDAGraphRunner):
         if is_ac:
             succ_stacked = torch.stack(succ_norm_list, dim=0)
             obs_flat = succ_stacked.reshape(horizon * B, -1)
-            if getattr(algo, "_target_critic", None) is None:
-                values = _eval_critic_value(policy, obs_flat)
-            else:
-                # Use the same successor values for the actor and critic targets.
-                values = algo._bootstrap_value(obs_flat)
+            values = _eval_bootstrap_value(algo, policy, obs_flat)
             all_vals = values.reshape(horizon, B)
         else:
             all_vals = None

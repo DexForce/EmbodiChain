@@ -75,10 +75,32 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--task", choices=list_tasks())
     p.add_argument(
         "--method",
-        choices=["ppo", "apg", "shac", "cg_shac", "cg_nablapo", "ahac", "supermimic"],
+        choices=[
+            "ppo",
+            "apg",
+            "shac",
+            "cg_shac",
+            "shac_bng",
+            "hybrid_apg",
+            "cg_nablapo",
+            "ahac",
+            "supermimic",
+        ],
         default=None,
     )
     p.add_argument("--seed", type=int, default=11)
+    p.add_argument(
+        "--model-seed",
+        type=int,
+        default=None,
+        help="Optional PR #1493 seed decoupling for policy initialization (defaults to --seed).",
+    )
+    p.add_argument(
+        "--rollout-seed",
+        type=int,
+        default=None,
+        help="Optional PR #1493 seed decoupling for environment rollout RNG (defaults to --seed).",
+    )
     p.add_argument("--device", type=str, default="cuda:0")
     p.add_argument("--num-envs", type=int, default=4096)
     p.add_argument("--total-steps", type=int, default=None)
@@ -135,6 +157,72 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--shac-init-std", type=float, default=0.3)
     p.add_argument("--apg-init-std", type=float, default=0.2)
     p.add_argument("--action-adjoint-max-norm", type=float, default=10.0)
+    # PR #1493 core SDK controls (explicit to prevent silent default drift)
+    p.add_argument("--output-gain", type=float, default=None)
+    p.add_argument("--target-critic-alpha", type=float, default=None)
+    p.add_argument("--critic-clip-coef", type=float, default=None)
+    p.add_argument("--schedule-critic-lr", action="store_true", default=False)
+    p.add_argument("--fo-desired-kl", type=float, default=None)
+    p.add_argument("--fo-kl-hard-limit", type=float, default=None)
+    p.add_argument("--graph-chunk-steps", type=int, default=None)
+    p.add_argument("--action-adjoint-clip-quantile", type=float, default=None)
+    p.add_argument("--advance-rng", action="store_true", default=False)
+    # P0/P1 pure analytic gradient upgrades (NorMuon, Twin HL-Gauss, Policy EMA, H-switch, AMP, Z2, Policy-only barrier, Failure pool)
+    p.add_argument(
+        "--optimizer",
+        choices=["adam", "adamw", "normuon"],
+        default="adam",
+    )
+    p.add_argument(
+        "--critic-optimizer",
+        choices=["adam", "adamw", "normuon"],
+        default="adam",
+    )
+    p.add_argument("--muon-lr-mult", type=float, default=1.0)
+    p.add_argument("--input-whitening-interval", type=int, default=0)
+    p.add_argument("--distributional-critic", action="store_true", default=False)
+    p.add_argument("--critic-num-ensembles", type=int, default=2)
+    p.add_argument("--critic-num-bins", type=int, default=32)
+    p.add_argument("--critic-v-min", type=float, default=-4.0)
+    p.add_argument("--critic-v-max", type=float, default=20.0)
+    p.add_argument("--critic-symlog", action="store_true", default=False)
+    p.add_argument("--critic-replay-windows", type=int, default=1)
+    p.add_argument("--policy-ema", action="store_true", default=False)
+    p.add_argument("--policy-ema-tau-start", type=float, default=0.25)
+    p.add_argument("--policy-ema-tau-mid", type=float, default=0.04)
+    p.add_argument("--policy-ema-tau-end", type=float, default=0.015)
+    p.add_argument("--horizon-stage2", type=int, default=None)
+    p.add_argument("--horizon-switch-update", type=int, default=240)
+    p.add_argument(
+        "--policy-amp-dtype",
+        choices=["bfloat16", "float16"],
+        default=None,
+    )
+    p.add_argument("--policy-only-barrier", action="store_true", default=False)
+    p.add_argument("--failure-branch-prob", type=float, default=0.0)
+    p.add_argument("--z2-symmetry", action="store_true", default=False)
+    # PR #1492 bounded natural-gradient SHAC (shac_bng) controls
+    p.add_argument("--shac-bng-limit", type=float, default=0.02)
+    p.add_argument("--shac-bng-relative-clip", type=float, default=3.0)
+    p.add_argument("--shac-bng-damping", type=float, default=0.02)
+    p.add_argument("--shac-bng-iterations", type=int, default=16)
+    p.add_argument("--shac-bng-warmup", type=int, default=20)
+    # PR #1493 HybridAPGActorCritic (hybrid_apg) controls
+    p.add_argument("--hybrid-fo-coef", type=float, default=1.0)
+    p.add_argument("--hybrid-ppo-coef", type=float, default=1.0)
+    p.add_argument("--hybrid-ppo-clip-coef", type=float, default=0.2)
+    p.add_argument("--hybrid-ppo-epochs", type=int, default=5)
+    p.add_argument("--hybrid-ppo-minibatches", type=int, default=4)
+    p.add_argument("--hybrid-ppo-lr", type=float, default=1e-3)
+    p.add_argument("--hybrid-ppo-ent-coef", type=float, default=0.005)
+    p.add_argument("--hybrid-ppo-desired-kl", type=float, default=0.01)
+    p.add_argument(
+        "--hybrid-ppo-before-fo",
+        action=argparse.BooleanOptionalAction,
+        default=True,
+    )
+    p.add_argument("--hybrid-fo-stop-update", type=int, default=None)
+    p.add_argument("--hybrid-init-std", type=float, default=0.3)
     p.add_argument("--nabla-kappa", type=float, default=3.0)
     p.add_argument("--nabla-step-rms", type=float, default=0.08)
     p.add_argument(
@@ -223,9 +311,12 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     if args.case and (args.task, args.seed) != (defaults["task"], defaults["seed"]):
         p.error("The selected case fixes both task and seed.")
     if args.max_updates is not None and (
-        args.max_updates <= 0 or args.method not in ("cg_shac", "cg_nablapo")
+        args.max_updates <= 0
+        or args.method not in ("cg_shac", "shac_bng", "hybrid_apg", "cg_nablapo")
     ):
-        p.error("--max-updates requires a positive CG-SHAC or CG-NablaPO prefix.")
+        p.error(
+            "--max-updates requires a positive CG-SHAC, SHAC-BNG, HybridAPG or CG-NablaPO prefix."
+        )
     if getattr(args, "split_gradient", False) and (
         args.variant not in ("direct", "n6")
         or args.num_envs < 2
@@ -288,13 +379,16 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
             p.error("The replay buffer must hold at least one full world-model window.")
         if min(args.sm_policy_updates, args.sm_wm_updates, args.sm_warmup_steps) < 0:
             p.error("SuperMimic update and warmup counts cannot be negative.")
-    if args.method in ("cg_shac", "cg_nablapo"):
+    if args.method in ("cg_shac", "shac_bng", "hybrid_apg", "cg_nablapo"):
         total = args.total_steps or get_task_spec(args.task).default_total_steps
         rows = args.num_envs * args.horizon
         windows = (total + rows - 1) // rows
         if args.max_updates and args.max_updates > windows:
             p.error("--max-updates exceeds the full schedule.")
-        if args.cosine_lr and not 0 <= variant.get("warmup", 0) < windows:
+        effective_warmup = variant.get(
+            "warmup", args.shac_bng_warmup if args.method == "shac_bng" else 0
+        )
+        if args.cosine_lr and not 0 <= effective_warmup < windows:
             p.error(
                 "The schedule must exceed warmup. Use --max-updates for short prefixes."
             )
