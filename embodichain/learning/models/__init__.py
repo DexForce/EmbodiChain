@@ -21,9 +21,10 @@ from __future__ import annotations
 from importlib import import_module
 from typing import Any
 
-__all__ = ["MLP", "EmpiricalNormalizer", "build_mlp_from_cfg"]
+__all__ = ["ImageMLP", "MLP", "EmpiricalNormalizer", "build_mlp_from_cfg"]
 
 _EXPORT_MODULES = {
+    "ImageMLP": "mlp",
     "MLP": "mlp",
     "EmpiricalNormalizer": "normalizer",
     "build_mlp_from_cfg": "mlp",

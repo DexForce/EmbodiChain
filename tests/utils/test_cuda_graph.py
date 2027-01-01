@@ -40,6 +40,7 @@ from embodichain.utils.cuda_graph import (
     copy_tensor_tree_,
     iter_tensor_tree,
     resolve_capture_stream,
+    warp_scratch_reuse_guard,
 )
 
 
@@ -421,3 +422,66 @@ def test_cuda_graph_callable_rng_progression_and_stream_resolution_gpu() -> None
     collected = collect_cuda_generators(fake_env, device)
     assert managed_gen in collected
     assert gen in collected
+
+
+@pytest.mark.gpu
+@pytest.mark.skipif(not torch.cuda.is_available(), reason="CUDA is unavailable.")
+def test_warp_scratch_reuse_guard_reuses_buffers_across_capture_substeps_gpu() -> None:
+    wp = pytest.importorskip("warp")
+    wp.init()
+    device = torch.device("cuda:0")
+    stream = torch.cuda.Stream(device=device)
+    wp_stream = wp.stream_from_torch(stream)
+
+    orig_empty = wp.empty
+    orig_zeros = wp.zeros
+    orig_full = wp.full
+    pool: dict[tuple, list] = {}
+
+    def _substep_allocs() -> tuple[int, int, int, int]:
+        a = wp.empty(16, dtype=wp.float32, device="cuda:0")
+        b = wp.empty(16, dtype=wp.float32, device="cuda:0")
+        z = wp.zeros(16, dtype=wp.int32, device="cuda:0")
+        f = wp.full(16, 7, dtype=wp.int32, device="cuda:0")
+        # Distinct lines must never alias; z/f values must be initialized.
+        assert a.ptr != b.ptr
+        return int(a.ptr), int(b.ptr), int(z.ptr), int(f.ptr)
+
+    with warp_scratch_reuse_guard(pool, caller_substrings=("test_cuda_graph",)):
+        # Warmup populates the per-site pool and reuses buffers on subsequent steps.
+        p_w1 = _substep_allocs()
+        p_w2 = _substep_allocs()
+        assert p_w1 == p_w2
+
+        # During capture, multiple ScopedCapture substeps reuse the exact same pointers.
+        graph = torch.cuda.CUDAGraph()
+        with coordinated_cuda_graph(
+            graph,
+            stream=stream,
+            device=device,
+            warp_stream=wp_stream,
+            coordinate_capture=False,
+        ):
+            with wp.ScopedCapture(
+                stream=wp_stream,
+                force_module_load=False,
+                external=True,
+                capture_mode=wp.CaptureMode.THREAD_LOCAL,
+            ):
+                p_c1 = _substep_allocs()
+            with wp.ScopedCapture(
+                stream=wp_stream,
+                force_module_load=False,
+                external=True,
+                capture_mode=wp.CaptureMode.THREAD_LOCAL,
+            ):
+                p_c2 = _substep_allocs()
+
+        assert p_c1 == p_w1
+        assert p_c2 == p_w1
+        assert sum(len(v) for v in pool.values()) == 4
+
+    # All Warp hooks are restored cleanly on context exit.
+    assert wp.empty is orig_empty
+    assert wp.zeros is orig_zeros
+    assert wp.full is orig_full
