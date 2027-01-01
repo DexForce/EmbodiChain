@@ -55,7 +55,11 @@ from .registry import (
     resolve_method,
     resolve_task_config_dir,
 )
-from .reporting import aggregate_records, write_report_bundle
+from .reporting import (
+    aggregate_records,
+    compute_rliable_summary,
+    write_report_bundle,
+)
 
 __all__ = [
     "collect_environment_metadata",
@@ -915,6 +919,11 @@ def run_benchmark_suite(
                         provenance=provenance,
                         total_steps=int(train_out.get("total_steps", 0)),
                         wall_time_s=float(train_out.get("wall_time_s", 0.0)),
+                        train_only_wall_time_s=(
+                            float(train_out["train_only_wall_time_s"])
+                            if train_out.get("train_only_wall_time_s") is not None
+                            else efficiency.train_only_wall_time_s
+                        ),
                         training_sps=(float(raw_sps) if raw_sps is not None else None),
                         peak_vram_mb=(
                             float(train_out["peak_vram_mb"])
@@ -933,6 +942,13 @@ def run_benchmark_suite(
                             if "eval/avg_length" in nom
                             else None
                         ),
+                        raw_return=(
+                            float(nom["eval/raw_reward"])
+                            if "eval/raw_reward" in nom
+                            else None
+                        ),
+                        action_dim=task.action_dim,
+                        physical_quality=eval_out.get("physical_quality") or {},
                         specialist_metrics=eval_out.get("specialist_metrics") or {},
                         efficiency=efficiency,
                         stability=stability,
@@ -966,6 +982,7 @@ def run_benchmark_suite(
                 run_records.append(rec_dict)
 
     aggregates = aggregate_records(run_records)
+    metadata["rliable_summary"] = compute_rliable_summary(run_records)
     report = BenchmarkReport(
         schema_version=SCHEMA_VERSION,
         suite_id=suite_spec.suite_id,

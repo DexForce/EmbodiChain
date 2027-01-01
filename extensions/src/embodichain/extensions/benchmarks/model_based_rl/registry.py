@@ -207,6 +207,11 @@ def load_task_registry() -> dict[str, TaskSpec]:
                 specialist_metrics=tuple(
                     str(k) for k in entry.get("specialist_metrics", ())
                 ),
+                action_dim=(
+                    int(entry["action_dim"])
+                    if entry.get("action_dim") is not None
+                    else None
+                ),
                 supports_ood_corners=bool(entry.get("supports_ood_corners", False)),
                 robustness_perturbation_scale=float(
                     entry.get("robustness_perturbation_scale", 0.20)

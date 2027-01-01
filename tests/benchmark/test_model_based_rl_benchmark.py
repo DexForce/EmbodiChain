@@ -842,3 +842,193 @@ def test_eval_only_exact_seed_matching_and_legacy_pre_shim_runs(
     assert rep.runs[0]["training_sps"] == pytest.approx(512.0)
     assert seen_eval_specs[0]["gym_config_override"] is not None
     assert Path(seen_eval_specs[0]["gym_config_override"]).is_file()
+
+
+def test_fixed_horizon_auc_and_train_only_wall_time_efficiency() -> None:
+    """Verify fixed-horizon interpolation and pure train-only wall-time separation."""
+    from embodichain.extensions.benchmarks.model_based_rl.evaluators.efficiency import (
+        compute_efficiency_summary,
+        fixed_horizon_auc,
+    )
+
+    # Linear ramp from 0 at t=0 to 1.0 at t=100; over budget=50, area = 0.5*50*0.5 / 50 = 0.25.
+    assert fixed_horizon_auc([0.0, 100.0], [0.0, 1.0], budget=50.0) == pytest.approx(
+        0.25
+    )
+    # Over budget=200 with carry_final=True: [0,100] area=50 + [100,200] area=100 -> 150/200 = 0.75.
+    assert fixed_horizon_auc([0.0, 100.0], [0.0, 1.0], budget=200.0) == pytest.approx(
+        0.75
+    )
+    assert (
+        fixed_horizon_auc([0.0, 100.0], [0.0, 1.0], budget=200.0, carry_final=False)
+        is None
+    )
+
+    history = [
+        {"step": 0, "wall_time_s": 10.0, "train_wall_sec": 0.0, "success_rate": 0.0},
+        {
+            "step": 100,
+            "wall_time_s": 60.0,
+            "train_wall_sec": 20.0,
+            "success_rate": 0.85,
+        },
+        {
+            "step": 200,
+            "wall_time_s": 110.0,
+            "train_wall_sec": 40.0,
+            "success_rate": 0.90,
+        },
+        {
+            "step": 300,
+            "wall_time_s": 160.0,
+            "train_wall_sec": 60.0,
+            "success_rate": 0.95,
+        },
+    ]
+    eff = compute_efficiency_summary(
+        history,
+        threshold=0.80,
+        sustain_evals=3,
+        fixed_wall_time_budget_s=60.0,
+    )
+    assert eff.steps_to_threshold_sustained == 100
+    assert eff.wall_time_to_threshold_s == pytest.approx(60.0)
+    assert eff.train_only_wall_time_to_threshold_s == pytest.approx(20.0)
+    assert eff.train_only_wall_time_s == pytest.approx(60.0)
+    assert eff.fixed_wall_time_budget_s == pytest.approx(60.0)
+    assert eff.fixed_wall_time_auc is not None
+    assert eff.fixed_wall_time_auc > 0.70
+
+
+def test_rliable_statistics_hacking_gap_speedup_and_dof_scaling() -> None:
+    """Verify IQM, P(FO > PPO), Performance Profile, hacking gap, and DoF buckets."""
+    from embodichain.extensions.benchmarks.model_based_rl.contracts import (
+        EfficiencySummary,
+        RunProvenance,
+        RunRecord,
+        action_dim_bucket,
+    )
+    from embodichain.extensions.benchmarks.model_based_rl.evaluators.efficiency import (
+        bootstrap_iqm,
+        interquartile_mean,
+        performance_profile,
+        probability_of_improvement,
+    )
+    from embodichain.extensions.benchmarks.model_based_rl.reporting import (
+        aggregate_records,
+        compute_rliable_summary,
+        format_markdown_report,
+    )
+
+    assert action_dim_bucket(6) == "low_1_7"
+    assert action_dim_bucket(19) == "mid_8_19"
+    assert action_dim_bucket(29) == "high_20_plus"
+    assert interquartile_mean([0.0, 0.5, 0.7, 1.0]) == pytest.approx(0.6)
+
+    prov = RunProvenance(
+        gpu_name="PRO5000", dexsim_version="0.7.1", num_envs=4096, deterministic=False
+    )
+    records = []
+    # 2 tasks: mid-DoF (19) and high-DoF (29), 3 seeds each.
+    specs = [
+        (
+            "h1_rough",
+            19,
+            "shac",
+            [0.92, 0.94, 0.90],
+            [0.90, 0.92, 0.88],
+            120.0,
+            18_000_000,
+        ),
+        (
+            "h1_rough",
+            19,
+            "ppo",
+            [0.89, 0.88, 0.90],
+            [0.88, 0.87, 0.89],
+            240.0,
+            36_000_000,
+        ),
+        (
+            "g1_29dof_rough",
+            29,
+            "shac",
+            [0.91, 0.90, 0.92],
+            [0.91, 0.90, 0.92],
+            150.0,
+            20_000_000,
+        ),
+        (
+            "g1_29dof_rough",
+            29,
+            "ppo",
+            [0.80, 0.78, 0.82],
+            [0.10, 0.08, 0.12],
+            300.0,
+            40_000_000,
+        ),
+    ]
+    for task_id, dof, method, prims, stricts, train_t, steps_th in specs:
+        for idx, (p, st) in enumerate(zip(prims, stricts)):
+            records.append(
+                RunRecord(
+                    task_id=task_id,
+                    env_id=task_id,
+                    family="locomotion",
+                    track="dynamics",
+                    method_id=method,
+                    method_family="analytic" if method == "shac" else "model_free",
+                    runtime_backend="cuda_graph" if method == "shac" else "eager",
+                    seed=idx,
+                    status="completed",
+                    provenance=prov,
+                    total_steps=41_287_680,
+                    wall_time_s=train_t * 1.5,
+                    train_only_wall_time_s=train_t,
+                    training_sps=200_000.0,
+                    primary_success_rate=p,
+                    strict_success_rate=st,
+                    avg_return=80.0,
+                    raw_return=35.0,
+                    action_dim=dof,
+                    efficiency=EfficiencySummary(
+                        sample_auc=0.7 if method == "shac" else 0.4,
+                        steps_to_threshold_sustained=steps_th,
+                        train_only_wall_time_s=train_t,
+                        train_only_wall_time_to_threshold_s=train_t,
+                        fixed_wall_time_budget_s=200.0,
+                        fixed_wall_time_auc=0.65 if method == "shac" else 0.35,
+                    ),
+                ).to_dict()
+            )
+
+    aggs = aggregate_records(records)
+    g1_ppo = next(
+        a for a in aggs if a["task_id"] == "g1_29dof_rough" and a["method_id"] == "ppo"
+    )
+    g1_shac = next(
+        a for a in aggs if a["task_id"] == "g1_29dof_rough" and a["method_id"] == "shac"
+    )
+    assert g1_ppo["hacking_gap_mean"] == pytest.approx(0.70)
+    assert g1_shac["hacking_gap_mean"] == pytest.approx(0.0)
+    assert g1_shac["sample_speedup_vs_ppo"] == pytest.approx(2.0)
+    assert g1_shac["wall_time_speedup_vs_ppo"] == pytest.approx(2.0)
+
+    rl_sum = compute_rliable_summary(
+        records, baseline_method="ppo", num_resamples=200, seed=0
+    )
+    assert rl_sum["methods"]["shac"]["iqm"] > 0.88
+    assert rl_sum["methods"]["shac"]["prob_improvement_vs_baseline"][
+        "prob"
+    ] == pytest.approx(11.0 / 12.0)
+    assert "mid_8_19" in rl_sum["by_action_dim_bucket"]
+    assert "high_20_plus" in rl_sum["by_action_dim_bucket"]
+    prof = performance_profile(
+        {"t1": [0.9, 0.95], "t2": [0.5, 0.85]}, thresholds=(0.5, 0.8, 0.9)
+    )
+    assert prof[0]["fraction"] == pytest.approx(1.0)
+    assert prof[1]["fraction"] == pytest.approx(0.75)
+
+    md = format_markdown_report(aggs, rliable_summary=rl_sum)
+    assert "Statistical Summary (rliable" in md
+    assert "Scaling by Action Dimension (DoF)" in md

@@ -19,9 +19,14 @@
 from __future__ import annotations
 
 from .efficiency import (
+    bootstrap_iqm,
     bootstrap_paired_difference,
     compute_efficiency_summary,
     compute_stability_summary,
+    fixed_horizon_auc,
+    interquartile_mean,
+    performance_profile,
+    probability_of_improvement,
     trapezoidal_auc,
 )
 from .fidelity import build_unrun_fidelity_record
@@ -42,6 +47,7 @@ from .throughput import measure_task_throughput
 __all__ = [
     "EpisodeTraceCollector",
     "audit_task_gradients",
+    "bootstrap_iqm",
     "bootstrap_paired_difference",
     "build_mass_friction_perturbation_grid",
     "build_physics_corner_grid",
@@ -50,7 +56,11 @@ __all__ = [
     "compute_efficiency_summary",
     "compute_stability_summary",
     "evaluate_policy_checkpoint",
+    "fixed_horizon_auc",
+    "interquartile_mean",
     "measure_task_throughput",
+    "performance_profile",
+    "probability_of_improvement",
     "rescore_episode_traces",
     "summarize_ood_regimes",
     "summarize_robustness_regimes",

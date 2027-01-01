@@ -2,6 +2,7 @@
 tasks:
   force_slide:
     env_id: ForceSlide-v1
+    action_dim: 3
     family: free_object_manipulation
     track: dynamics
     ownership: official_task
@@ -22,6 +23,7 @@ tasks:
 
   diff_inhand_cube:
     env_id: DiffDexInHandCube-v1
+    action_dim: 16
     family: free_object_manipulation
     track: dynamics
     ownership: benchmark
@@ -43,6 +45,7 @@ tasks:
 
   diff_bimanual_flip:
     env_id: DiffBimanualFlip-v1
+    action_dim: 14
     family: free_object_manipulation
     track: dynamics
     ownership: benchmark
@@ -63,6 +66,7 @@ tasks:
 
   diff_allegro_reorient:
     env_id: DiffAllegroReorient-v1
+    action_dim: 16
     family: free_object_manipulation
     track: dynamics
     ownership: benchmark
@@ -84,6 +88,7 @@ tasks:
 
   diff_shadow_reorient:
     env_id: DiffShadowReorient-v1
+    action_dim: 20
     family: free_object_manipulation
     track: dynamics
     ownership: benchmark
@@ -105,6 +110,7 @@ tasks:
 
   diff_shadow_reorient_camera:
     env_id: DiffShadowReorientCamera-v1
+    action_dim: 20
     family: free_object_manipulation
     track: dynamics
     ownership: benchmark
@@ -126,6 +132,7 @@ tasks:
 
   diff_shadow_handover:
     env_id: DiffShadowHandover-v1
+    action_dim: 40
     family: free_object_manipulation
     track: dynamics
     ownership: benchmark
@@ -147,6 +154,7 @@ tasks:
 
   diff_kuka_allegro_lift:
     env_id: DiffKukaAllegroLift-v1
+    action_dim: 23
     family: free_object_manipulation
     track: dynamics
     ownership: benchmark
@@ -168,6 +176,7 @@ tasks:
 
   diff_kuka_allegro_lift_camera:
     env_id: DiffKukaAllegroLiftCamera-v1
+    action_dim: 23
     family: free_object_manipulation
     track: dynamics
     ownership: benchmark
@@ -188,6 +197,7 @@ tasks:
 
   diff_kuka_allegro_reorient:
     env_id: DiffKukaAllegroReorient-v1
+    action_dim: 23
     family: free_object_manipulation
     track: dynamics
     ownership: benchmark
@@ -209,6 +219,7 @@ tasks:
 
   diff_kuka_allegro_reorient_camera:
     env_id: DiffKukaAllegroReorientCamera-v1
+    action_dim: 23
     family: free_object_manipulation
     track: dynamics
     ownership: benchmark

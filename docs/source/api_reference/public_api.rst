@@ -7926,6 +7926,7 @@ families and seven metric categories.
 
 .. autosummary::
 
+   ActionDimBucket
    BenchmarkReport
    CriterionSpec
    EfficiencySummary
@@ -7942,7 +7943,9 @@ families and seven metric categories.
    TaskSpec
    ThroughputRecord
    ValidationIssue
+   action_dim_bucket
    aggregate_records
+   compute_rliable_summary
    format_markdown_report
    list_suites
    load_suite
@@ -7959,6 +7962,7 @@ families and seven metric categories.
 
 .. autosummary::
 
+   ActionDimBucket
    BenchmarkReport
    ContactStratum
    CriterionKind
@@ -7991,6 +7995,7 @@ families and seven metric categories.
    VALID_SELECTION_PROTOCOLS
    VALID_TASK_FAMILIES
    VALID_TRANSITION_TRACKS
+   action_dim_bucket
    json_safe
 
 .. currentmodule:: embodichain.extensions.benchmarks.model_based_rl.registry
@@ -8011,6 +8016,7 @@ families and seven metric categories.
 
    EpisodeTraceCollector
    audit_task_gradients
+   bootstrap_iqm
    bootstrap_paired_difference
    build_mass_friction_perturbation_grid
    build_physics_corner_grid
@@ -8019,7 +8025,11 @@ families and seven metric categories.
    compute_efficiency_summary
    compute_stability_summary
    evaluate_policy_checkpoint
+   fixed_horizon_auc
+   interquartile_mean
    measure_task_throughput
+   performance_profile
+   probability_of_improvement
    rescore_episode_traces
    summarize_ood_regimes
    summarize_robustness_regimes
@@ -8029,9 +8039,14 @@ families and seven metric categories.
 
 .. autosummary::
 
+   bootstrap_iqm
    bootstrap_paired_difference
    compute_efficiency_summary
    compute_stability_summary
+   fixed_horizon_auc
+   interquartile_mean
+   performance_profile
+   probability_of_improvement
    trapezoidal_auc
 
 .. currentmodule:: embodichain.extensions.benchmarks.model_based_rl.evaluators.fidelity
@@ -8075,6 +8090,7 @@ families and seven metric categories.
 .. autosummary::
 
    aggregate_records
+   compute_rliable_summary
    format_markdown_report
    write_report_bundle
 

@@ -68,6 +68,7 @@ RunStatus = Literal[
     "skipped",
 ]
 ContactStratum = Literal["no_contact", "sustained_contact", "contact_switch"]
+ActionDimBucket = Literal["low_1_7", "mid_8_19", "high_20_plus"]
 
 VALID_TASK_FAMILIES: tuple[TaskFamily, ...] = (
     "balance_flight",
@@ -106,6 +107,7 @@ VALID_RUN_STATUSES: tuple[RunStatus, ...] = (
 )
 
 __all__ = [
+    "ActionDimBucket",
     "BenchmarkReport",
     "ContactStratum",
     "CriterionKind",
@@ -138,8 +140,23 @@ __all__ = [
     "VALID_SELECTION_PROTOCOLS",
     "VALID_TASK_FAMILIES",
     "VALID_TRANSITION_TRACKS",
+    "action_dim_bucket",
     "json_safe",
 ]
+
+
+def action_dim_bucket(action_dim: int | None) -> ActionDimBucket | None:
+    """Map an action-space dimension (DoF) to a canonical scaling bucket."""
+    if action_dim is None:
+        return None
+    dim = int(action_dim)
+    if dim <= 0:
+        return None
+    if dim <= 7:
+        return "low_1_7"
+    if dim <= 19:
+        return "mid_8_19"
+    return "high_20_plus"
 
 
 def json_safe(value: Any) -> Any:
@@ -243,6 +260,7 @@ class TaskSpec:
     primary_criterion: CriterionSpec = MISSING  # type: ignore[assignment]
     strict_criterion: CriterionSpec | None = None
     specialist_metrics: tuple[str, ...] = ()
+    action_dim: int | None = None
     supports_ood_corners: bool = False
     robustness_perturbation_scale: float = 0.20
     sim_prerequisites: tuple[str, ...] = ("rigid_only",)
@@ -425,6 +443,11 @@ class EfficiencySummary:
     steps_to_threshold_first_hit: int | None = None
     steps_to_threshold_sustained: int | None = None
     wall_time_to_threshold_s: float | None = None
+    train_only_wall_time_s: float | None = None
+    train_only_wall_time_auc: float | None = None
+    train_only_wall_time_to_threshold_s: float | None = None
+    fixed_wall_time_budget_s: float | None = None
+    fixed_wall_time_auc: float | None = None
     threshold: float = 0.80
     sustain_evals: int = 3
 
@@ -538,12 +561,16 @@ class RunRecord:
     provenance: RunProvenance = field(default_factory=RunProvenance)
     total_steps: int = 0
     wall_time_s: float = 0.0
+    train_only_wall_time_s: float | None = None
     training_sps: float | None = None
     peak_vram_mb: float | None = None
     primary_success_rate: float | None = None
     strict_success_rate: float | None = None
     avg_return: float | None = None
+    raw_return: float | None = None
     avg_episode_length: float | None = None
+    action_dim: int | None = None
+    physical_quality: dict[str, float] = field(default_factory=dict)
     specialist_metrics: dict[str, float] = field(default_factory=dict)
     efficiency: EfficiencySummary = field(default_factory=EfficiencySummary)
     stability: StabilitySummary = field(default_factory=StabilitySummary)

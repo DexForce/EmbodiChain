@@ -2,6 +2,7 @@
 tasks:
   diff_quadruped:
     env_id: DiffQuadrupedTrack-v1
+    action_dim: 12
     family: locomotion
     track: dynamics
     ownership: official_task
@@ -23,6 +24,7 @@ tasks:
 
   diff_ant:
     env_id: DiffAnt-v1
+    action_dim: 8
     family: locomotion
     track: dynamics
     ownership: benchmark
@@ -44,6 +46,7 @@ tasks:
 
   diff_humanoid:
     env_id: DiffHumanoid-v1
+    action_dim: 21
     family: locomotion
     track: dynamics
     ownership: benchmark

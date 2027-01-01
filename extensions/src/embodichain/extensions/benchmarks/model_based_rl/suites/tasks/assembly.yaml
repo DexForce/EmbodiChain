@@ -2,6 +2,7 @@
 tasks:
   diff_peg_insert:
     env_id: DiffPegInsert-v1
+    action_dim: 6
     family: assembly
     track: dynamics
     ownership: benchmark

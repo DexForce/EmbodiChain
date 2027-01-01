@@ -2,6 +2,7 @@
 tasks:
   diff_openarm_drawer:
     env_id: DiffOpenArmDrawer-v1
+    action_dim: 8
     family: articulated_manipulation
     track: dynamics
     ownership: benchmark
@@ -30,6 +31,7 @@ tasks:
 
   diff_franka_drawer:
     env_id: DiffFrankaDrawer-v1
+    action_dim: 8
     family: articulated_manipulation
     track: dynamics
     ownership: benchmark
@@ -51,6 +53,7 @@ tasks:
 
   diff_so101_keyboard:
     env_id: DiffSo101Keyboard-v1
+    action_dim: 6
     family: articulated_manipulation
     track: dynamics
     ownership: benchmark
