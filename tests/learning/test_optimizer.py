@@ -66,8 +66,12 @@ def _has_torch_muon() -> bool:
 
 
 def test_optim_and_rl_utils_reexports_match() -> None:
+    from embodichain.learning.rl.utils import optimizer as rl_utils_optimizer
+
     assert OptimizerCfg is OptimOptimizerCfg
     assert LRSchedulerCfg is OptimLRSchedulerCfg
+    assert rl_utils_optimizer.OptimizerCfg is OptimOptimizerCfg
+    assert rl_utils_optimizer.LRSchedulerCfg is OptimLRSchedulerCfg
     assert build_optimizer is optim_build_optimizer
     assert build_lr_scheduler is optim_build_lr_scheduler
     assert "hidden_muon" in get_registered_optimizer_names()
@@ -496,6 +500,106 @@ def test_temporal_actor_grpo_apg_and_apg_actor_critic_hidden_muon() -> None:
             ),
             tracking_policy,
         )
+
+
+@pytest.mark.skipif(not _has_torch_muon(), reason="Requires PyTorch >= 2.10 Muon")
+def test_resume_restart_after_post_init_hidden_muon_replacement() -> None:
+    # Replacing a 1-group optimizer with 2-group HiddenMuon after _setup_optimization
+    # must not break resume_scheduler="restart" even when _configured_group_lrs is stale.
+    configured_lr = 1e-3
+    actor_only = ActorOnly(4, 2, torch.device("cpu"), MLP(4, 2, (8, 8)))
+    apg = APG(
+        APGCfg(
+            device="cpu",
+            optimizer=OptimizerCfg(name="adamw", learning_rate=configured_lr),
+            lr_scheduler=LRSchedulerCfg(name="linear", kwargs={"total_iters": 4}),
+        ),
+        actor_only,
+    )
+    assert len(apg._configured_group_lrs) == 1
+    apg.optimizer = HiddenMuon([actor_only.actor], apg.optimizer)
+    apg.lr_scheduler = build_lr_scheduler(
+        apg.optimizer, LRSchedulerCfg(name="linear", kwargs={"total_iters": 4})
+    )
+    assert apg.lr_scheduler is not None
+    sample = TensorDict({"obs": torch.randn(4, 4)}, batch_size=[4])
+    actor_only.get_differentiable_action(sample)["action"].square().mean().backward()
+    apg.optimizer.step()
+    apg.lr_scheduler.step()
+    assert apg.optimizer.param_groups[0]["lr"] < configured_lr
+    saved = deepcopy(apg.state_dict())
+    apg.load_state_dict(saved, resume_scheduler="restart")
+    assert [group["lr"] for group in apg.optimizer.param_groups] == pytest.approx(
+        [configured_lr, configured_lr]
+    )
+
+    # TrackingMethod._bind_optimizers wraps AdamW in HiddenMuon and keeps
+    # _configured_group_lrs aligned with the live parameter groups.
+    from types import SimpleNamespace
+
+    from embodichain.extensions.models.policy.motion_tracking import (
+        MotionTrackingPolicy,
+        MotionTrackingPolicyCfg,
+    )
+    from embodichain.extensions.tasks.locomotion.tracking._training.learning.method import (
+        TrackingMethod,
+    )
+
+    tracking_policy = MotionTrackingPolicy(
+        MotionTrackingPolicyCfg(
+            history_dim=6,
+            goal_dim=6,
+            critic_dim=8,
+            action_dim=2,
+            latent_dim=4,
+            encoder_hidden=(8, 8),
+            decoder_hidden=(8, 8),
+            critic_hidden=(8, 8),
+        )
+    )
+    ac_algo = APGActorCritic(
+        APGActorCriticCfg(
+            device="cpu",
+            optimizer=OptimizerCfg(name="adamw", learning_rate=configured_lr),
+            critic_optimizer=OptimizerCfg(name="adamw", learning_rate=5e-4),
+            lr_scheduler=LRSchedulerCfg(name="linear", kwargs={"total_iters": 4}),
+        ),
+        tracking_policy,
+    )
+    wm = SimpleNamespace(net=MLP(4, 2, (8, 8)))
+    learner = SimpleNamespace(
+        model=wm.net,
+        optimizer=torch.optim.AdamW(wm.net.parameters(), lr=configured_lr),
+    )
+    method = TrackingMethod(
+        {
+            "method": {
+                "muon": {
+                    "world_model": False,
+                    "actor_encoder": True,
+                    "actor_decoder": False,
+                },
+                "sampling": {"kind": "uniform"},
+                "augmentation": {"mirror_fraction": 0.0},
+            },
+            "execution": {},
+            "wm_batch": 4,
+            "wm_horizon": 2,
+        }
+    )
+    method._bind_optimizers(tracking_policy.actor, ac_algo, learner)
+    assert isinstance(ac_algo.optimizer, HiddenMuon)
+    assert type(ac_algo.optimizer._adam) is torch.optim.AdamW
+    assert ac_algo._configured_group_lrs == pytest.approx(
+        (configured_lr, configured_lr)
+    )
+    ac_algo.lr_scheduler = build_lr_scheduler(
+        ac_algo.optimizer, LRSchedulerCfg(name="linear", kwargs={"total_iters": 4})
+    )
+    ac_algo.load_state_dict(deepcopy(ac_algo.state_dict()), resume_scheduler="restart")
+    assert [group["lr"] for group in ac_algo.optimizer.param_groups] == pytest.approx(
+        [configured_lr, configured_lr]
+    )
 
 
 @pytest.mark.skipif(not _has_torch_muon(), reason="Requires PyTorch >= 2.10 Muon")

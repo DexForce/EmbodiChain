@@ -193,11 +193,11 @@ class BaseAlgorithm(ABC, Generic[RolloutT]):
             self.optimizer.load_state_dict(state["optimizer"])
         else:
             self.optimizer.load_state_dict(state["optimizer"])
-            configured_lrs = getattr(
-                self,
-                "_configured_group_lrs",
-                (self._configured_learning_rate,) * len(self.optimizer.param_groups),
-            )
+            configured_lrs = getattr(self, "_configured_group_lrs", ())
+            if len(configured_lrs) != len(self.optimizer.param_groups):
+                configured_lrs = (self._configured_learning_rate,) * len(
+                    self.optimizer.param_groups
+                )
             for group, lr in zip(
                 self.optimizer.param_groups, configured_lrs, strict=True
             ):

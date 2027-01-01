@@ -33,7 +33,7 @@ _OPTIMIZER_REGISTRY: dict[str, type[torch.optim.Optimizer]] = {
     "rmsprop": torch.optim.RMSprop,
 }
 
-_HIDDEN_MUON_BASE_OPTIMIZERS: dict[str, type[torch.optim.Adam]] = {
+_HIDDEN_MUON_BASE_OPTIMIZERS: dict[str, type[torch.optim.Adam | torch.optim.AdamW]] = {
     "adam": torch.optim.Adam,
     "adamw": torch.optim.AdamW,
 }

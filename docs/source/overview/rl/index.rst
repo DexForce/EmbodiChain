@@ -79,9 +79,12 @@ Built-in policies (:class:`~embodichain.learning.rl.policies.ActorCritic`,
 :class:`~embodichain.learning.rl.policies.ActorOnly`,
 :class:`~embodichain.learning.rl.policies.TemporalActor`, and
 ``MotionTrackingPolicy``) expose separate logical sub-networks so sibling
-input/output layers stay on Adam/AdamW. LR schedulers, PPO adaptive KL
-scheduling, and ``--resume-scheduler restart`` preserve configured multi-group
-learning-rate ratios.
+input/output layers stay on Adam/AdamW. Multiplicative LR schedulers
+(``linear``, ``step``, ``exponential``, and ``cosine`` with default
+``eta_min: 0``), PPO adaptive KL scheduling, and
+``--resume-scheduler restart`` preserve configured multi-group learning-rate
+ratios; ``cosine`` with a nonzero ``eta_min`` anneals all parameter groups
+toward that shared absolute floor.
 
 See the :doc:`RL Python API </api_reference/embodichain/embodichain.learning.rl>`
 for policy, collector, buffer, and trainer interfaces.

@@ -129,7 +129,7 @@ components under `workflow.method`.
 | Block | Settings and effect |
 | --- | --- |
 | `world_model` | `kind` selects `kinematic` or `structured`. Set `hidden_dims`, `amp_bfloat16`, input `normalization_epsilon` and `norm_update_every`. Structured models use `hidden_norm: layer` or `rms`. Set `optimizer.learning_rate` and `optimizer.kwargs.betas` independently of the actor. |
-| `muon` | `actor_encoder`, `actor_decoder` and `world_model` select interior linear weights. Each selected network needs at least two hidden layers and Adam as its base optimizer. The first and last linear weights, biases and normalization parameters keep Adam. Unselected networks can use Adam or AdamW. |
+| `muon` | `actor_encoder`, `actor_decoder` and `world_model` select interior linear weights. Each selected network needs at least two hidden layers and Adam or AdamW as its base optimizer. The first and last linear weights, biases and normalization parameters keep that base optimizer. Unselected networks can also use Adam or AdamW. |
 | `sampling` | `kind: uniform` clears priority options. For `tilted_reference`, `priority_fraction` reserves slots for frames with reference rotation entry Rzz below `tilt_threshold` within `lookahead` frames, including the current frame and stopping at clip end. |
 | `augmentation` | `mirror_fraction` reflects complete measured windows, including controls and context, before updating model normalization. |
 | `symmetry` | `tie_actor` projects gradients before the optimizer step and weights after it, and pools mirrored observation statistics. Tying needs even hidden and latent widths. Mirroring or tying requires compatible profile reflection data. |
@@ -251,7 +251,7 @@ mode or `null`. BlinkMimic and XMimic v2 enable `fit_cuda_graph`,
 `replay_cuda_graph` and `optimizer_cuda_graph` independently. SuperMimic
 leaves all three off. Fitting graphs bypass compilation of the model loss.
 Replay graphs cover selection, gather and any reflection. Optimizer graphs
-require hidden Muon with fused Adam and complete gradients. The actor
+require hidden Muon with fused Adam or AdamW and complete gradients. The actor
 projection hooks and EMA update stay outside the captured optimizer work.
 The `execution` report in `result.json` and checkpoints shows the actual
 path per stage, including unavailable or warming-up graphs. A stage that

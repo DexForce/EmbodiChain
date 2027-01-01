@@ -18,6 +18,7 @@
 
 from __future__ import annotations
 
+from embodichain.learning.optim.config import LRSchedulerCfg, OptimizerCfg
 from embodichain.learning.optim.factory import (
     bind_scheduler_horizon,
     build_lr_scheduler,
@@ -30,6 +31,8 @@ from embodichain.learning.optim.factory import (
 )
 
 __all__ = [
+    "LRSchedulerCfg",
+    "OptimizerCfg",
     "bind_scheduler_horizon",
     "build_lr_scheduler",
     "build_optimizer",

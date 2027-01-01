@@ -109,6 +109,8 @@ def test_tracking_recipe_budget_and_observability(
     assert schedule.policy_updates * 120 == updates
     assert schedule.model_updates == 5 * schedule.policy_updates
     optimizer = config["algorithm"]["cfg"]["optimizer"]
+    optimizer["name"] = "adamw"
+    validate_recipe(config, deployment(config).gym)
     optimizer["name"] = "sgd"
     with pytest.raises(ValueError, match="Adam"):
         validate_recipe(config, deployment(config).gym)

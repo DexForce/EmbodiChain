@@ -63,7 +63,7 @@ class HiddenMuon(torch.optim.Optimizer):
     def __init__(
         self,
         networks: Sequence[nn.Module],
-        adam: torch.optim.Adam,
+        adam: torch.optim.Adam | torch.optim.AdamW,
         *,
         muon_lr: float | None = None,
         weight_decay: float = 0.0,
@@ -134,7 +134,11 @@ class HiddenMuon(torch.optim.Optimizer):
         self._try_graph_step: Callable[[], bool] | None = None
         self._bind(muon, adam)
 
-    def _bind(self, muon: torch.optim.Optimizer, adam: torch.optim.Adam) -> None:
+    def _bind(
+        self,
+        muon: torch.optim.Optimizer,
+        adam: torch.optim.Adam | torch.optim.AdamW,
+    ) -> None:
         self._muon = muon
         self._adam = adam
         self._muon.state = self.state
@@ -173,7 +177,7 @@ class HiddenMuon(torch.optim.Optimizer):
 
 
 class _Update:
-    """Replay the expensive Muon direction and fused Adam with current gradients and rates."""
+    """Replay the expensive Muon direction and fused Adam/AdamW with current gradients and rates."""
 
     def __init__(self, owner: Any) -> None:
         self.owner = owner
@@ -250,7 +254,7 @@ def enable_muon_graph(opt: torch.optim.Optimizer) -> None:
         opt.graph_status = "eager (Muon capture kernels unavailable)"
         return
     if not opt.param_groups[1]["fused"]:
-        opt.graph_status = "eager (requires fused Adam)"
+        opt.graph_status = "eager (requires fused Adam/AdamW)"
         return
     graph = None
     opt.graph_status = "eager (no optimizer step yet)"
