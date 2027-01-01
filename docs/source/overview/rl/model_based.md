@@ -42,7 +42,7 @@ flowchart TD
 | --- | --- | --- |
 | `kinematics` | The task computes updated coordinates and velocities (owned Newton FK tensors or analytic equations). | DifferentiableHover FK, PointMass, legacy Franka Warp callbacks |
 | `dynamics` | A differentiable physics solver integrates controls, collisions, and contact response. First supported provider: CUDA DexUni `pure_mujoco` analytic adjoint. | DifferentiableHover Dynamics, ForceSlide-v1, DiffQuadrupedTrack-v1, DiffPegInsert-v1, DiffDexInHandCube-v1, DiffBimanualFlip-v1, DiffCartPole-v1, DiffOpenArmDrawer-v1 |
-| `ndm` | A learned neural dynamics model predicts the successor from state, control, context, and optional history. | G1 and DexForce H1 motion tracking, standalone NeRD, Scene-hosted NeRD |
+| `ndm` | A learned neural dynamics model predicts the successor from state, control, context, and optional history. | G1, H1 and RP1 motion tracking, standalone NeRD, Scene-hosted NeRD |
 
 ### Unified model-based & differentiable RL capability matrix
 
@@ -54,7 +54,7 @@ algorithm layer (`APG`, `APGActorCritic`), BPTT strategy abstraction
 
 | Stack / Domain | Host & Transition | Analytic Gradients | Key Acceleration & Robustness | Official Entry Points |
 | --- | --- | --- | --- | --- |
-| **Humanoid Online RWM** (Unitree G1, DexForce H1) | `gym_config` and a tracking `workflow` | Through frozen learned world model | Measured replay and supervised fitting | SuperMimic, H1 RWM, BlinkMimic, XMimic v2 |
+| **Humanoid Online RWM** (Unitree G1, DexForce H1, RoboParty RP1) | `gym_config` and a tracking `workflow` | Through frozen learned world model | Measured replay and supervised fitting | SuperMimic, BlinkMimic 2, XMimic v2 and v6 |
 | **Neural Rigid Dynamics (NeRD)** (CartPole, Ant) | `learning_env` or Gym `DifferentiableEnv` (`ndm`, `same_step`) | Through exported neural dynamics model | Checkpointed BPTT; matched analytical benchmark | `learning/nerd train-policy`, `scripts/benchmark/rl/nerd_policy.py` |
 | **Differentiable Kinematics** (Hover FK, PointMass, Franka) | Gym `DifferentiableEnv` (`kinematics`) or `learning_env` | Through Newton Warp FK or analytic equations | Fast prototyping & exact gradient verification | `differentiable_hover/agents/apg.fk.yaml`, PointMass recipes |
 | **Differentiable Rigid-Body Physics** (`ForceSlide-v1`, `DiffQuadrupedTrack-v1`, `DiffPegInsert-v1`, `DiffDexInHandCube-v1`, `DiffBimanualFlip-v1`, `DiffCartPole-v1`, `DiffOpenArmDrawer-v1`, `DifferentiableHover-v0`) | Gym `DifferentiableEnv` (`dynamics`, `same_step`, CUDA DexUni `pure_mujoco` adjoint) | Through articulated joint drives, frictional contact forces, and physics parameters | `TruncatedBPTTStrategy(use_cuda_graph=True)` (~2.4x–2.5x speedup), AHAC contact cutting, `Grad-AdvDR` minimax physics DR, paired `PPO` baselines | `embodichain train-rl`, `embodichain benchmark model-based-rl` |
@@ -81,16 +81,23 @@ advances all physical environments by 20 ms. Gym records terminal successors
 before resetting completed rows. The same observation-noise setting applies
 to measured and imagined histories.
 
-| Preset | Collections | Policy updates | World-model updates | Imagined starts |
+| Preset | Online collections | Policy updates | World-model updates | Imagined starts |
 |---|---:|---:|---:|---:|
 | SuperMimic | 60,000 | 24,000 | 240,000 | 4,096 |
-| BlinkMimic | 60,000 | 24,000 | 120,000 | 2,048 |
+| BlinkMimic 2 (`blinkmimic`) | 16,250 | 6,500 | 32,500 | 2,048 |
 | XMimic v2 | 60,000 | 18,000 | 90,000 | 2,048 |
+| XMimic v6 (LAFAN1) | 1,981 | 600 | 2,400 | 1,024 |
+| XMimic v6 (large library) | 3,796 | 1,150 | 4,600 | 2,048 → 1,024 |
 
-The presets use a constant fitting budget. For a custom Python workflow,
-bind collection, model and policy callbacks to `OnlineModelBasedLoop`.
-The default metric namespaces are `model/` and `policy/`. Tracking sets
-`metric_names=("wm", "apg")` on its scheduler to preserve existing logs.
+The presets use 4,096 physical environments. `--updates` counts policy
+updates. `--num-envs` caps the imagined batch. Each update uses a fixed
+number of model fits. Prefill and the first BlinkMimic 2 exam refill count
+toward physical interactions outside the online collection target.
+See {ref}`tracking-curricula` for exam and review schedules.
+
+For a custom Python workflow, bind collection, fitting and policy callbacks
+to `OnlineModelBasedLoop`. Tracking sets `metric_names=("wm", "apg")`
+in place of the default `model/` and `policy/` metric namespaces.
 
 In `OnlineModelBasedScheduleCfg`, `model_only_cycles` continues collecting
 fresh data while postponing policy updates. Set `later_model_updates`
@@ -101,14 +108,6 @@ resumes. Prefill leaves fractional credit intact. When staging work, publish
 one transition row after its readers finish and return each completed fit
 through the step callback exactly once. These are SDK options for custom
 loops. The tracking preset YAML files retain their original budgets.
-
-The presets use 4,096 physical environments. `workflow.learning_batch`
-counts starts sampled from measured replay. `--num-envs` caps this batch.
-The optional `action_adjoint_max_norm` sets a per-environment bound on
-the action gradient. Zero disables the bound in all three presets.
-`--updates` counts optimizer updates of the policy. The run records physical
-collections separately, with prefill excluded from the collection target.
-Use the same deployment, dataset and scoring protocol for comparisons.
 
 (motion-recipe-components)=
 ### Motion recipe components
@@ -129,12 +128,14 @@ components under `workflow.method`.
 | Block | Settings and effect |
 | --- | --- |
 | `world_model` | `kind` selects `kinematic` or `structured`. Set `hidden_dims`, `amp_bfloat16`, input `normalization_epsilon` and `norm_update_every`. Structured models use `hidden_norm: layer` or `rms`. Set `optimizer.learning_rate` and `optimizer.kwargs.betas` independently of the actor. |
-| `muon` | `actor_encoder`, `actor_decoder` and `world_model` select interior linear weights. Each selected network needs at least two hidden layers and Adam as its base optimizer. The first and last linear weights, biases and normalization parameters keep Adam. Unselected networks can use Adam or AdamW. |
+| `muon` | `actor_encoder`, `actor_decoder`, `critic` and `world_model` select matrices for Muon. XMimic v6 enables `normuon` and actor input preconditioning. Biases and normalization parameters keep their base optimizer. |
 | `sampling` | `kind: uniform` clears priority options. For `tilted_reference`, `priority_fraction` reserves slots for frames with reference rotation entry Rzz below `tilt_threshold` within `lookahead` frames, including the current frame and stopping at clip end. |
 | `augmentation` | `mirror_fraction` reflects complete measured windows, including controls and context, before updating model normalization. |
-| `symmetry` | `tie_actor` projects gradients before the optimizer step and weights after it, and pools mirrored observation statistics. Tying needs even hidden and latent widths. Mirroring or tying requires compatible profile reflection data. |
-| `ema` | `enabled` turns on averaging after successful projected actor updates. `decay` controls smoothing. `use_buffers: true` averages buffers and `false` copies them on each successful update. `evaluation` defaults to `ema` when enabled and can be set to `live`. Collection always uses the live actor. |
-| `lr_schedule` | Set `counter` to `collections` or `policy_updates`. Cosine decay reaches `final_fraction` at `decay_steps`. The optional linear `actor_multiplier` uses `start`, `length` and its own `final_fraction` on the same counter. A final multiplier of 1 leaves the cosine unchanged. |
+| `symmetry` | `tie_actor`, `tie_critic` and `tie_world_model` control reflection constraints independently. Tying and mirrored sampling require compatible profile reflection data. |
+| `ema` | Average successful actor updates. `decay` is the smoothing factor. `use_buffers` selects averaging or copying buffers. Set `evaluation` to `live` or `ema` to select a single actor when snapshot averaging is off. |
+| `lr_schedule` | Choose `collections` or `policy_updates` as the counter. Optional `phases` adjust the decay schedule and critic epochs. `actor_multiplier` applies to the actor only. |
+| `screen`, `starts`, `snapshots` | Configure training-clip predictions, imagined rollout starts and the policy export window independently. |
+| `adjoint_clip`, `action_adjoint_rms_clip` | Bound recurrent and action gradients relative to their respective batch RMS norms. Zero disables each bound. Choose either the relative action bound or `workflow.action_adjoint_max_norm`. |
 
 See the {ref}`runnable ablations <tracking-ablations>`. For example,
 `workflow.method.sampling: {kind: uniform}` removes XMimic v2's priority
@@ -246,13 +247,18 @@ The resolved challenge set forms part of the resume identity.
 
 ### CUDA Graph replay for online world-model fitting
 
-Under `workflow.execution`, `compile_mode` selects the PyTorch compilation
-mode or `null`. BlinkMimic and XMimic v2 enable `fit_cuda_graph`,
-`replay_cuda_graph` and `optimizer_cuda_graph` independently. SuperMimic
-leaves all three off. Fitting graphs bypass compilation of the model loss.
-Replay graphs cover selection, gather and any reflection. Optimizer graphs
-require hidden Muon with fused Adam and complete gradients. The actor
-projection hooks and EMA update stay outside the captured optimizer work.
+Under `workflow.execution`, `fit_cuda_graph`, `replay_cuda_graph` and
+`optimizer_cuda_graph` independently select capture for model fitting,
+window sampling and eligible Muon updates. BlinkMimic 2 and both XMimic
+versions enable these. SuperMimic leaves them off.
+
+BlinkMimic 2 and XMimic v6 also enable `policy_cuda_graph` to capture the
+imagined rollout, actor backward and critic minibatches. With structured
+dynamics and `compile_mode: null`, `actor_geometry: batched` scores the
+predicted trajectory together while `step` scores each successor.
+Start sampling, finite checks and EMA updates run outside capture.
+Changing horizon or batch size rebuilds the rollout graph.
+
 The `execution` report in `result.json` and checkpoints shows the actual
 path per stage, including unavailable or warming-up graphs. A stage that
 has not run in this process reports `not_run`, including model fitting
@@ -278,7 +284,7 @@ error propagates and the previous best policy stays available. To continue
 training, resume from `latest.pt` with a higher target. Recovery discards an
 incomplete final metrics record before appending new events.
 
-Training and evaluation use schema 8 checkpoints with a resolved deployment,
+Training and evaluation use schema 8 or 9 checkpoints with a resolved deployment,
 learning components and ordered parameter groups. Changing the optimizer
 layout, static optimizer hyperparameters or LR counter requires a fresh run. Use the producing revision for
 schema 7 policies and training checkpoints. Their implicit component
@@ -325,7 +331,7 @@ TD(lambda) targets after actor backward.
 
 | `trainer.rollout_mode` (aliases) | Temporal boundary | Requirements & typical use |
 | --- | --- | --- |
-| `complete` (`full_bptt`) | Independent full-horizon trajectories per microbatch (`gradient_accumulation_steps`). | Stops accumulating rewards after each row's first `done`. Scheduled environments supply per-rollout horizons. |
+| `complete` (`full_bptt`) | Independent full-horizon trajectories per microbatch (`gradient_accumulation_steps`). | Stops accumulating rewards after each row's first `done`. Scheduled environments supply per-rollout horizons. CUDA Graph replay requires a graph-aware fixed-horizon environment and algorithm, one microbatch and unit objective scale. |
 | `segmented` (`truncated_bptt`, default) | Fixed `segment_length` windows separated by `detach_state()` up to `update_horizon`. | Requires `same_step` auto-reset. Paired with `apg_actor_critic`, this yields SHAC (Short-Horizon Actor-Critic). Set `trainer.use_cuda_graph: true` (or `TruncatedBPTTStrategy(use_cuda_graph=True)`) to capture the `segment_length` rollout + frozen-critic bootstrap + backward pass (and optional critic TD(lambda) Adam loop) into CUDA Graphs via {mod}`embodichain.utils.cuda_graph` (requires CUDA, `update_horizon == segment_length`, `checkpoint_replay=True`, 1-D `Box` observations, and `adversarial_dr` disabled; checkpoints remain interchangeable with eager `segmented`). |
 | `checkpointed_bptt` (`checkpointed`) | Two-pass exact full-horizon BPTT: a no-grad forward sweep storing block boundaries, followed by reverse-order differentiable replay. | Requires {class}`~embodichain.learning.rl.env.CheckpointedDifferentiableEnvProtocol` (and `_supports_replay = True` on Scene tasks). Caps graph/tape memory at `O(segment_length)` while matching `complete` gradients. |
 | `adaptive_truncated_bptt` (`ahac`) | Online event/contact cutting plus closed-loop horizon control between `min_segment_length` and `segment_length`. | Continuous `same_step` trajectories. Cuts immediately on truthy `cut_info_key` or `contact_metric_key` exceeding `contact_threshold` (or non-finite), and shrinks the active cap after skipped updates, non-finite adjoints, or excessive clipping. Paired with `apg_actor_critic`, this yields AHAC. |

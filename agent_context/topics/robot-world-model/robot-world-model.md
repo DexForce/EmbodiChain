@@ -86,7 +86,7 @@ a held-out split support independent evaluation.
 Carry the resolved corpus alongside the gym configuration. Independent evaluation verifies both motion identities and the saved candidate and split fingerprint before scoring without LAFAN1 anchors. Group results by `MotionSplit.sources`.
 
 `embodichain.extensions.models.policy.motion_tracking` owns the goal encoder/decoder actor
-and scalar critic. The official task's `tracking/motion_model.py` composes shared
+and scalar or histogram critic. The official task's `tracking/motion_model.py` composes shared
 FK, reference queries and reward/continuation rules into a tensor-only environment.
 Replay starts include clean history, previous actions, physical context and frame
 progress. Clip suffixes use validity masks; a complete horizon retains gradients
@@ -101,7 +101,11 @@ See [differentiable environments](../differentiable-env/differentiable-env.md).
 G1, H1 and RP1 use `MotionTrackingTask.goals` during collection and imagination.
 With `env.extensions.motion_tracking.reference_displacement` enabled (default),
 the actor sees future displacements in the current reference frame and
-orientations relative to the robot. Only the critic goal uses measured XYZ.
+orientations relative to the robot. A heading preview expresses both in the
+reference heading frame. Only the critic goal uses measured XYZ. For
+`actor_body_errors`, `MotionTrackingTask.actor_features` derives local
+link errors from measured history and the first preview frame. Keep clean
+world-model features separate, including when batching both FK calls.
 Self-contained checkpoints bind the policy to the observation settings and
 deployment. Training and evaluation require the saved identity, configuration
 and policy. Under `env.extensions.motion_tracking.task`, `future_offsets` and
@@ -122,7 +126,7 @@ an absolute policy update request to a physical collection target.
 `_training/session.py::TrackingSession` binds the measured and imagined
 environments to the same task, reference and world model. Its
 `TrackingCollector` publishes pre-reset successors. `TrackingCheckpoints` maps
-learner-owned recovery state to schema 8 and validates the corpus, optimizer
+learner-owned state to schema 8 or 9 and validates the corpus, optimizer
 groups, counters and RNGs before loading. A relocated corpus retains its digest
 and ordered clips. Preserve the imported model's source identities separately
 when checking held-out data.
@@ -131,7 +135,7 @@ applies the method's model, mirroring, window selection, optimizer and decay
 rules. All deployments honor profile `absolute_joints` unless full reference
 residuals are enabled. `_storage/identity.py` binds controls to the robot.
 `_storage/checkpoint.py` persists the resolved deployment. `evaluation/runner.py`
-loads schema 8 artifacts and records the training identity for curve comparisons.
+loads either format and records the training identity for curve comparisons.
 `evaluation/physical.py` collects the same pre-reset successors for task and
 contact scoring. `evaluation/protocol.py` reads the optional contact score, library
 counts and anchor path from `env.extensions.motion_evaluation` independently
@@ -143,9 +147,6 @@ the physical evaluator and PPO instantiate the task. The evaluator detects signe
 `evaluation/protocol.py::signed_turn_windows`.
 `learning.dynamics.OnlineModelBasedLoop` binds the tracking callbacks to
 `OnlineModelBasedSchedule`. Only the schedule consumes fractional credit.
-The fixed presets preserve schema 8 schedule keys. For custom schedules use
-the cycle and batch coordinates for refresh timing and supply cumulative
-elapsed seconds when a timed switch is active.
 `_training/learning/online.py` applies the task's normalization cadence,
 calls `RWMFitter`, freezes the world during `DifferentiableTrainer.update_once()`
 and averages successful actor updates. Muon and EMA live in `learning.optim`. For CUDA fitting, `workflow.execution.fit_cuda_graph` selects
@@ -154,13 +155,21 @@ and parameter gradients with `CUDAGraphCallable`. Capture uses its own cuBLAS
 workspace because compiled policy recording can release eager workspaces
 between model updates. The supervised learner
 still owns clipping, finite checks and optimizer steps. Graph buffers are
-process-local and reset on restore. See the [model-based training guide](../../../docs/source/overview/rl/model_based.md#cuda-graph-replay-for-online-world-model-fitting).
+process-local and reset on restore. With `compile_mode: null`,
+`actor_geometry: batched` scores structured-model trajectories together.
+`policy_cuda_graph` captures imagination and actor backward in
+`learning/rl/bptt.py` and critic minibatches in `apg_actor_critic.py`.
+Keep start sampling and finite checks outside capture. Rebuild the graph
+when `MotionModelEnv.prepare_differentiable_rollout` changes the horizon or
+batch size. Resume uses the saved rollout index.
+See the [model-based training guide](../../../docs/source/overview/rl/model_based.md#cuda-graph-replay-for-online-world-model-fitting).
 
 `_training/loop.py` controls durable publication and evaluation order.
 `_storage/metadata.py` owns run metrics. `_storage/checkpoint.py` maps the
 participating learners, sampler, schedule, EMA and named RNG streams to
-schema 8. Ignore corpus path changes only when comparing verified identities.
-Keep both locators on disk for older corpus readers. Normalize pre-corpus
+schema 8 for fixed presets. Active curriculum, actor starts or snapshot
+history require schema 9. Ignore corpus path changes only when comparing
+verified identities. Keep both locators on disk for older readers. Normalize pre-corpus
 schema 8 metadata at the checkpoint boundary using the saved task path
 and original sampler defaults. Default evaluation checks the saved motion
 digest and clip order for both standalone archives and corpus runs.
@@ -180,14 +189,20 @@ Use `embodichain train-rl --config <recipe> --gym-config <deployment>`.
 The full recipe enables `workflow.execution.compile_mode: reduce-overhead` for the actor, complete
 WM objective, tensor-only model transition and reference-window FK. Sampling and episode bookkeeping
 remain outside compiled regions. `compute/kinematics/matrix.py` shares fused compiled FP32/FP64 small-matrix
-products across FK, model integration and task features; eager calls retain Torch
-matrix kernels. Tracking orientation error computes the squared shortest angle
+products across FK, model integration and task features. The tracking environment
+and kinematic world model opt into Warp for supported eager FP32 CUDA trees.
+The general tree defaults to Torch. Preserve the fallback for unsupported
+joints, batches, compilation and higher derivatives. Tracking orientation error computes the squared shortest angle
 directly from rotation trace and antisymmetric entries. The model environment has
 no auto-reset and supplies next observations without a redundant terminal copy. Actor compilation
 uses `nn.Module.compile`, preserving parameter ownership and checkpoint keys.
-Physical collection starts its own CUDA graph step before copying measured data
-into Replay. Partial-reset features use dynamic compilation without CUDA graph
-capture; full-batch task analytics retain the selected compilation mode.
+Ordinary partial resets use dynamic compilation when requested. With
+`masked_reset`, tracking captures deterministic transition math and common
+reset sizes before collection. Keep simulator writes and sampling outside
+those graphs. Replay can omit Gym-only copies, but pre-reset states and
+public observations must outlive the next replay. `TrackingSession.update`
+opts into `model.first_order_updates()` for structured integration and
+contact kernels. Leave higher-order computations outside that scope.
 Baseline motion recipes use fused Adam on CUDA and ordinary Adam on CPU.
 `_components.py` owns the typed `workflow.method` and `workflow.execution`
 defaults and component checks. `_config.py` merges preset and recipe overrides.
@@ -208,13 +223,29 @@ selects usable windows before reflection with one optional capture path.
 cuBLAS workspaces from `utils.cuda_graph.CUDAGraphCallable`. The `evaluation_weights` function in
 `_storage/checkpoint.py` selects the evaluation actor and buffers. Both evaluators use
 `_storage/checkpoint.py:load_evaluation_state`. EMA follows successful
-projected actor updates. Collection uses live weights. For paired ablations,
+projected actor updates. Ordinary collection uses live weights. Exam and screening actors are explicit. For paired ablations,
 `session.py` isolates policy initialization, replay starts and exploration.
 Restore those random streams with the training state.
 The task applies the reference residual once, during conversion to joint
 setpoints. Observation history uses the reference frame at each recorded
-time. Reset friction and bias independently of the per-world torso offset.
-Full checkpoints include EMA state when enabled.
+time. The `blinkmimic` preset selects BlinkMimic 2 and fixes friction
+and torso offset per world. Encoder bias still resets per episode.
+Full checkpoints include EMA state when enabled. `evaluate.py` and `screen.py`
+can select `--actor live|ema` from a full checkpoint. Match the reported
+source as well as the file digest.
+
+`_training/collector.py` selects actors by physical role. `practice.py`
+schedules screening and snapshot capture. `_storage/schema.py` translates
+older checkpoints. Save the full execution recipe in `configs/train.json`.
+Under `_curriculum/`, `core.py` binds roles and deadlines on reset,
+`risk.py` indexes events for `review.py` and `exam.py` assigns exam worlds.
+Record the pre-reset role in replay. Cut histories on role changes and
+refill on the first exam switch. `_training/learning/starts.py` mixes
+measured starts with the nominal EMA stream from `deployment.py`, using
+the batch and horizon selected by the model environment.
+Train the world model on measured transitions. Keep the imagined stance
+bonus out of physical scoring and held-out outcomes out of training.
+See the [curriculum guide](../../../examples/learning/motion_tracking/curricula.md).
 See the [G1 preset guide](../../../examples/learning/motion_tracking/README.md#compact-tracking).
 The differentiable trainer releases consumed rollout snapshots after gradient
 accumulation and normalization updates, before the next collection or Critic fit.
@@ -264,7 +295,7 @@ a local ten-frame window. See `h1_onnx.py` for joint order and memory handling.
 `RobotMarkers` and `SimulationManager.sync_render_state()` for FastRT playback
 without physics steps. The visualization interfaces are supplied by #833.
 
-The model-based schedule owns learning order and update credit; device replay
-owns measured episode sequences. The
+Use `scripts/benchmark/learning/motion_tracking.py` to profile a fresh run
+from its resolved recipe. The
 [G1 workflow guide](../../../examples/learning/motion_tracking/README.md#train-from-scratch)
 defines padding, masks and controls.

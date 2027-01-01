@@ -19,7 +19,8 @@
 from __future__ import annotations
 
 from contextlib import AbstractContextManager, contextmanager
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
+import math
 import time
 from typing import Any, Iterator
 
@@ -32,12 +33,14 @@ from embodichain.learning.rl.bptt import (
     EpisodeBoundaryMode,
 )
 from embodichain.learning.rl.collector import DifferentiableRollout
+from embodichain.learning.rl.gradients import BatchedGradientNormStats
 from embodichain.learning.rl.utils import (
     OptimizerCfg,
     build_optimizer,
     coerce_optimizer_cfg,
 )
 from embodichain.utils import configclass
+from embodichain.utils.cuda_graph import CUDAGraphCallable
 from .apg import APG, APGCfg
 
 __all__ = ["APGActorCritic", "APGActorCriticCfg", "differentiable_lambda_returns"]
@@ -91,6 +94,8 @@ class APGActorCriticCfg(APGCfg):
     ``normalize_return`` divides the actor objective by the collected horizon.
     Critic targets retain unscaled discounted reward units. Critic normalization
     statistics can be updated after actor backpropagation, before forming targets.
+    Set ``value_upper_bound`` to a known upper bound on the discounted return
+    to cap bootstraps and lambda targets. Critic regression uses raw predictions.
     """
 
     critic_optimizer: OptimizerCfg = OptimizerCfg(learning_rate=2e-4)
@@ -100,6 +105,7 @@ class APGActorCriticCfg(APGCfg):
     actor_grad_value_clip: float = 0.0
     normalize_return: bool = True
     update_critic_normalization: bool = False
+    value_upper_bound: float | None = None
 
 
 @dataclass
@@ -114,6 +120,14 @@ class _CriticBatch:
     chunk_index: int = 0
 
 
+@dataclass
+class _ActorBackward:
+    metrics: torch.Tensor
+    gradients: tuple[torch.Tensor | None, ...]
+    batch: _CriticBatch
+    stats: BatchedGradientNormStats | None
+
+
 class APGActorCritic(APG):
     """Optimize an actor through rewards and a frozen terminal-value function.
 
@@ -121,6 +135,10 @@ class APGActorCritic(APG):
     and ``get_value(TensorDict)``. Each segment bootstraps its final successor;
     complete rollouts ignore rows after their first episode boundary. Critic
     fitting uses detached inputs, lambda targets and soft-survival weights.
+    An optional differentiable ``info["actor_cost"]`` is subtracted only inside
+    the actor horizon.
+    A policy exposing ``value_logits`` and a ``critic_criterion(logits, target)``
+    can fit a distribution while retaining scalar bootstrapped values.
     """
 
     supports_transition_weights = True
@@ -143,6 +161,11 @@ class APGActorCritic(APG):
             raise ValueError("Critic epochs and minibatches must be positive.")
         if cfg.critic_max_grad_norm <= 0 or cfg.actor_grad_value_clip < 0:
             raise ValueError("Invalid actor or critic gradient clipping limit.")
+        if cfg.value_upper_bound is not None and (
+            type(cfg.value_upper_bound) not in (int, float)
+            or not math.isfinite(cfg.value_upper_bound)
+        ):
+            raise ValueError("value_upper_bound must be finite or None.")
         if cfg.update_critic_normalization and not callable(
             getattr(policy, "update_critic_normalization", None)
         ):
@@ -153,6 +176,13 @@ class APGActorCritic(APG):
             self._critic_parameters, cfg.critic_optimizer
         )
         self._critic_batches: list[_CriticBatch] = []
+        self._target_graph: CUDAGraphCallable | None = None
+        self._graph_shape: tuple[torch.Size, int] | None = None
+        self._critic_graph: CUDAGraphCallable | None = None
+        self.critic_graph_status = "not_run"
+
+    def __getstate__(self) -> dict[str, Any]:
+        return {**vars(self), "_target_graph": None, "_critic_graph": None}
 
     def _optimization_parameters(self) -> tuple[torch.nn.Parameter, ...]:
         return self._actor_parameters
@@ -182,17 +212,24 @@ class APGActorCritic(APG):
             for parameter, flag in zip(self._critic_parameters, flags):
                 parameter.requires_grad_(flag)
 
-    def _value(self, observation: torch.Tensor) -> torch.Tensor:
+    def _critic_output(self, observation: torch.Tensor) -> TensorDict:
         fields = TensorDict(
             {"obs": observation, "critic_obs": observation},
             batch_size=observation.shape[:-1],
         )
-        return self.policy.get_value(fields)["value"]
+        return self.policy.get_value(fields)
+
+    def _value(self, observation: torch.Tensor) -> torch.Tensor:
+        value = self._critic_output(observation)["value"]
+        if self.cfg.value_upper_bound is not None:
+            return value.clamp_max(self.cfg.value_upper_bound)
+        return value
 
     def begin_update(self) -> None:
         super().begin_update()
         self.critic_optimizer.zero_grad(set_to_none=True)
         self._critic_batches = []
+        self._graph_update = False
 
     def accumulate_complete_rollout(
         self,
@@ -220,6 +257,22 @@ class APGActorCritic(APG):
         in-chunk ``done`` events stop accumulation (Full BPTT) or restart
         weights and discounting (Truncated BPTT / SHAC).
         """
+        self._accumulate_chunk(chunk, fixed_horizon=False)
+
+    def fixed_backward(self, rollout: DifferentiableRollout) -> _ActorBackward:
+        """Compute one fixed-horizon tensor payload without advancing host counters."""
+        result = self._accumulate_chunk(
+            DifferentiableRolloutChunk(
+                rollout, episode_boundary=EpisodeBoundaryMode.STOP
+            ),
+            fixed_horizon=True,
+        )
+        assert result is not None
+        return result
+
+    def _accumulate_chunk(
+        self, chunk: DifferentiableRolloutChunk, *, fixed_horizon: bool
+    ) -> _ActorBackward | None:
         if not self._update_active:
             raise RuntimeError("Call begin_update() before accumulating a rollout.")
         if chunk.terminal_value is not None:
@@ -235,7 +288,6 @@ class APGActorCritic(APG):
                 f"Unsupported episode boundary mode: {chunk.episode_boundary!r}."
             )
         rollout = chunk.rollout
-        objective_scale = chunk.objective_scale
         accumulation_scale = chunk.accumulation_scale
         stop_on_done = chunk.episode_boundary is EpisodeBoundaryMode.STOP
         if not rollout.num_steps or accumulation_scale <= 0:
@@ -249,7 +301,11 @@ class APGActorCritic(APG):
             for step in transitions
             if step.terminal_critic_observation is None
         ]
-        if missing_terminal and bool(torch.stack(missing_terminal).any()):
+        if (
+            not fixed_horizon
+            and missing_terminal
+            and bool(torch.stack(missing_terminal).any())
+        ):
             raise ValueError(
                 "Truncation requires a pre-reset terminal_critic_observation."
             )
@@ -297,40 +353,22 @@ class APGActorCritic(APG):
         done = torch.stack([step.done for step in transitions])
         continuation = soft * (~terminated).to(soft) * next_valid
         rewards = rewards * next_valid
-        scale = torch.as_tensor(
-            objective_scale, device=rewards.device, dtype=rewards.dtype
-        ).detach()
-        if (
-            scale.ndim > 1
-            or (scale.ndim == 1 and scale.shape != ones.shape)
-            or not bool(torch.isfinite(scale).all())
-        ):
-            raise ValueError(
-                "objective_scale must be finite and scalar or one value per environment."
-            )
+        scale = self._validate_objective_scale(chunk.objective_scale, ones)
         with self._frozen_critic():
-            # Only episode boundaries and (when enabled) the final step
-            # bootstrap the actor. Other successor values enter detached critic
-            # targets in finish_update().
-            if chunk.bootstrap_terminal:
-                if not bool(done[:-1].any()):
-                    values = torch.cat(
-                        (
-                            torch.zeros_like(rewards[:-1]),
-                            self._value(successors[-1])[None],
-                        )
-                    )
-                else:
-                    bootstrap = done.clone()
-                    bootstrap[-1] = True
-                    values = torch.zeros_like(rewards).masked_scatter(
-                        bootstrap, self._value(torch.stack(successors)[bootstrap])
-                    )
-            elif not bool(done.any()):
-                values = torch.zeros_like(rewards)
-            else:
-                values = torch.zeros_like(rewards).masked_scatter(
-                    done, self._value(torch.stack(successors)[done])
+            # Complete windows need just the last bootstrap. Streaming windows
+            # scatter any additional episode boundaries into the same sequence.
+            bootstraps: list[torch.Tensor | None] = [None] * rollout.num_steps
+            if chunk.bootstrap_terminal and (
+                fixed_horizon or not bool(done[:-1].any())
+            ):
+                bootstraps[-1] = self._value(successors[-1])
+            elif chunk.bootstrap_terminal or bool(done.any()):
+                mask = done.clone()
+                if chunk.bootstrap_terminal:
+                    mask[-1] = True
+                values = self._value(torch.stack(successors)[mask])
+                bootstraps = list(
+                    torch.zeros_like(rewards).masked_scatter(mask, values).unbind()
                 )
             returns, entropy = torch.zeros_like(ones), torch.zeros_like(ones)
             weight = (
@@ -344,29 +382,32 @@ class APGActorCritic(APG):
                 else chunk.initial_discount.to(dtype=ones.dtype, device=ones.device)
             )
             critic_weights = []
+            reward_steps = rewards.unbind()
+            continuation_steps = continuation.unbind()
             for index, step in enumerate(transitions):
                 weight = weight * valid[index]
                 critic_weights.append(weight.detach())
-                returns = returns + discount * weight * rewards[index]
+                reward = reward_steps[index]
+                cost = step.info.get("actor_cost")
+                if cost is not None:
+                    if cost.shape != reward.shape:
+                        raise ValueError("Actor cost and reward shapes must match.")
+                    reward = reward - cost * next_valid[index]
+                returns = returns + discount * weight * reward
                 if "entropy" in step.policy_output.keys():
                     entropy = (
                         entropy + discount * weight * step.policy_output["entropy"]
                     )
-                boundary = (
-                    step.done
-                    if index + 1 < rollout.num_steps or not chunk.bootstrap_terminal
-                    else torch.ones_like(step.done)
-                )
-                returns = (
-                    returns
-                    + discount
-                    * self.cfg.gamma
-                    * weight
-                    * continuation[index]
-                    * boundary
-                    * values[index]
-                )
-                weight = weight * continuation[index]
+                if bootstraps[index] is not None:
+                    returns = (
+                        returns
+                        + discount
+                        * self.cfg.gamma
+                        * weight
+                        * continuation_steps[index]
+                        * bootstraps[index]
+                    )
+                weight = weight * continuation_steps[index]
                 discount = discount * self.cfg.gamma
                 if stop_on_done:
                     weight = weight * (~step.done)
@@ -381,8 +422,10 @@ class APGActorCritic(APG):
             if horizon <= 0:
                 raise ValueError("return_horizon must be positive.")
             divisor = horizon if self.cfg.normalize_return else 1
-            objective = (returns * scale).mean() / divisor
-            entropy = (entropy * scale).mean() / divisor
+            if scale is not None:
+                returns, entropy = returns * scale, entropy * scale
+            objective = returns.mean() / divisor
+            entropy = entropy.mean() / divisor
             loss = (-objective - self.cfg.ent_coef * entropy) * accumulation_scale
             backward_loss = (
                 loss if chunk.boundary_loss is None else loss + chunk.boundary_loss
@@ -403,22 +446,44 @@ class APGActorCritic(APG):
                         ).detach(),
                     ),
                 )
-            self._critic_batches.append(
-                _CriticBatch(
-                    inputs.detach(),
-                    critic_successors,
-                    rewards.detach(),
-                    continuation.detach(),
-                    done,
-                    torch.stack(critic_weights),
-                    sequence_id=chunk.critic_sequence_id,
-                    chunk_index=chunk.critic_chunk_index,
-                )
+            batch = _CriticBatch(
+                inputs,
+                critic_successors,
+                rewards.detach(),
+                continuation.detach(),
+                done,
+                torch.stack(critic_weights),
+                sequence_id=chunk.critic_sequence_id,
+                chunk_index=chunk.critic_chunk_index,
             )
             if rollout.action_gradient_stats is not None:
                 rollout.action_gradient_stats.row_loss_scale = float(
                     accumulation_scale
                 ) / float(returns.numel() * divisor)
+            if fixed_horizon:
+                # begin_update cleared .grad to None. Capture both autograd
+                # writes and the row-wise action-adjoint hooks. Validate the
+                # no-reset contract at the first host boundary on every replay.
+                backward_loss.backward()
+                gradients = tuple(p.grad for p in self._actor_parameters)
+                finite = torch.stack(
+                    [torch.isfinite(backward_loss.detach())]
+                    + [torch.isfinite(g).all() for g in gradients if g is not None]
+                ).all()
+                metrics = torch.stack(
+                    (
+                        backward_loss.detach(),
+                        logged_objective.detach(),
+                        logged_entropy.detach(),
+                        logged_loss.detach(),
+                        finite,
+                        done.any(),
+                    )
+                )
+                return _ActorBackward(
+                    metrics, gradients, batch, rollout.action_gradient_stats
+                )
+            self._critic_batches.append(batch)
             self._accumulate_loss(
                 rollout,
                 loss=backward_loss,
@@ -427,11 +492,47 @@ class APGActorCritic(APG):
                 logged_loss=logged_loss,
                 boundary_adjoints=boundary_adjoints,
             )
+            return None
+
+    def accept_fixed_backward(self, result: _ActorBackward, steps: int) -> None:
+        """Publish the completed backward pass exactly once before the optimizer step."""
+        # Python side effects do not replay. Rebind the static gradients and
+        # publish only this iteration's counters before normal optimizer checks.
+        (
+            loss,
+            self._objective_total,
+            self._entropy_total,
+            self._loss_total,
+            finite,
+            done,
+        ) = result.metrics.tolist()
+        if done:
+            raise ValueError(
+                "Fixed-horizon CUDA Graph rollouts cannot emit episode ends."
+            )
+        self._num_accumulated_steps = steps
+        if result.stats is not None:
+            self._action_gradient_stats.append(result.stats)
+        if not math.isfinite(loss) or not finite:
+            if not self.cfg.skip_nonfinite_updates:
+                detail = "loss" if not math.isfinite(loss) else "policy gradient"
+                raise FloatingPointError(f"APG produced a non-finite {detail}.")
+            self._update_valid = False
+            self.optimizer.zero_grad(set_to_none=True)
+            return
+        for p, grad in zip(self._actor_parameters, result.gradients, strict=True):
+            p.grad = grad
+        # finish_update releases each field as it goes. Keep the captured
+        # object's tensor bindings intact for the next replay.
+        self._critic_batches.append(replace(result.batch))
+        self._graph_update = True
 
     def finish_update(self) -> dict[str, float]:
         """Apply the actor update, then regress the critic on detached targets."""
         metrics = super().finish_update()
+        self.critic_graph_status = "eager"
         if metrics["skipped_update"]:
+            self.critic_graph_status = "not_run"
             self._critic_batches = []
             metrics["critic_seconds"] = 0.0
             return metrics
@@ -460,16 +561,20 @@ class APGActorCritic(APG):
             if samples.shape[0]:
                 self.policy.update_critic_normalization(samples)
             del samples
+        if self._graph_update:
+            self._prepare_critic_graphs(sequences[0][0].successors.shape)
+        compute = self._target_graph if self._graph_update else self._single_targets
         with torch.no_grad(), self._frozen_critic():
             target_parts = []
             for parts in sequences:
                 if len(parts) == 1:
                     part = parts[0]
-                    next_values = self._value(part.successors)
+                    target_parts.append(
+                        compute(
+                            part.successors, part.rewards, part.continuation, part.done
+                        )
+                    )
                     part.successors = None  # type: ignore[assignment]
-                    seq_rewards = part.rewards
-                    seq_continuation = part.continuation
-                    seq_done = part.done
                 else:
                     value_chunks = []
                     for part in parts:
@@ -480,16 +585,16 @@ class APGActorCritic(APG):
                     seq_rewards = torch.cat([p.rewards for p in parts], dim=0)
                     seq_continuation = torch.cat([p.continuation for p in parts], dim=0)
                     seq_done = torch.cat([p.done for p in parts], dim=0)
-                target_parts.append(
-                    differentiable_lambda_returns(
-                        seq_rewards,
-                        next_values,
-                        seq_continuation,
-                        seq_done,
-                        gamma=self.cfg.gamma,
-                        gae_lambda=self.cfg.gae_lambda,
-                    ).flatten()
-                )
+                    target_parts.append(
+                        differentiable_lambda_returns(
+                            seq_rewards,
+                            next_values,
+                            seq_continuation,
+                            seq_done,
+                            gamma=self.cfg.gamma,
+                            gae_lambda=self.cfg.gae_lambda,
+                        ).flatten()
+                    )
                 for part in parts:
                     part.rewards = None  # type: ignore[assignment]
                     part.continuation = None  # type: ignore[assignment]
@@ -500,53 +605,60 @@ class APGActorCritic(APG):
                 else torch.cat(target_parts, dim=0)
             )
             del target_parts
-        weight_parts = []
-        active_input_parts = []
-        for parts in sequences:
-            for part in parts:
-                flat_w = part.weights.flatten()
-                weight_parts.append(flat_w)
-                active_input_parts.append(part.inputs.flatten(0, 1)[flat_w > 0])
-                part.inputs = None  # type: ignore[assignment]
-                part.weights = None  # type: ignore[assignment]
+            if self.cfg.value_upper_bound is not None:
+                targets.clamp_max_(self.cfg.value_upper_bound)
+        # The complete path can gather the shuffled rows directly. Discard
+        # inactive rows per chunk before concatenating longer trajectories.
+        single = len(sequences) == 1 and len(sequences[0]) == 1
+        if single:
+            inputs = sequences[0][0].inputs.flatten(0, 1)
+            weights = sequences[0][0].weights.flatten()
+        else:
+            weight_parts, active_input_parts = [], []
+            for parts in sequences:
+                for part in parts:
+                    flat_w = part.weights.flatten()
+                    weight_parts.append(flat_w)
+                    active_input_parts.append(part.inputs.flatten(0, 1)[flat_w > 0])
+                    part.inputs = None  # type: ignore[assignment]
+                    part.weights = None  # type: ignore[assignment]
+            weights = torch.cat(weight_parts, dim=0)
+            inputs = torch.cat(active_input_parts, dim=0)
+            del weight_parts, active_input_parts
         del sequences
-        weights = (
-            weight_parts[0]
-            if len(weight_parts) == 1
-            else torch.cat(weight_parts, dim=0)
-        )
-        del weight_parts
         # Empty-weight rows must not create Adam steps: momentum can update
         # parameters even when the current minibatch gradient is zero.
-        target_mean, weight_mean = float(targets.mean()), float(weights.mean())
-        active = weights > 0
-        inputs = (
-            active_input_parts[0]
-            if len(active_input_parts) == 1
-            else torch.cat(active_input_parts, dim=0)
-        )
-        del active_input_parts
-        targets, weights = targets[active], weights[active]
+        target_mean, weight_mean = targets.mean(), weights.mean()
+        active = (weights > 0).nonzero().flatten()
+        count = active.numel()
+        if not single:
+            targets, weights = targets[active], weights[active]
         totals = inputs.new_zeros(3)
         updates = 0
-        for _ in range(self.cfg.critic_epochs if inputs.shape[0] else 0):
-            indices = torch.randperm(inputs.shape[0], device=inputs.device)
-            for batch in indices.tensor_split(
-                min(self.cfg.critic_minibatches, inputs.shape[0])
-            ):
-                predictions = self._value(inputs[batch])
-                loss = (
-                    (predictions - targets[batch]).square() * weights[batch]
-                ).sum() / weights[batch].sum().clamp_min(1.0)
+        graph = self._critic_graph if self._graph_update and count else None
+        # Pad only after selecting active rows. Splits and Adam step counts
+        # still depend exclusively on real samples.
+        capacity = math.ceil(weights.numel() / self.cfg.critic_minibatches)
+        splits = min(self.cfg.critic_minibatches, count)
+        for _ in range(self.cfg.critic_epochs if count else 0):
+            indices = torch.randperm(count, device=inputs.device)
+            if single:
+                indices = active[indices]
+            for batch in indices.tensor_split(splits):
                 self.critic_optimizer.zero_grad(set_to_none=True)
-                loss.backward()
-                norm = torch.nn.utils.clip_grad_norm_(
-                    self._critic_parameters, self.cfg.critic_max_grad_norm
-                )
-                if bool(torch.isfinite(loss) & torch.isfinite(norm)):
+                x, y, w = inputs[batch], targets[batch], weights[batch]
+                if graph is not None and (extra := capacity - batch.numel()):
+                    x = torch.nn.functional.pad(x, (0, 0, 0, extra))
+                    y = torch.nn.functional.pad(y, (0, extra))
+                    w = torch.nn.functional.pad(w, (0, extra))
+                loss, norm, finite, grads = (graph or self._critic_backward)(x, y, w)
+                if graph is not None and graph.is_captured:
+                    for p, grad in zip(self._critic_parameters, grads, strict=True):
+                        p.grad = grad
+                if bool(finite):
                     self.critic_optimizer.step()
-                    totals[0] += loss.detach()
-                    totals[1] += norm.detach()
+                    totals[0] += loss
+                    totals[1] += norm
                     updates += 1
                 else:
                     self.critic_optimizer.zero_grad(set_to_none=True)
@@ -555,16 +667,84 @@ class APGActorCritic(APG):
                         raise FloatingPointError(
                             "APGActorCritic produced non-finite critic gradients."
                         )
+        if self._graph_update:
+            if not self._target_graph.is_captured:
+                self.critic_graph_status = "eager (warming up)"
+            elif graph is not None and graph.is_captured:
+                self.critic_graph_status = "cuda_graph"
+            else:
+                self.critic_graph_status = "cuda_graph (targets only)"
+        total_loss, total_norm, skipped, target_mean, weight_mean = torch.stack(
+            (*totals, target_mean, weight_mean)
+        ).tolist()
         metrics.update(
-            critic_loss=float(totals[0]) / max(updates, 1),
-            critic_grad_norm=float(totals[1]) / max(updates, 1),
+            critic_loss=total_loss / max(updates, 1),
+            critic_grad_norm=total_norm / max(updates, 1),
             critic_updates=float(updates),
-            critic_skipped_updates=float(totals[2]),
+            critic_skipped_updates=skipped,
             critic_target_mean=target_mean,
             critic_weight_mean=weight_mean,
         )
         metrics["critic_seconds"] = time.perf_counter() - critic_started
         return metrics
+
+    def _prepare_critic_graphs(self, shape: torch.Size) -> None:
+        """Recapture both passes when the horizon or minibatch capacity changes."""
+        key = shape, self.cfg.critic_minibatches
+        if self._target_graph is not None and key == self._graph_shape:
+            return
+        options = dict(
+            device=self.device, use_capture_guards=False, isolated_workspace=True
+        )
+        self._target_graph = CUDAGraphCallable(self._single_targets, **options)
+        # Only row-independent critics permit padded minibatches.
+        self._critic_graph = (
+            CUDAGraphCallable(self._critic_backward, **options)
+            if getattr(self.policy, "critic_is_rowwise", False)
+            else None
+        )
+        self._graph_shape = key
+
+    def _single_targets(
+        self,
+        successors: torch.Tensor,
+        rewards: torch.Tensor,
+        continuation: torch.Tensor,
+        done: torch.Tensor,
+    ) -> torch.Tensor:
+        return differentiable_lambda_returns(
+            rewards,
+            self._value(successors),
+            continuation,
+            done,
+            gamma=self.cfg.gamma,
+            gae_lambda=self.cfg.gae_lambda,
+        ).flatten()
+
+    def _critic_backward(
+        self, inputs: torch.Tensor, target: torch.Tensor, weights: torch.Tensor
+    ) -> tuple[
+        torch.Tensor, torch.Tensor, torch.Tensor, tuple[torch.Tensor | None, ...]
+    ]:
+        # Regression needs raw predictions even above the bootstrap bound.
+        output = self._critic_output(inputs)
+        criterion = getattr(self.policy, "critic_criterion", None)
+        if criterion is not None:
+            error = criterion(output["value_logits"], target)
+        else:
+            error = (output["value"] - target).square()
+        loss = (error * weights).sum() / weights.sum().clamp_min(1.0)
+        loss.backward()
+        norm = torch.nn.utils.clip_grad_norm_(
+            self._critic_parameters, self.cfg.critic_max_grad_norm
+        )
+        finite = torch.isfinite(loss) & torch.isfinite(norm)
+        return (
+            loss.detach(),
+            norm.detach(),
+            finite,
+            tuple(p.grad for p in self._critic_parameters),
+        )
 
     def _ordered_critic_sequences(self) -> list[list[_CriticBatch]]:
         """Group reverse-replayed chunks by sequence id in chronological order."""
@@ -620,3 +800,6 @@ class APGActorCritic(APG):
     def _load_state_dict(self, state: dict[str, Any], *, resume_scheduler: str) -> None:
         super()._load_state_dict(state, resume_scheduler=resume_scheduler)
         self.critic_optimizer.load_state_dict(state["critic_optimizer"])
+        self._target_graph = None
+        self._critic_graph = None
+        self.critic_graph_status = "not_run"

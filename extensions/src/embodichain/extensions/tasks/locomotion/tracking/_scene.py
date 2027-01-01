@@ -56,6 +56,8 @@ def configure_scene(
             raise ValueError("A calibrated tracking surface requires a floor object")
         floor.attrs = RigidBodyPhysicsCfg.from_dict(profile.floor)
     robot = cfg.robot
+    if options.enable_self_collision:
+        robot.root_props.self_collision_enabled = True
     robot.init_qpos = list(profile.rest)
     robot.build_pk_chain = False
     robot.init_qpos_joint_names = list(profile.joint_names)

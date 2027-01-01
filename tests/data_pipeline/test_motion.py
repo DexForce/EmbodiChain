@@ -52,6 +52,37 @@ def test_scalar_and_batch_queries_own_storage():
     assert library.frame(torch.tensor([0]))["q"][0, 0] == 0
 
 
+def test_compact_bank_preserves_source_identity_and_fp32_queries(tmp_path):
+    pos, vel = data()
+    pos[:, 0] += 1000.125
+    pos[:, 3:7] = [0.7, -0.2, 0, 0.5]
+    pos[:, 7] = 0.123456
+    vel[:] = 0.987654
+    full = MotionLibrary(pos, vel, [3, 2], ["a", "b"], ["hinge"], 50)
+    path = tmp_path / "packed.npz"
+    full.save_npz(path)
+    full = MotionLibrary.from_npz(path, ["hinge"], quaternion_order="xyzw")
+    compact = MotionLibrary.from_npz(
+        path, ["hinge"], quaternion_order="xyzw", compact=True
+    )
+    assert compact.content_digest == full.content_digest
+    frames = torch.tensor([2, 3])
+    expected = full.frame(frames)
+    actual = compact.frame(frames)
+    assert all(x.dtype == torch.float32 for x in actual.values())
+    assert torch.equal(actual["pos"], expected["pos"])
+    torch.testing.assert_close(actual["quat"].norm(dim=-1), torch.ones(2))
+    for key in ("q", "v", "w", "qd"):
+        assert torch.equal(actual[key], expected[key].half().float())
+    np.testing.assert_array_equal(
+        compact.velocities()[[2, 3]], actual["v"][0, 0].item()
+    )
+    np.testing.assert_allclose(compact.positions(), full.positions(), atol=2e-4)
+    vel[-1, -1] = 70000
+    with pytest.raises(ValueError, match="FP16"):
+        MotionLibrary(pos, vel, [3, 2], ["a", "b"], ["hinge"], 50, compact=True)
+
+
 def test_archive_selection_and_explicit_quaternion_order(tmp_path, monkeypatch):
     qpos, qvel = data()
     qpos[:, 3:7] = [1, 0, 0, 0]
@@ -265,7 +296,45 @@ def test_cluster_balancing_and_failure_replay_remain_clip_local():
     restored = MotionStartSampler(library, cfg)
     restored.load_state_dict(sampler.state_dict())
     torch.testing.assert_close(restored.probabilities(), expected)
+    # Skipping returns still applies the same cluster and failure mixture.
+    restored.past.zero_()
+    restored.scores[0] = 1
+    torch.testing.assert_close(restored.probabilities(include_returns=False), expected)
+    restored.sample(12, torch.Generator().manual_seed(2), include_returns=False)
+    assert not restored.past.any()
     with pytest.raises(ValueError, match="statistics"):
         restored.load_state_dict(
             {**sampler.state_dict(), "failures": torch.tensor([float("nan")] * 4)}
         )
+
+
+def test_stored_motion_mapping_preserves_order_crc_and_private_writes(
+    tmp_path, monkeypatch
+):
+    from zipfile import BadZipFile, ZipFile
+    from embodichain.data_pipeline.datasets.motion import archive
+
+    monkeypatch.setattr(archive, "_MMAP_THRESHOLD", 1)
+    path = tmp_path / "bank.npz"
+    pos, vel = data()
+    vel[:, 1] = np.arange(len(vel))
+    fields = dict(
+        qpos=np.asfortranarray(pos), qvel=vel, lengths=[3, 2], names=["a", "b"], fps=50
+    )
+    for save in (np.savez_compressed, np.savez):
+        save(path, **fields)
+        x, y, *_ = archive.read_archive(path, ["hinge"], quaternion_order="xyzw")
+        np.testing.assert_array_equal(x, pos)
+        np.testing.assert_array_equal(y, vel)
+        assert isinstance(y, np.memmap) == (save is np.savez)
+        y[0] = 42
+        with np.load(path) as persisted:
+            np.testing.assert_array_equal(persisted["qvel"], vel)
+
+    with ZipFile(path) as stored, stored.open("qvel.npy") as member:
+        index = stored.fp.tell() + stored.getinfo("qvel.npy").file_size - 1
+    buf = bytearray(path.read_bytes())
+    buf[index] ^= 1
+    path.write_bytes(buf)
+    with pytest.raises(BadZipFile, match="CRC"):
+        archive.read_archive(path, ["hinge"], quaternion_order="xyzw")

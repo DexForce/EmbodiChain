@@ -248,6 +248,7 @@ def test_evaluation_disables_training_events_before_build() -> None:
     options = gym["env"]["extensions"]["motion_tracking"]
     flags = (
         "observation_noise",
+        "compact_motion",
         "adaptive_sampling",
         "domain_randomization",
         "reset_noise",
@@ -255,7 +256,9 @@ def test_evaluation_disables_training_events_before_build() -> None:
         "fixed_clip_assignment",
     )
     options.update(dict.fromkeys(flags, True), compile_mode="reduce-overhead")
+    options["curriculum"] = {"kind": "review"}
     prepare_evaluation(gym)
+    assert options["curriculum"] == {}
     assert all(options[k] is False for k in flags)
     assert options["compile_mode"] is None and gym["max_episode_steps"] > 100000
 
@@ -453,6 +456,168 @@ def test_contact_requires_declared_feet_and_head() -> None:
         contact_reference_task(
             SimpleNamespace(profile=load_tracking_profile("unitree/g1"))
         )
+
+
+def test_catalog_scoring_restores_rows_and_keeps_only_usable_steps(
+    monkeypatch, tmp_path
+):
+    """Exercise a partial last batch, early termination and a drift slab boundary."""
+    from embodichain.data_pipeline.datasets.motion import MotionLibrary
+    from embodichain.extensions.tasks.locomotion.tracking._task import (
+        MotionTrackingTask,
+    )
+
+    names = ("a", "b", "c", "d", "e")
+    lengths = [3, 260, 2, 259, 4]
+    qpos = np.zeros((sum(lengths), 8), np.float32)
+    qpos[:, 6] = 1
+    motion = MotionLibrary(
+        qpos, np.zeros((len(qpos), 7), np.float32), lengths, names, ["joint"], 50
+    )
+    task = SimpleNamespace(
+        dof=1,
+        reward_names=MotionTrackingTask.reward_names,
+        max_step_reward=1,
+        failure_reasons=lambda state, ref: {"height": state["pos"][:, 2] > 0.25},
+        cfg=SimpleNamespace(to_dict=dict),
+    )
+    env = SimpleNamespace(
+        num_envs=2,
+        motion=motion,
+        task=task,
+        rest=torch.zeros(1),
+        step_dt=0.02,
+        device="cpu",
+        cfg=SimpleNamespace(extensions={}),
+        motion_cfg=SimpleNamespace(start_gap=0.0),
+        names=["joint"],
+        profile_key="sliders",
+        profile=SimpleNamespace(tracked_links=[]),
+        ticks=0,
+    )
+
+    def reset(*, seed, options):
+        env.origin = options["motion_frames"]
+        env.i = 0
+        return None, {}
+
+    def step(action):
+        env.ticks += 1
+        env.i += 1
+        state = env.read_state()
+        state["pos"][:, 0] = env.i
+        fail = (env.origin == motion.starts[0]) & (env.i == 1)
+        invalid = (env.origin == motion.starts[4]) & (env.i == 1)
+        state["pos"][fail, 2] = 1
+        tr = dict(
+            state=state,
+            action=action,
+            usable=~invalid,
+            reference_pos=torch.zeros(2, 3),
+            tracking_errors={
+                k: torch.full((2,), float(env.i**2)) for k in task.reward_names[:6]
+            },
+        )
+        return (
+            None,
+            (~invalid).float(),
+            fail | invalid,
+            torch.zeros(2, dtype=torch.bool),
+            {"transition": tr},
+        )
+
+    env.reset, env.step, env.read_state = reset, step, lambda: motion.frame(env.origin)
+    monkeypatch.setattr(
+        physical, "infer_policy_action", lambda *a, **kw: torch.zeros(2, 1)
+    )
+    report = physical.score(env, None)
+    assert env.ticks < 275
+    assert report["metrics"]["foot_slip_proxy_mps"] is None
+    assert report["metrics"]["self_contact_proxy_rate"] is None
+    assert report["metrics"]["worst_1pct_reward"] == 0
+    assert env.task.observe_links is None
+    assert [r["clip"] for r in report["clips"]] == list(names)
+    a, b, c, d, e = report["clips"]
+    assert a["end_reasons"] == ["height"] and a["normalized_return"] == 0.5
+    assert e["end_reasons"] == ["invalid_transition"] and e["measured_steps"] == 0
+    assert b["xy_disp_rmse_5s_m"] == pytest.approx(250.0)
+    assert b["tracking_rmse"]["root_pos"] == pytest.approx(
+        np.sqrt(np.mean(np.arange(1.0, 260) ** 2))
+    )
+    assert c["steps"] == 1 and d["steps"] == 258
+    record = tmp_path / "record.npz"
+    recorded = physical.score(env, None, record=record)
+    assert recorded["clips"] == report["clips"]
+    with np.load(record) as data:
+        np.testing.assert_array_equal(data["active"].sum(axis=0), [2, 260, 2, 259, 1])
+
+
+def test_streamed_contact_proxies_exclude_invalid_and_airborne_feet():
+    from embodichain.compute.kinematics import TreeKinematics
+    from embodichain.extensions.tasks.locomotion.tracking._task import (
+        MotionTrackingTask,
+    )
+    from embodichain.extensions.tasks.locomotion.tracking.evaluation.metrics import (
+        ContactProxies,
+        summary,
+    )
+
+    links = ("left", "right")
+    joints = "".join(
+        f'<link name="{k}"/><joint name="{k}" type="prismatic">'
+        f'<parent link="base"/><child link="{k}"/><axis xyz="0 1 0"/>'
+        '<limit lower="-1" upper="1"/></joint>'
+        for k in links
+    )
+    kin = TreeKinematics(
+        f'<robot name="feet"><link name="base"/>{joints}</robot>', links
+    )
+    rest = torch.zeros(2)
+    task = MotionTrackingTask(
+        kin, rest, torch.ones(2), kin.position_limits, torch.ones(2), links
+    )
+    profile = SimpleNamespace(
+        tracked_links=links, clearance={k + "_leg": [(k, k, 0.05)] for k in links}
+    )
+    proxies = ContactProxies(
+        SimpleNamespace(
+            profile=profile, kin=kin, task=task, rest=rest, num_envs=2, device="cpu"
+        )
+    )
+    task.observe_links = proxies.observe
+    state = dict(
+        pos=torch.tensor([[0.0, 0.0, 0.05], [0.0, 0.0, 0.07]]),
+        rot=torch.eye(3).repeat(2, 1, 1),
+        v=torch.zeros(2, 3),
+        w=torch.zeros(2, 3),
+        q=torch.tensor([[0.0, 0.05], [0.0, 0.2]]),
+        qd=torch.tensor([[0.3, -0.5], [1.0, 1.0]]),
+    )
+    zeros = torch.zeros(2, 2)
+
+    def step(mask):
+        future = {k: v[:, None] for k, v in state.items()}
+        task.analytics(state, state, future, zeros, zeros, zeros)
+        proxies.add(torch.tensor(mask))
+
+    step([True, True])
+    state["qd"].fill_(9.0)
+    state["q"][:, 1] = 0.2
+    step([False, True])
+    a, b = proxies.finish([1, 2])
+    assert a["foot_support_proxy_samples"] == 2
+    assert a["foot_slip_proxy_mps"] == pytest.approx(0.4)
+    assert a["self_contact_proxy_rate"] == 1.0
+    assert b["foot_slip_proxy_mps"] is None and b["self_contact_proxy_rate"] == 0
+    # Macro averages give equal clip weights. The worst 1% rounds up.
+    base = dict(complete=False, coverage=0.1, normalized_return=1.0)
+    rows = [{**base, **b} for _ in range(99)]
+    metrics = summary(
+        rows + [{**base, **a, "normalized_return": v} for v in (-0.1, 0.3)], invalid=0
+    )
+    assert metrics["worst_1pct_reward"] == pytest.approx(0.1)
+    assert metrics["foot_slip_proxy_mps_count"] == 2
+    assert metrics["self_contact_proxy_rate"] == pytest.approx(2 / 101)
 
 
 def test_usable_terminal_successor_is_measured_but_does_not_complete() -> None:

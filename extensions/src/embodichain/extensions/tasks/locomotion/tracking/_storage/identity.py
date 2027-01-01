@@ -11,6 +11,14 @@ import json
 from xml.etree import ElementTree as ET
 from typing import Any, TYPE_CHECKING
 
+from .schema import (
+    SCHEMA,
+    active_controls,
+    fixed_identity as fixed_identity,
+    fixed_metadata as fixed_metadata,
+    resume_identity as resume_identity,
+)
+
 if TYPE_CHECKING:
     from ..motion_tracking import MotionTrackingEnv
 
@@ -31,7 +39,7 @@ def identity(env: MotionTrackingEnv) -> dict:
     """Bind checkpoints to actual calibration, independent of external profile paths."""
     task = env.task
     profile = env.profile
-    return dict(
+    result = dict(
         physics=physics_digest(env.urdf),
         floor=profile.floor,
         motion=env.motion.content_digest,
@@ -42,16 +50,27 @@ def identity(env: MotionTrackingEnv) -> dict:
         drives=profile.drives,
         links=(profile.root, profile.torso, profile.tracked_links),
         contact=(profile.head, profile.feet, profile.head_geometry),
+        # Evaluation may enable projection even on a raw-start training run.
+        clearance=deepcopy(profile.clearance),
         step_dt=env.step_dt,
         solver_steps=env.solver_steps,
         observation=dict(
             reference_displacement=task.reference_displacement,
             reference_orientation_history=task.reference_orientation_history,
             xy_feedback=task.xy_feedback,
+            velocity_feedforward=task.cfg.velocity_feedforward,
+            setpoint_history=task.cfg.setpoint_history,
+            critic_root_error=task.cfg.critic_root_error,
+            critic_tracking_errors=task.cfg.critic_tracking_errors,
+            actor_body_errors=task.cfg.actor_body_errors,
+            reference_heading_preview=task.cfg.reference_heading_preview,
             future_offsets=task.cfg.future_offsets,
             align_body_velocity_heading=task.cfg.align_body_velocity_heading,
         ),
     )
+    if env.motion_cfg.physical_setpoint_clip:
+        result["physical_setpoint_clip"] = env.motion_cfg.physical_setpoint_clip
+    return result
 
 
 def verify_deployment(state: dict, current: dict) -> None:
@@ -59,10 +78,20 @@ def verify_deployment(state: dict, current: dict) -> None:
     if "reference_policy" in state:
         if state["physics"] is not None and state["physics"] != current["physics"]:
             raise ValueError("Registered policy and deployment physics differ")
-    elif any(
-        state["identity"].get(k) != v for k, v in current.items() if k != "motion"
-    ):
-        raise ValueError("Checkpoint and deployment physics or controls differ")
+        return
+    # A disabled actuator limit is omitted so that historical reports remain comparable.
+    for key in current.keys() | {"physical_setpoint_clip"}:
+        if key == "motion" or (
+            key == "clearance"
+            and state.get("schema") == SCHEMA
+            and key not in state["identity"]
+        ):
+            continue
+        saved, value = state["identity"].get(key), current.get(key)
+        if key == "observation" and isinstance(saved, dict):
+            saved, value = active_controls(saved), active_controls(value)
+        if saved != value:
+            raise ValueError("Checkpoint and deployment physics or controls differ")
 
 
 def training_motion(state: dict) -> tuple[str, tuple[str, ...]] | None:
@@ -149,16 +178,6 @@ def motion_identity(motion: Any) -> dict:
     )
 
 
-def resume_identity(identity: dict) -> dict:
-    """Compare a paired corpus by content while preserving schema 8 locators."""
-    if identity.get("corpus_digest") is None:
-        return identity
-    result = deepcopy(identity)
-    result["task"].pop("motion_path", None)
-    result["gym"]["env"]["extensions"]["motion_tracking"].pop("motion_path", None)
-    return result
-
-
 def training_identity(
     env: MotionTrackingEnv,
     gym_config: dict,
@@ -171,9 +190,10 @@ def training_identity(
 ) -> dict:
     """Bind learning settings to the effective deployment and learned networks."""
     gym = deepcopy(gym_config)
-    gym["env"]["extensions"]["motion_tracking"].pop("compile_mode", None)
     task = env.motion_cfg.to_dict()
-    task.pop("compile_mode", None)
+    for switch in ("compile_mode", "masked_reset"):
+        gym["env"]["extensions"]["motion_tracking"].pop(switch, None)
+        task.pop(switch, None)
     return {
         **identity(env),
         "task": task,

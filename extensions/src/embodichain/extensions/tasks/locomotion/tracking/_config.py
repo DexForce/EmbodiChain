@@ -30,8 +30,15 @@ from embodichain.lab.gym.utils.composition import resolve_gym_components
 from embodichain.utils.config_paths import resolve_config_path
 from embodichain.utils.utility import load_config
 from ._deployment import TrackingOptions, deployment_options
-from ._components import ExecutionCfg, MethodCfg, sampling_defaults, window_counts
+from ._components import (
+    ExecutionCfg,
+    MethodCfg,
+    sampling_defaults,
+    validate_adjoint_clipping,
+    window_counts,
+)
 from .evaluation.protocol import resolve_evaluation
+from ._storage.schema import upgrade_recipe
 
 __all__: list[str] = []
 
@@ -54,6 +61,9 @@ _OPTIONAL = {
     "learning_mode": "online",
     "wm_checkpoint": "",
     "first_eval": 0,
+    "horizon_switch": 0,
+    "late_horizon": 0,
+    "late_batch": 0,
     "eval_cap": 0,
 }
 
@@ -186,6 +196,7 @@ def compose(recipe: dict[str, Any], directory: Path) -> dict[str, Any]:
     preset = workflow.pop("preset", None)
     if preset is None and not {"policy", "algorithm"} <= data.keys():
         raise ValueError("Full recipes require policy and algorithm")
+    upgrade_recipe(data)
     presets = load_config(f"{_ROOT}/presets.yaml")
     defaults = presets["defaults"]
     defaults["workflow"].update(
@@ -246,6 +257,9 @@ def deployment(recipe: dict) -> Deployment:
         if flow.get(key) is not None:
             options[key] = flow[key]
     options.setdefault("gamma", recipe["algorithm"]["cfg"]["gamma"])
+    if options.get("curriculum", {}).get("kind", "none") != "none":
+        # Practice truncates explicitly. First-frame exams run until failure or clip end.
+        gym["max_episode_steps"] = 2**31 - 1
     return Deployment(gym, corpus)
 
 
@@ -262,13 +276,86 @@ def _validate_optimizer(block: dict, path: str, *, muon: bool = False) -> None:
         )
 
 
-def _validate_components(config: dict) -> None:
+def _validate_components(config: dict, opts: dict) -> None:
     flow = config["workflow"]
     method = flow["method"]
     wm = method["world_model"]
+    if opts.get("task", {}).get("reference_heading_preview") and not opts.get(
+        "reference_displacement", True
+    ):
+        raise ValueError("reference_heading_preview requires reference_displacement")
+    if flow["execution"]["actor_geometry"] != "step" and wm["kind"] != "structured":
+        raise ValueError("Batched actor_geometry requires a structured world model")
+    validate_adjoint_clipping(
+        method["adjoint_clip"],
+        method["action_adjoint_rms_clip"],
+    )
+    if method["action_adjoint_rms_clip"] and flow.get("action_adjoint_max_norm"):
+        raise ValueError(
+            "Choose either action_adjoint_rms_clip or action_adjoint_max_norm"
+        )
+    from ._curriculum import CurriculumCfg
+
+    curriculum = CurriculumCfg(**opts.get("curriculum", {}))
+    if method["symmetry"]["tie_world_model"] and wm["kind"] != "structured":
+        raise ValueError("tie_world_model requires structured dynamics")
+    starts, screen = method["starts"], method["screen"]
+    if (screen["prefix_steps"] or screen["near_threshold"]) and (
+        curriculum.kind != "exam" or not screen["every"]
+    ):
+        raise ValueError("Prefix screening and rotation require active exam screening")
+    if (
+        curriculum.reset_previous_setpoint or opts.get("physical_setpoint_clip")
+    ) and not opts.get("task", {}).get("setpoint_history"):
+        raise ValueError(
+            "reset_previous_setpoint or physical_setpoint_clip requires setpoint_history"
+        )
+    if starts["deployment_share"] and not method["ema"]["enabled"]:
+        raise ValueError("Deployment starts require an EMA policy")
+    if curriculum.exam_risk_ramp and (curriculum.kind != "exam" or not screen["every"]):
+        raise ValueError("The risk-based exam share requires exams and screening")
+    if starts["exam_share"] and curriculum.kind != "exam":
+        raise ValueError("Exam starts require a physical exam curriculum")
+    snapshots = method["snapshots"]
+    recheck = curriculum.review_start > 0 and curriculum.risk_share > 0
+    for label, source, enabled in (
+        ("exams", curriculum.actor, curriculum.kind == "exam" or recheck),
+        ("screen", screen["actor"], screen["every"]),
+        ("snapshots", snapshots["source"], snapshots["count"]),
+    ):
+        if source not in ("live", "ema") or (
+            enabled and source == "ema" and not method["ema"]["enabled"]
+        ):
+            raise ValueError(
+                f"{label} actor must be live or ema (requires enabled EMA)"
+            )
+    if curriculum.kind != "none" and opts.get("fixed_clip_assignment"):
+        raise ValueError("A curriculum requires dynamic reset assignment")
     policy = config["policy"]["cfg"]
     algorithm = config["algorithm"]["cfg"]
     muon = method["muon"]
+    if muon["precondition"] < 0 or (
+        muon["precondition"]
+        and (
+            not muon["normuon"]
+            or not (muon["actor_encoder"] or muon["actor_decoder"])
+            or flow["execution"]["compile_mode"] is not None
+        )
+    ):
+        raise ValueError("Preconditioning needs a NorMuon actor and compile_mode: null")
+    if muon["critic"]:
+        _validate_optimizer(
+            algorithm["critic_optimizer"], "critic_optimizer", muon=True
+        )
+        if len(policy["critic_hidden"]) < 2:
+            raise ValueError("Critic Muon requires one critic with interior weights")
+    late = tuple(
+        flow.get(k, 0) for k in ("horizon_switch", "late_horizon", "late_batch")
+    )
+    if any(late) and (min(late) < 1 or late[1] <= flow["horizon"]):
+        raise ValueError(
+            "Set positive horizon_switch, a longer late_horizon and positive late_batch together"
+        )
     _validate_optimizer(
         wm["optimizer"],
         "workflow.method.world_model.optimizer",
@@ -295,6 +382,19 @@ def _validate_components(config: dict) -> None:
     if policy["latent_dim"] < 1 or policy["normalization_epsilon"] <= 0:
         raise ValueError(
             "policy.cfg.latent_dim and normalization_epsilon must be positive"
+        )
+    bins = policy.get("critic_bins", 0)
+    if type(bins) is not int or (bins and bins < 3):
+        raise ValueError(
+            "critic_bins requires zero or at least three bins and one critic"
+        )
+    if bins and not 0 <= algorithm["gamma"] < 1:
+        raise ValueError("A distributional critic requires gamma in [0, 1)")
+    if method["symmetry"]["tie_critic"] and any(
+        width % 2 for width in policy["critic_hidden"]
+    ):
+        raise ValueError(
+            "workflow.method.symmetry.tie_critic requires even critic widths"
         )
     if method["symmetry"]["tie_actor"] and any(
         width % 2
@@ -324,7 +424,20 @@ def validate_recipe(config: dict, gym: dict) -> None:
 
     task = MotionTrackingCfg(**deployment_options(gym).get("task", {}))
     w = config["workflow"]
-    _validate_components(config)
+    near = config["policy"]["cfg"].get("near_frames", 0)
+    if type(near) is not int or not 0 <= near <= len(task.future_offsets):
+        raise ValueError("near_frames must be a nonnegative count within the preview")
+    if w["method"]["bound_critic"] or config["policy"]["cfg"].get("critic_bins"):
+        weights = task.reward_weights
+        if (
+            not all(math.isfinite(v) for v in weights)
+            or min(weights[:6]) < 0
+            or max(weights[6:]) > 0
+        ):
+            raise ValueError(
+                "A bounded critic requires nonnegative tracking weights and nonpositive penalties"
+            )
+    _validate_components(config, deployment_options(gym))
     window_counts(w["method"], w["wm_batch"])
     clip = w.get("action_adjoint_max_norm", 0.0)
     if type(clip) not in (int, float) or not math.isfinite(clip) or clip < 0:

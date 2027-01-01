@@ -75,6 +75,11 @@ class DifferentiableTrainerCfg:
     norm in unscaled per-environment return units—decoupled from ``num_envs``,
     ``normalize_return`` horizon averaging, and ``gradient_accumulation_steps``.
     Zero disables clipping.
+
+    In complete mode, ``use_cuda_graph=True`` requires a graph-aware
+    fixed-horizon model and algorithm, one independent rollout per update
+    and a unit objective scale. Sampling, finite-value decisions, normalization
+    updates and optimizer scheduling remain outside the captured backward.
     """
 
     segment_length: int = 16

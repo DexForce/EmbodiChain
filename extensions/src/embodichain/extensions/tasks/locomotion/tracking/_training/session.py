@@ -21,7 +21,7 @@ from __future__ import annotations
 from collections.abc import Callable
 from copy import deepcopy
 from datetime import datetime, timezone
-from functools import cached_property
+from functools import cached_property, partial
 from pathlib import Path
 import time
 from typing import Any
@@ -60,9 +60,16 @@ from .._world import (
     exploration_generator,
 )
 from ..motion_model import model_error_weights, replay_motion_starts
-from .collector import TrackingCollector
+from .._curriculum.core import mirror_pairs
+from .collector import TrackingCollector, role_actions
+from .learning.starts import ActorStarts
 from .learning.method import TrackingMethod
-from .learning.online import TrackingUpdates, build_algorithm, build_fitter
+from .learning.online import (
+    TrackingUpdates,
+    build_algorithm,
+    build_fitter,
+)
+from .practice import Practice, actor_for
 from .loop import run_loop, save_json
 
 __all__: list[str] = []
@@ -72,10 +79,20 @@ def trainer_config(flow: dict) -> DifferentiableTrainerCfg:
     """Use the same complete-horizon APG settings for all robots."""
     return DifferentiableTrainerCfg(
         rollout_mode="complete",
+        use_cuda_graph=flow.get("execution", {}).get("policy_cuda_graph", False),
         segment_length=flow["horizon"],
         deterministic_actions=True,
         action_adjoint_max_norm=flow.get("action_adjoint_max_norm", 0.0),
     )
+
+
+def algorithm_config(block: dict, *, max_step_reward: float | None) -> dict:
+    """Apply an optional task-derived return bound without editing the recipe."""
+    if max_step_reward is None:
+        return block
+    cfg = block["cfg"]
+    limit = max_step_reward / (1.0 - cfg["gamma"])
+    return dict(block, cfg=dict(cfg, value_upper_bound=limit))
 
 
 class TrackingSession:
@@ -114,6 +131,8 @@ class TrackingSession:
                     self.env.motion.content_digest,
                     self.env.motion.names,
                 )
+                if self.env.curriculum is not None:
+                    self.env.curriculum.set_mirror_pairs(mirror_pairs(corpus.train))
             self.env.reset(seed=flow["seed"])
             self._setup_learning()
             self.log = TrainingLog(
@@ -145,6 +164,13 @@ class TrackingSession:
 
     def _bind_dimensions(self, policy_block: dict) -> None:
         policy_dimensions = self.env.policy_dimensions
+        if policy_block.get("cfg", {}).get("critic_bins"):
+            gamma = self.config["algorithm"]["cfg"]["gamma"]
+            if not 0 <= gamma < 1:
+                raise ValueError("A distributional critic requires gamma in [0, 1)")
+            policy_dimensions["critic_limit"] = (
+                self.env.task.max_imagined_step_reward / (1 - gamma)
+            )
         for name, value in policy_dimensions.items():
             configured = policy_block.setdefault("cfg", {}).setdefault(name, value)
             if configured != value:
@@ -168,18 +194,53 @@ class TrackingSession:
             self._build_world()
         self.paired_generators = {}
         if flow["paired_ablation"]:
-            self.paired_generators = {
-                "starts": torch.Generator(device=e.device).manual_seed(
-                    flow["seed"] + 3
-                ),
-                "exploration": exploration_generator(e.device, flow["seed"]),
-            }
+            self.paired_generators["starts"] = torch.Generator(
+                device=e.device
+            ).manual_seed(flow["seed"] + 3)
+            self.paired_generators["exploration"] = exploration_generator(
+                e.device, flow["seed"]
+            )
+        self.practice = Practice(flow, e)
         env_config = dict(
             horizon=flow["horizon"],
+            horizon_switch=flow.get("horizon_switch", 0),
+            late_horizon=flow.get("late_horizon", 0),
+            late_batch=flow.get("late_batch", 0),
             compile_mode=self.compile_mode,
             observation_noise=e.motion_cfg.observation_noise,
+            actor_geometry=flow["execution"]["actor_geometry"],
+            adjoint_clip=flow["method"]["adjoint_clip"],
+            action_adjoint_rms_clip=flow["method"]["action_adjoint_rms_clip"],
         )
-        replay, starts = self.replay, self.paired_generators.get("starts")
+        replay, generator = self.replay, self.paired_generators.get("starts")
+        starts = flow["method"]["starts"]
+        self.actor_starts = actor_starts = (
+            ActorStarts(e, starts, flow["seed"])
+            if starts["exam_share"] or starts["deployment_share"]
+            else None
+        )
+        schedule = self.schedule
+
+        def sample_starts():
+            batch_size, horizon = self.imagined.rollout_shape
+            start = replay_motion_starts(
+                replay,
+                batch_size,
+                e.task,
+                e.motion,
+                generator=generator,
+                exam_share=(
+                    actor_starts.exam_share(schedule.policy_updates)
+                    if actor_starts is not None
+                    else 0.0
+                ),
+            )
+            return (
+                start
+                if actor_starts is None
+                else actor_starts.mix(start, schedule.policy_updates, horizon=horizon)
+            )
+
         self.runtime = build_learning_policy_runtime(
             {
                 "trainer": {
@@ -193,26 +254,40 @@ class TrackingSession:
                 model=self.model,
                 motion=e.motion,
                 task=e.task,
-                start_provider=lambda: replay_motion_starts(
-                    replay, batch, e.task, e.motion, generator=starts
-                ),
+                start_provider=sample_starts,
+                actor_cost=flow["method"]["actor_cost"],
+                profile=e.profile,
             ),
         )
         self.imagined, self.policy = self.runtime.env, self.runtime.policy
-        algorithm = build_algorithm(self.config["algorithm"], self.policy, e.device)
+        block = algorithm_config(
+            self.config["algorithm"],
+            max_step_reward=(
+                e.task.max_imagined_step_reward
+                if flow["method"]["bound_critic"]
+                else None
+            ),
+        )
+        algorithm = build_algorithm(block, self.policy, e.device)
         self.learning.bind(
             self.env,
-            self.policy.actor,
             algorithm,
             self.fitter.learner,
             self.replay,
         )
+        if self.learning.tied_world is not None:
+            self.fitter.project_statistics = self.learning.tied_world.normalize
         if self.compile_mode is not None:
             self.policy.actor.compile(mode=self.compile_mode, fullgraph=True)
         self.trainer = DifferentiableTrainer(
             trainer_config(flow), self.imagined, self.policy, algorithm
         )
         self.policy.train()
+        self.select_actor = select = partial(
+            actor_for, self.policy.actor, self.learning.ema
+        )
+        if actor_starts is not None and actor_starts.deployment is not None:
+            actor_starts.deployment.bind(self.model, select("ema"))
         self.collector = TrackingCollector(
             e,
             self.policy,
@@ -220,6 +295,9 @@ class TrackingSession:
             flow,
             self.paired_generators.get("exploration"),
             self.learning.tied,
+            actions=lambda obs, action: role_actions(
+                e.curriculum, obs, action, schedule.policy_updates, select
+            ),
         )
 
         self.updates = TrackingUpdates(
@@ -245,7 +323,11 @@ class TrackingSession:
         flow = self.workflow
         self.compile_mode = flow["execution"]["compile_mode"]
         self.replay = build_replay(
-            e, self.model, capacity=flow["buffer_steps"], seed=flow["seed"]
+            e,
+            self.model,
+            capacity=flow["buffer_steps"],
+            seed=flow["seed"],
+            record_exam=bool(flow["method"]["starts"]["exam_share"]),
         )
         self.fitter = build_fitter(
             self.model,
@@ -262,6 +344,7 @@ class TrackingSession:
                 "critic",
                 "checkpoint",
                 "evaluation",
+                "screen",
             ),
             0.0,
         )
@@ -285,10 +368,11 @@ class TrackingSession:
         ema = self.learning.ema
         return evaluation_weights(
             self.policy.state_dict(),
-            self.workflow["method"]["ema"],
+            self.workflow["method"],
             ema.state_dict() if ema is not None else None,
             self.trainer.num_updates,
             self.trainer.num_skipped_updates,
+            self.practice.snapshots.state_dict(),
         )
 
     def _run_metadata(self) -> RunMetadata:
@@ -313,6 +397,11 @@ class TrackingSession:
             schedule=self.schedule,
             sampler=self.env.start_sampler,
             ema=self.learning.ema,
+            lessons=dict(
+                practice=self.practice,
+                course=self.env.curriculum,
+                starts=self.actor_starts,
+            ),
             streams=TrackingStreams(
                 device=self.env.device,
                 replay=self.replay.generator,
@@ -347,12 +436,18 @@ class TrackingSession:
         self.best = run.best
         self.wm_source_digests = run.wm_source_digests
         self.collector.invalid_transitions = run.invalid_transitions
+        if self.env.curriculum is not None:
+            self.env.curriculum.set_progress(self.schedule.policy_updates)
         self.env.reset()
         self.restore_seconds = time.perf_counter() - started
         self.resume_checkpoint = path.resolve()
 
     def snapshot(self) -> dict:
-        return self._run_metadata().snapshot(self.evaluation_weights())
+        return self._run_metadata().snapshot(
+            self.evaluation_weights(),
+            skipped=self.trainer.num_skipped_updates,
+            snapshots=self.practice.snapshots.state_dict(),
+        )
 
     def save_policy(self, path: Path) -> None:
         """Write the actor selected by the live evaluation recipe."""
@@ -373,10 +468,32 @@ class TrackingSession:
             on_warmup=on_warmup,
         )
 
-    def collect(self, *, before_publish: Callable[[], None] | None = None) -> int:
-        """Time one collection, waiting for any replay reader before publishing."""
+    def _sync_exam_roles(self, previous: int, screened: bool) -> int:
+        """Cut reset episodes before collecting any rows under their new roles."""
+        updates = self.schedule.policy_updates
+        course = self.env.curriculum
+        if (
+            course is None
+            or course.cfg.kind != "exam"
+            or updates < course.cfg.exam_start
+        ):
+            return 0
+        first = previous < course.cfg.exam_start <= updates
+        if not first and not screened:
+            return 0
+        changed = self.env.reset_exam_roles(updates)
+        self.replay.truncate_episodes(changed)
+        if not (first and len(changed) and course.cfg.refill_on_exam):
+            return 0
+        # Refill counts as physical interaction but earns no optimizer credit.
+        for _ in range(self.replay.capacity):
+            self.schedule.collect(self.collect, prefill=True)
+        return self.replay.capacity
+
+    def collect(self) -> int:
+        """Time one complete physical collection and replay write."""
         start = time.perf_counter()
-        count = self.collector.collect(before_publish=before_publish)
+        count = self.collector.collect()
         elapsed = time.perf_counter() - start
         self.first_call_seconds.setdefault("collect", elapsed)
         self.phase_times["collect"] += elapsed
@@ -402,8 +519,34 @@ class TrackingSession:
         return checkpoint
 
     def update(self) -> dict:
+        previous = self.schedule.policy_updates
+        self.imagined.actor_cost.failure_weight = self.learning.failure_weight(previous)
         self.learning.update_rates(self.schedule)
-        stats = self.online.step()
+        with self.model.first_order_updates():
+            stats = self.online.step()
+        if previous != self.schedule.policy_updates:
+            screen = self.practice.after(
+                self.schedule.policy_updates,
+                skipped=bool(stats.get("apg/skipped_update", 0)),
+                select=self.select_actor,
+                model=self.model,
+            )
+            if screen is not None:
+                self.phase_times["screen"] += screen["seconds"]
+                self.log.record("screen", screen)
+            refill = self._sync_exam_roles(previous, screen is not None)
+            if refill:
+                stats["physical/exam_refill_steps"] = refill
+        if (
+            self.env.curriculum is not None
+            and self.index % self.workflow["log_every"] == 0
+        ):
+            stats.update(
+                {
+                    "physical/" + k: float(v)
+                    for k, v in self.env.curriculum.statistics().items()
+                }
+            )
         return dict(
             **stats,
             **{k: float(v) for k, v in self.collector.latest_collection.items()},
@@ -468,6 +611,7 @@ class TrackingSession:
         result = {
             **common,
             **self.log.summary(self.learning.optimizers),
+            "practice": {"last_screen": self.practice.last_screen},
             "execution": self.execution_report(),
             "first_call_seconds": self.first_call_seconds,
             "construction_seconds": self.construction_seconds,

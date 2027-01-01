@@ -6,7 +6,6 @@
 
 from __future__ import annotations
 
-from collections.abc import Callable
 from typing import TYPE_CHECKING
 
 import torch
@@ -53,6 +52,28 @@ def build_model(env: MotionTrackingEnv, cfg: dict) -> KinematicWorldModel:
         normalization_epsilon=cfg["normalization_epsilon"],
         amp_bfloat16=cfg["amp_bfloat16"],
     )
+    drives = ()
+    if cfg.get("contact_features"):
+        from xml.etree import ElementTree
+
+        limits = env.profile.drives.get("max_effort")
+        if not limits:
+            # Some deployments keep torque bounds on the URDF joint only.
+            limits = {
+                joint.attrib["name"]: float(limit.attrib["effort"])
+                for joint in ElementTree.fromstring(env.urdf).findall("joint")
+                if (limit := joint.find("limit")) is not None
+                and "effort" in limit.attrib
+            }
+        drives = tuple(
+            (
+                scale,
+                env.profile.drives["stiffness"][name],
+                env.profile.drives["damping"][name],
+                limits[name],
+            )
+            for name, scale in zip(env.names, env.profile.scale, strict=True)
+        )
     return build_transition_model(
         env.urdf,
         settings,
@@ -60,6 +81,8 @@ def build_model(env: MotionTrackingEnv, cfg: dict) -> KinematicWorldModel:
         kind=cfg["kind"],
         hidden_norm=cfg.get("hidden_norm"),
         substeps=env.solver_steps,
+        body_frame=cfg.get("body_frame", False),
+        drive_features=drives,
     )
 
 
@@ -70,8 +93,9 @@ def build_replay(
     capacity: int,
     seed: int,
     record_actions: bool = False,
+    record_exam: bool = False,
 ) -> TransitionReplay:
-    """Allocate measured rows, with optional actions for reward diagnostics."""
+    """Allocate measured rows with optional policy actions and collection roles."""
     extras = dict(
         frame=(None, torch.int64),
         previous_action=(env.task.dof, torch.float32),
@@ -79,6 +103,8 @@ def build_replay(
     )
     if record_actions:
         extras["policy_action"] = (env.task.dof, torch.float32)
+    if record_exam:
+        extras["exam"] = (None, torch.bool)
     return TransitionReplay(
         capacity,
         env.num_envs,
@@ -101,9 +127,13 @@ def measure_step(
 ) -> MeasuredStep:
     """Adapt named Gym states to RWM coordinates after one physical action."""
     from embodichain.extensions.models.dynamics.rwm.robot_state import pack_robot_state
-    from .motion_tracking import MeasuredStep
+    from .motion_tracking import MeasuredStep, _measured_env
 
-    _, reward, terminated, truncated, info = env.step(action)
+    token = _measured_env.set(env)
+    try:
+        _, reward, terminated, truncated, info = env.step(action)
+    finally:
+        _measured_env.reset(token)
     state = pack_robot_state(start["state"])
     extras = dict(frame=start["frame"], previous_action=start["previous_action"])
     after = info["transition"]
@@ -119,7 +149,7 @@ def measure_step(
         terminated,
         truncated,
         extras,
-        action,
+        control if env.task.cfg.setpoint_history else action,
     )
 
 
@@ -130,13 +160,13 @@ def measure(
     action: torch.Tensor,
     flow: dict,
     generator: torch.Generator | None,
-    *,
-    before_publish: Callable[[], None] | None = None,
 ) -> MeasuredStep:
-    """Record one pre-reset successor after readers of the old ring finish."""
+    """Record one pre-reset successor with its original physical role."""
+    # A terminal step can reset the same world into a different role.
+    exam = env.curriculum.exam_mask.clone() if "exam" in replay.extra_fields else None
     step = sample_transition(env, before, action, flow, generator)
-    if before_publish is not None:
-        before_publish()
+    if exam is not None:
+        step.extras["exam"] = exam
     publish(replay, before, step)
     return step
 
@@ -156,6 +186,9 @@ def sample_transition(
         * flow["action_noise"]
     )
     noise[: round(env.num_envs * flow["deterministic_fraction"])] = 0
+    clean = env.curriculum.clean_mask if env.curriculum is not None else None
+    if clean is not None:
+        noise.masked_fill_(clean[:, None], 0)
     return measure_step(env, before, action + noise)
 
 

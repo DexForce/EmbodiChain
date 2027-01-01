@@ -6,6 +6,8 @@ defaults:
   policy:
     name: motion_tracking
     cfg:
+      near_frames: 0
+      critic_bins: 0
       latent_dim: 128
       encoder_hidden: [2048, 1024, 512, 256]
       decoder_hidden: [2048, 1024, 512, 256]
@@ -69,16 +71,17 @@ defaults:
 methods:
   supermimic: {}
 
-  blinkmimic:
+  xmimic_v2:
     policy:
-      cfg: &compact_policy
+      cfg:
         latent_dim: 32
+        encoder_hidden: [1024, 512, 256]
     algorithm:
       cfg:
-        optimizer: &compact_optimizer
+        optimizer:
           learning_rate: 0.0016
         critic_optimizer:
-          learning_rate: 0.0004
+          learning_rate: 0.0008
     workflow:
       <<: &compact_schedule
         learning_batch: 2048
@@ -90,19 +93,20 @@ methods:
           fit_cuda_graph: true
           replay_cuda_graph: true
           optimizer_cuda_graph: true
-        task_options:
+        task_options: &residual_task
           reference_orientation_history: true
           full_reference_residual: true
           xy_feedback: false
           randomize_com_once: true
+      updates_per_collect: 0.3
       method:
         world_model:
           <<: &structured
             kind: structured
             hidden_dims: [1024, 1024, 1024]
-          hidden_norm: layer
+          hidden_norm: rms
           optimizer:
-            learning_rate: 0.0004
+            learning_rate: 0.0008
             kwargs: &compact_adam
               betas: [0.9, 0.95]
         muon: &hidden_muon
@@ -111,35 +115,6 @@ methods:
           world_model: true
         augmentation: &mirror
           mirror_fraction: 0.5
-        ema:
-          enabled: true
-          decay: 0.995
-        lr_schedule:
-          counter: policy_updates
-          actor_multiplier: {start: 1400, length: 300, final_fraction: 0.25}
-
-  xmimic_v2:
-    policy:
-      cfg:
-        <<: *compact_policy
-        encoder_hidden: [1024, 512, 256]
-    algorithm:
-      cfg:
-        optimizer: *compact_optimizer
-        critic_optimizer:
-          learning_rate: 0.0008
-    workflow:
-      <<: *compact_schedule
-      updates_per_collect: 0.3
-      method:
-        world_model:
-          <<: *structured
-          hidden_norm: rms
-          optimizer:
-            learning_rate: 0.0008
-            kwargs: *compact_adam
-        muon: *hidden_muon
-        augmentation: *mirror
         sampling:
           kind: tilted_reference
           priority_fraction: 0.25
@@ -153,3 +128,157 @@ methods:
         lr_schedule:
           counter: policy_updates
           actor_multiplier: {start: 700, length: 200, final_fraction: 0.25}
+
+  blinkmimic:
+    policy:
+      cfg:
+        latent_dim: 32
+    algorithm:
+      cfg:
+        optimizer: {learning_rate: 0.00064}
+        critic_optimizer: {learning_rate: 0.0004}
+    workflow:
+      <<: *compact_schedule
+      collections: 16250
+      deterministic_fraction: 0.0
+      execution: &batched_execution
+        compile_mode: null
+        fit_cuda_graph: true
+        replay_cuda_graph: true
+        optimizer_cuda_graph: true
+        policy_cuda_graph: true
+        actor_geometry: batched
+      task_options:
+        <<: *residual_task
+        masked_reset: true
+        randomize_friction_once: true
+        physical_setpoint_clip: 20.0
+        enable_self_collision: true
+        start_gap: 0.01
+        task:
+          setpoint_history: true
+          reference_heading_preview: true
+          critic_root_error: true
+          critic_tracking_errors: true
+          imagined_contact_weight: 0.25
+        sampler: {failure_fraction: 0.3}
+        curriculum:
+          kind: exam
+          actor: ema
+          exam_start: &exam_start 2000
+          exam_risk_ramp: true
+          exam_repeat_share: 1.0
+          reset_previous_setpoint: true
+          refill_on_exam: true
+      method:
+        bound_critic: true
+        screen:
+          first: *exam_start
+          every: 500
+          segment: 0
+          prefix_steps: 300
+          near_threshold: 0.3
+          rotation: 8
+          actor: ema
+        starts:
+          exam_start: *exam_start
+          exam_share: 0.9
+          deployment_start: &deployment_start 3000
+          deployment_share: 0.25
+          deployment_worlds: 8192
+          deployment_steps: 2
+          deployment_burn: 300
+        snapshots: {count: 5, interval: 500, source: ema}
+        actor_cost: {failure_weight: 3.0, failure_start: *exam_start}
+        world_model:
+          <<: *structured
+          hidden_norm: layer
+          optimizer:
+            learning_rate: 0.0004
+            kwargs: {betas: [0.9, 0.999]}
+        muon: *hidden_muon
+        augmentation: *mirror
+        ema: {enabled: true, decay: 0.995, evaluation: ema}
+        lr_schedule:
+          counter: policy_updates
+          phases:
+            - {start: *exam_start, decay_steps: 5757, final_fraction: 0.3}
+            - {start: *deployment_start, decay_steps: 6200, final_fraction: 0.3, critic_epochs: 1}
+
+  xmimic_v6:
+    policy:
+      cfg:
+        latent_dim: 32
+        encoder_hidden: [1024, 512, 256]
+        decoder_hidden: [2048, 1024, 1024, 512, 256]
+        critic_hidden: [512, 256]
+        near_frames: 3
+        critic_bins: 32
+    algorithm:
+      cfg:
+        max_grad_norm: 2.0
+        optimizer: {learning_rate: 0.003724, kwargs: {betas: [0.85, 0.95]}}
+        critic_optimizer: {learning_rate: 0.0016}
+        critic_epochs: 2
+        critic_minibatches: 3
+    workflow:
+      <<: *compact_schedule
+      collections: 3796
+      updates_per_collect: 0.303
+      buffer_steps: 300
+      prefill_steps: 32
+      wm_batch: 1024
+      wm_batches: 4
+      horizon_switch: 650
+      late_horizon: 64
+      late_batch: 1024
+      snapshot_every: 0
+      checkpoint_every: 0
+      execution: *batched_execution
+      task_options:
+        <<: *residual_task
+        compact_motion: true
+        masked_reset: true
+        enable_self_collision: true
+        start_gap: 0.01
+        task:
+          reference_heading_preview: true
+          velocity_feedforward: 0.25
+          setpoint_history: true
+          critic_root_error: true
+          actor_body_errors: true
+        curriculum:
+          kind: review
+          actor: ema
+          train_steps: 150
+          review_share: 0.1
+          review_start: 850
+          risk_share: 0.3
+          rare_share: 0.15
+          velocity_share: 0.25
+      method:
+        bound_critic: true
+        adjoint_clip: 2.0
+        action_adjoint_rms_clip: 3.0
+        actor_cost: {leg_weight: 1.0, body_weight: 0.1, body_floor: 0.01}
+        symmetry: {tie_actor: true, tie_critic: true, tie_world_model: true}
+        world_model:
+          <<: *structured
+          hidden_norm: rms
+          body_frame: true
+          contact_features: true
+          huber_delta: 3.0
+          loss_decay: 0.96
+          optimizer: {learning_rate: 0.0018, kwargs: *compact_adam}
+        muon:
+          <<: *hidden_muon
+          normuon: true
+          critic: true
+          precondition: 0.2
+          actor_momentum: 0.88
+          world_momentum: 0.9
+          actor_matrix_decay: 0.01
+        ema: {enabled: true, decay: 0.9868, final_decay: 0.997, ramp_updates: 1150, warmup: 8.0}
+        lr_schedule:
+          counter: policy_updates
+          actor_multiplier: {cosine: true, start: 383, length: 797, final_fraction: 0.042965}

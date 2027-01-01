@@ -39,25 +39,32 @@ def randomize_motion_context(env: MotionTrackingEnv, env_ids: torch.Tensor) -> N
     ids = env.episode_context._ids(env_ids)
     if not len(ids):
         return
+    cfg = env.motion_cfg
     generator = env.get_generator("motion_context")
-    draw = lambda width: torch.rand(
-        (len(ids), width), device=env.device, generator=generator
+    first = not env._context_initialized
+    # An explicit partial first reset still initializes fixed properties for
+    # every world. Later resets can change the encoders without a solver write.
+    worlds = (
+        torch.arange(env.num_envs, device=env.device)
+        if first and (cfg.randomize_com_once or cfg.randomize_friction_once)
+        else ids
     )
-    env._friction[ids] = 0.3 + 0.9 * draw(1)
-    env.position_action.position_bias[ids] = (2 * draw(env.task.dof) - 1) * 0.01
-    env.sim.get_rigid_object("floor").set_friction(env._friction[ids, 0], env_ids=ids)
-    if not env.motion_cfg.randomize_com_once:
-        _randomize_torso_com(env, ids, generator)
-    elif not env._torso_com_initialized:
-        # The initial reset runs after scene preparation. Initialize every row
-        # even if the first reset was requested for only a subset of them.
-        _randomize_torso_com(
-            env,
-            torch.arange(env.num_envs, device=env.device),
-            env.get_generator("motion_torso_com"),
+    if first or not cfg.randomize_friction_once:
+        rows = worlds if cfg.randomize_friction_once else ids
+        friction = 0.3 + 0.9 * torch.rand(
+            len(rows), device=env.device, generator=generator
         )
-        env._torso_com_initialized = True
-    env.sim.prepare()
+        env._friction[rows, 0] = friction
+        env.sim.get_rigid_object("floor").set_friction(friction, env_ids=rows)
+    bias = torch.rand((len(ids), env.task.dof), device=env.device, generator=generator)
+    env.position_action.position_bias[ids] = (2 * bias - 1) * 0.01
+    if not cfg.randomize_com_once:
+        _randomize_torso_com(env, ids, generator)
+    elif first:
+        _randomize_torso_com(env, worlds, env.get_generator("motion_torso_com"))
+    if first or not (cfg.randomize_friction_once and cfg.randomize_com_once):
+        env.sim.prepare()
+    env._context_initialized = True
 
 
 def _randomize_torso_com(

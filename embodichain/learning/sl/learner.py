@@ -142,23 +142,32 @@ class SupervisedLearner:
                 norm = torch.nn.utils.clip_grad_norm_(
                     parameters,
                     self.max_grad_norm or float("inf"),
-                    error_if_nonfinite=True,
                 )
+            # Keep the finite gate ahead of the optimizer. Transfer the loss,
+            # norm and device diagnostics together instead of reading one CUDA
+            # scalar at a time. Leave Python and cross-device metrics untouched.
+            loss = result.loss.detach()
+            norm = torch.as_tensor(norm, device=loss.device).detach()
+            metrics = dict(result.metrics)
+            names = [
+                key
+                for key, value in metrics.items()
+                if isinstance(value, torch.Tensor)
+                and value.device == loss.device
+                and value.ndim == 0
+                and value.is_floating_point()
+            ]
             observed = (
-                torch.stack(
-                    (
-                        result.loss.detach(),
-                        torch.as_tensor(norm, device=result.loss.device).detach(),
-                    )
-                )
+                torch.stack((loss, norm, *(metrics[key].detach() for key in names)))
                 .cpu()
                 .tolist()
             )
-            if not all(math.isfinite(value) for value in observed):
+            if not all(math.isfinite(value) for value in observed[:2]):
                 raise FloatingPointError("Non-finite supervised loss or gradient norm")
         self.optimizer.step()
         self.num_updates += 1
-        metrics = {name: float(value) for name, value in result.metrics.items()}
+        metrics.update(zip(names, observed[2:], strict=True))
+        metrics = {name: float(value) for name, value in metrics.items()}
         metrics.update(
             loss=observed[0],
             grad_norm=observed[1],

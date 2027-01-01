@@ -112,12 +112,13 @@ def policy(grouped=False):
     ).double()
 
 
-def algorithm(p):
+def algorithm(p, *, value_upper_bound=None):
     return APGActorCritic(
         APGActorCriticCfg(
             gamma=0.9,
             gae_lambda=0.7,
             normalize_return=False,
+            value_upper_bound=value_upper_bound,
             optimizer=OptimizerCfg(name="sgd", learning_rate=0.001),
             critic_optimizer=OptimizerCfg(name="adam", learning_rate=0.001),
             critic_epochs=1,
@@ -144,8 +145,9 @@ def objective(weight):
 
 
 @pytest.mark.parametrize("terminal_snapshot", [False, True])
+@pytest.mark.parametrize("fixed", [False, True])
 def test_pathwise_gradient_includes_soft_continuation_and_terminal_value(
-    terminal_snapshot,
+    terminal_snapshot, fixed
 ):
     p = policy()
     algo = algorithm(p)
@@ -153,11 +155,18 @@ def test_pathwise_gradient_includes_soft_continuation_and_terminal_value(
         LinearEnv(terminal_snapshot=terminal_snapshot), p, torch.device("cpu")
     ).collect(3, deterministic=True)
     algo.begin_update()
-    algo.accumulate_complete_rollout(rollout)
+    if fixed:
+        result = algo.fixed_backward(rollout)
+    else:
+        algo.accumulate_complete_rollout(rollout)
     eps = 1e-5
     expected = -(objective(0.2 + eps) - objective(0.2 - eps)) / (2 * eps)
     assert p.actor.weight.grad.item() == pytest.approx(expected, rel=1e-7)
     assert p.critic.weight.grad is None
+    if fixed:
+        assert result.metrics[1].item() == pytest.approx(objective(0.2), rel=1e-7)
+        algo.cancel_update()
+        return
     before = p.actor.weight.detach().clone()
     critic_before = p.critic.weight.detach().clone()
     metrics = algo.finish_update()
@@ -219,6 +228,64 @@ def test_grouped_observations_and_detach_preserve_state_values():
     algorithm(p).update(rollout)
 
 
+def test_actor_cost_changes_pathwise_gradient_but_not_critic_fit() -> None:
+    def update(cost: float) -> tuple[float, dict, torch.Tensor]:
+        p = policy()
+        algo = algorithm(p)
+        rollout = DifferentiableCollector(
+            LinearEnv(soft=False), p, torch.device("cpu")
+        ).collect(1, deterministic=True)
+        step = rollout.transitions[0]
+        step.info["actor_cost"] = cost * step.action.squeeze(-1)
+        algo.begin_update()
+        algo.accumulate_complete_rollout(rollout)
+        gradient = p.actor.weight.grad.item()
+        return gradient, algo.finish_update(), p.critic.weight.detach()
+
+    grad, metrics, critic = update(0.0)
+    penalized, result, fitted = update(3.0)
+    assert penalized == pytest.approx(grad + 3.0)
+    assert result["objective"] == pytest.approx(metrics["objective"] - 0.6)
+    assert result["critic_target_mean"] == metrics["critic_target_mean"]
+    torch.testing.assert_close(fitted, critic, rtol=0, atol=0)
+
+
+@pytest.mark.parametrize(
+    "bound,bonus,objective_value,target,actor_grad",
+    [
+        (3.0, 0.0, 0.72, 0.72, 0.6),
+        (1.5, 0.0, -0.09, -0.09, 2.4),
+        (1.5, 2.0, 1.91, 1.5, 2.4),
+    ],
+)
+def test_value_bound_caps_bootstraps_and_targets_but_keeps_critic_gradient(
+    bound, bonus, objective_value, target, actor_grad
+):
+    # s'=1.2, r=-1.44+bonus, V(s')=2.4. A capped bootstrap has zero
+    # derivative, but the reward and the critic prediction V(s)=2 still train.
+    p = policy()
+    algo = algorithm(p, value_upper_bound=bound)
+    rollout = DifferentiableCollector(LinearEnv(soft=False), p, p.device).collect(
+        1, deterministic=True
+    )
+    step = rollout.transitions[0]
+    rollout = replace(rollout, transitions=(replace(step, reward=step.reward + bonus),))
+    algo.begin_update()
+    algo.accumulate_complete_rollout(rollout)
+    assert p.actor.weight.grad.item() == pytest.approx(actor_grad)
+    metrics = algo.finish_update()
+    assert metrics["objective"] == pytest.approx(objective_value)
+    assert metrics["critic_target_mean"] == pytest.approx(target)
+    assert metrics["critic_loss"] == pytest.approx((2.0 - target) ** 2)
+    assert p.critic.weight.item() < 2.0
+
+
+@pytest.mark.parametrize("bound", [float("nan"), float("inf")])
+def test_value_bound_must_be_finite(bound):
+    with pytest.raises(ValueError, match="value_upper_bound"):
+        algorithm(policy(), value_upper_bound=bound)
+
+
 def test_validity_masks_stop_reward_bootstrap_and_critic_weights():
     p = policy()
     algo = algorithm(p)
@@ -226,6 +293,7 @@ def test_validity_masks_stop_reward_bootstrap_and_critic_weights():
         LinearEnv(soft=False), p, torch.device("cpu")
     ).collect(3, deterministic=True)
     steps = list(rollout.transitions)
+    steps[0].info["actor_cost"] = steps[0].action.squeeze(-1)
     steps[0] = replace(steps[0], next_valid=torch.zeros(1))
     steps[1] = replace(steps[1], valid=torch.zeros(1), next_valid=torch.zeros(1))
     steps[2] = replace(steps[2], valid=torch.zeros(1), next_valid=torch.zeros(1))

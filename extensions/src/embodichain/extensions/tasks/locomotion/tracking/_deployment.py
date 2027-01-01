@@ -21,7 +21,9 @@ from __future__ import annotations
 from embodichain.data_pipeline.datasets.motion import MotionStartSamplerCfg
 from embodichain.extensions.robots.motion import TrackingProfile, load_tracking_profile
 from embodichain.utils import configclass
+from ._curriculum import CurriculumCfg
 from ._task import MotionTrackingCfg
+from ._storage.schema import upgrade_options
 
 __all__: list[str] = []
 
@@ -30,6 +32,12 @@ __all__: list[str] = []
 class TrackingOptions:
     """Motion source, controls and reset settings for the physical environment."""
 
+    compact_motion: bool = False
+    masked_reset: bool = False
+    start_gap: float = 0.0
+    physical_setpoint_clip: float = 0.0
+    enable_self_collision: bool = False
+    curriculum: CurriculumCfg = CurriculumCfg()
     motion_path: str = ""
     quaternion_order: str = "xyzw"
     reference_displacement: bool = True
@@ -42,6 +50,7 @@ class TrackingOptions:
     reset_noise: bool = False
     domain_randomization: bool = False
     randomize_com_once: bool = False
+    randomize_friction_once: bool = False
     reference_orientation_history: bool = False
     full_reference_residual: bool = False
     xy_feedback: bool = False
@@ -50,6 +59,17 @@ class TrackingOptions:
     task: MotionTrackingCfg = MotionTrackingCfg()
 
     def __post_init__(self) -> None:
+        if self.masked_reset and self.compile_mode is not None:
+            raise ValueError("masked_reset requires compile_mode: null")
+        if isinstance(self.curriculum, dict):
+            self.curriculum = CurriculumCfg(**self.curriculum)
+        if type(self.physical_setpoint_clip) not in (
+            int,
+            float,
+        ) or not 0 <= self.physical_setpoint_clip < float("inf"):
+            raise ValueError("physical_setpoint_clip must be finite and nonnegative")
+        if not 0 <= self.start_gap < float("inf"):
+            raise ValueError("Start clearance must be finite and nonnegative")
         if isinstance(self.task, dict):
             self.task = MotionTrackingCfg(**self.task)
         if isinstance(self.sampler, dict):
@@ -61,6 +81,7 @@ class TrackingOptions:
 def resolve_options(options: dict) -> tuple[TrackingProfile, TrackingOptions]:
     """Resolve the profile and archive identically for simulation and clip discovery."""
     options = options.copy()
+    upgrade_options(options)
     key = options.pop("profile", None)
     if not key:
         raise ValueError("Motion tracking requires a vendor/model profile")
@@ -79,4 +100,5 @@ def deployment_options(gym: dict) -> dict:
     options = gym["env"]["extensions"]["motion_tracking"]
     if not options.get("profile"):
         raise ValueError("Motion tracking requires a vendor/model profile")
+    upgrade_options(options)
     return options

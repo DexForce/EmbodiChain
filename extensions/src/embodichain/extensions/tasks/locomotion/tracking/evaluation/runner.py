@@ -19,7 +19,7 @@
 from __future__ import annotations
 
 import argparse
-import hashlib
+from functools import partial
 import json
 from pathlib import Path
 from typing import Any
@@ -29,6 +29,7 @@ import torch
 from .._deployment import deployment_options
 from .._storage.checkpoint import load_evaluation_state
 from .._storage.identity import training_digest, training_motion, wm_source_digests
+from .rollout import load_scored_checkpoint
 
 __all__ = ["evaluate", "main"]
 
@@ -67,19 +68,24 @@ def evaluate(
     clips: str | list[str] | None = None,
     quaternion_order: str | None = None,
     seed: int = 10000,
+    start_gap: float | None = None,
     mode: str = "quality",
     num_envs: int | None = None,
     reference_policy: str | None = None,
     expected_robot: str | None = None,
+    actor: str | None = None,
 ) -> dict[str, Any]:
-    """Replay a policy or full checkpoint, with the horizon expressed in control steps."""
+    """Replay the exported policy or select a live/EMA actor from a full checkpoint."""
     if max_steps is not None and max_steps < 1:
         raise ValueError("--max-steps must be positive")
-    state = (
-        _registered_actor(checkpoint, reference_policy)
-        if reference_policy is not None
-        else load_evaluation_state(checkpoint)
-    )
+    loader = load_evaluation_state
+    if reference_policy is not None:
+        if actor is not None:
+            raise ValueError("--actor requires a full training checkpoint (latest.pt)")
+        loader = partial(_registered_actor, policy_id=reference_policy)
+    elif actor is not None:
+        loader = partial(load_evaluation_state, actor=actor)
+    state, digest = load_scored_checkpoint(checkpoint, loader)
     gym = state["gym_config"]
     options = deployment_options(gym)
     if expected_robot is not None:
@@ -131,20 +137,23 @@ def evaluate(
     output.parent.mkdir(parents=True, exist_ok=True)
     if trajectories:
         trajectories.parent.mkdir(parents=True, exist_ok=True)
-    args = dict(
+    from .physical import evaluate as evaluate_physical
+
+    report = evaluate_physical(
+        checkpoint,
+        output,
+        num_envs=num_envs,
+        expected_motion=expected_motion,
         state=state,
         trajectories=trajectories,
         quaternion_order=quaternion_order,
         seed=seed,
+        start_gap=start_gap,
         mode=mode,
         max_steps=max_steps,
     )
-    from .physical import evaluate as evaluate_physical
-
-    report = evaluate_physical(
-        checkpoint, output, num_envs=num_envs, expected_motion=expected_motion, **args
-    )
     if heldout is not None:
+        report["evaluation_role"] = "generalization"
         from .metrics import by_source
 
         report["generalization"] = dict(
@@ -157,8 +166,16 @@ def evaluate(
                 report["clips"], dict(zip(heldout.names, heldout.sources, strict=True))
             ),
         )
+    elif reference_policy is not None:
+        report["evaluation_role"] = "reference"
+    elif motion_path is not None or clips is not None or quaternion_order is not None:
+        report["evaluation_role"] = "diagnostic"
+    else:
+        report["evaluation_role"] = "validation"
     if reference_policy is not None:
-        report["reference_policy"] = reference_policy
+        report.update(
+            reference_policy=reference_policy, iteration=None, actor_source="reference"
+        )
     else:
         report["training"] = dict(
             method=state["method"],
@@ -166,13 +183,11 @@ def evaluate(
             seed=state["config"]["workflow"]["seed"],
             recipe_sha256=training_digest(state["identity"]),
         )
-    report["iteration"] = (
-        None if reference_policy is not None else state["schedule"]["iterations"]
-    )
+        report["iteration"] = state["schedule"]["iterations"]
+        report["actor_source"] = state["actor_source"]
     report["identity"]["simulation"] = gym["physics_config"]
     report["checkpoint"] = str(checkpoint)
-    with checkpoint.open("rb") as stream:
-        report["checkpoint_sha256"] = hashlib.file_digest(stream, "sha256").hexdigest()
+    report["checkpoint_sha256"] = digest
     output.write_text(json.dumps(report, indent=2, allow_nan=False) + "\n")
     return report
 
@@ -181,6 +196,11 @@ def main() -> None:
     """Run one standalone evaluation from the command line."""
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("checkpoint", type=Path)
+    parser.add_argument(
+        "--actor",
+        choices=("live", "ema"),
+        help="Override the evaluation actor in a full training checkpoint",
+    )
     parser.add_argument("--output", type=Path, required=True)
     parser.add_argument("--trajectories", type=Path)
     parser.add_argument("--motion-path", type=Path)
@@ -199,6 +219,11 @@ def main() -> None:
         help="Comma-separated evaluation clips; defaults to the checkpoint selection.",
     )
     parser.add_argument("--quaternion-order", choices=("xyzw", "wxyz"))
+    parser.add_argument(
+        "--start-gap",
+        type=float,
+        help="Minimum leg clearance at reset in metres, 0 for raw starts",
+    )
     parser.add_argument("--seed", type=int, default=10000)
     parser.add_argument(
         "--mode", choices=("quality", "physics-regression"), default="quality"

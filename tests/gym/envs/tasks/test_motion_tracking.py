@@ -90,7 +90,10 @@ def _run_g1_state_injection_and_selected_reset(update_data_interval: int) -> Non
     with np.load(archive) as data:
         options["clips"] = data["names"].tolist()[:2]
     options.update(
-        observation_noise=False, random_start=False, fixed_clip_assignment=True
+        observation_noise=False,
+        random_start=False,
+        fixed_clip_assignment=True,
+        masked_reset=bool(update_data_interval),
     )
     cfg = config_to_cfg(gym)
     cfg.init_rollout_buffer = False
@@ -148,10 +151,17 @@ def _run_g1_state_injection_and_selected_reset(update_data_interval: int) -> Non
             torch.testing.assert_close(
                 after_reset[name][[0]], before_reset[name][[0]], rtol=0, atol=0
             )
-        for _ in range(2):
-            _, _, terminated, truncated, _ = env.step(
-                torch.zeros(2, env.task.dof, device=env.device)
-            )
+        action = torch.zeros(2, env.task.dof, device=env.device)
+        with torch.no_grad():
+            measured = env.measured_step(env.capture_transition_start(), action)
+            saved = measured.successor.clone()
+            obs, _, terminated, truncated, info = env.step(action)
+        # A measured step may omit the critic, but a subsequent Gym call
+        # still needs both observations and all pre-reset diagnostics.
+        assert set(obs.keys()) == {"policy", "critic"}
+        assert "critic" in info["final_observation"]
+        assert "tracking_errors" in info["transition"]
+        torch.testing.assert_close(measured.successor, saved, rtol=0, atol=0)
         assert bool((terminated | truncated).all())
         torch.testing.assert_close(env.motion_frame, env.motion.starts, rtol=0, atol=0)
         torch.testing.assert_close(
@@ -172,7 +182,7 @@ def _run_g1_state_injection_and_selected_reset(update_data_interval: int) -> Non
         del env
 
 
-def task_and_state():
+def task_and_state(**kwargs):
     urdf = """<robot name="one"><link name="root"/><link name="tip"/>
     <joint name="joint" type="revolute"><parent link="root"/><child link="tip"/>
     <origin xyz="1 0 0"/><axis xyz="0 0 1"/><limit lower="-2" upper="2"/></joint></robot>"""
@@ -185,6 +195,7 @@ def task_and_state():
         torch.tensor([[-1.0, 1.0]], dtype=scalar.dtype),
         torch.ones_like(scalar),
         ["root", "tip"],
+        **kwargs,
     )
     state = {
         "pos": torch.tensor([[0.0, 0.0, 1.0]], dtype=scalar.dtype),
@@ -295,6 +306,204 @@ def test_reference_residual_bias_and_robot_relative_goal():
     )
 
 
+def test_velocity_prior_and_privileged_goal_do_not_leak_root_xy() -> None:
+    task, ref = task_and_state(
+        cfg=MotionTrackingCfg(
+            velocity_feedforward=0.25, setpoint_history=True, critic_root_error=True
+        ),
+        kd_over_kp=torch.tensor([0.08], dtype=torch.float64),
+    )
+    ref["q"] = torch.full_like(ref["q"], 0.3)
+    ref["qd"] = torch.full_like(ref["q"], 5.0)
+    action = torch.full_like(ref["q"], 0.4)
+    normalized, target = task.control(
+        action, ref["q"], torch.full_like(action, 0.05), ref["qd"]
+    )
+    # q + 0.25 * (Kd/Kp) * qd + scale * residual - bias
+    torch.testing.assert_close(target, torch.full_like(action, 0.55))
+    torch.testing.assert_close(normalized, torch.full_like(action, 1.2))
+    torch.testing.assert_close(task.history_action(action, ref), normalized)
+    future = {k: v[:, None].expand(-1, 10, *v.shape[1:]) for k, v in ref.items()}
+    offset = ref["pos"].new_tensor([[1.0, -2.0, 0.0]])
+    actor, critic = task.goals({**ref, "pos": ref["pos"] + offset}, ref, future)
+    torch.testing.assert_close(actor, task.goals(ref, ref, future)[0])
+    assert actor.shape[-1] == task.goal_dim and critic.shape[-1] == task.critic_goal_dim
+    torch.testing.assert_close(critic[:, -3:], -offset)
+
+
+@pytest.mark.parametrize("device", ["cpu", pytest.param("cuda", marks=pytest.mark.gpu)])
+def test_initial_separation_preserves_clear_rows_and_unrelated_joints(device):
+    if device == "cuda" and not torch.cuda.is_available():
+        pytest.skip("CUDA unavailable")
+
+    from embodichain.extensions.tasks.locomotion.tracking._start_state import (
+        LegSeparator,
+    )
+
+    parts = ['<robot name="slider"><link name="body"/>']
+    for name in ("alpha", "beta", "unrelated"):
+        parts.append(
+            f'<link name="{name}"/><joint name="{name}" type="prismatic"><parent link="body"/><child link="{name}"/><axis xyz="1 0 0"/><limit lower="-1" upper="1"/></joint>'
+        )
+    # A tracked branch extends below both capsule endpoints.
+    parts.append(
+        '<link name="tip"/><joint name="fixed" type="fixed"><parent link="unrelated"/>'
+        '<child link="tip"/><origin xyz="0 1 0"/></joint>'
+    )
+    kin = TreeKinematics(
+        "".join(parts) + "</robot>", ["unrelated", "beta", "alpha"], device=device
+    )
+    profile = SimpleNamespace(
+        tracked_links=("tip", "beta", "alpha"),
+        clearance={
+            "left_leg": [("alpha", "alpha", 0.05)],
+            "right_leg": [("beta", "beta", 0.05)],
+        },
+    )
+    separator = LegSeparator(kin, profile, 0.01)
+    q = torch.tensor(
+        [[0.23, -0.04, 0.04], [0.18, -0.08, 0.08], [0.34, 0.0, 0.0]], device=device
+    )
+    original = q.clone()
+    full = kin.positions(
+        torch.zeros_like(q),
+        torch.eye(3, device=device).expand(len(q), 3, 3),
+        q,
+        link_indices=kin.link_indices(profile.tracked_links),
+    )
+    torch.testing.assert_close(
+        separator._distance(q), separator.clearance.leg_gap(full), atol=0, rtol=0
+    )
+    with torch.inference_mode():
+        result = separator.project(q)
+    assert torch.equal(q, original) and torch.equal(result[1], q[1])
+    assert torch.equal(result[:, 0], q[:, 0])
+    assert ((result[:, 1] - result[:, 2]).abs() >= 0.11).all()
+    torch.testing.assert_close(
+        result[0, 1:], q.new_tensor([-0.056, 0.056]), atol=1e-5, rtol=0.0
+    )
+    if device == "cuda":
+        replay = LegSeparator(kin, profile, 0.01)
+        replay.capture()
+        # Alternate sparse resets and eager overflow, including an all-clear
+        # batch. A later replay must not overwrite earlier returned values.
+        batches = (
+            q,
+            q[1:2],
+            q[-1:],
+            *(q[:1].repeat(n, 1) for n in (3, 4, 7, 8, 9, 64, 65)),
+            q.flip(0),
+        )
+        with torch.inference_mode():
+            expected = [separator.project(batch) for batch in batches]
+            actual = [replay.project(batch) for batch in batches]
+        torch.testing.assert_close(actual, expected, atol=0, rtol=0)
+
+
+@pytest.mark.parametrize("device", ["cpu", pytest.param("cuda", marks=pytest.mark.gpu)])
+def test_sparse_reset_padding_keeps_other_worlds_and_random_stream(device):
+    if device == "cuda" and not torch.cuda.is_available():
+        pytest.skip("CUDA unavailable")
+
+    from copy import copy
+    from embodichain.extensions.tasks.locomotion.tracking.motion_tracking import (
+        MotionTrackingEnv,
+    )
+
+    class Env(SimpleNamespace):
+        _actor_cache = None
+        _capture_reset_graph = MotionTrackingEnv._capture_reset_graph
+        _padded_reset_rows = MotionTrackingEnv._padded_reset_rows
+        policy_observation = MotionTrackingEnv.policy_observation
+        _reset_rows = MotionTrackingEnv._reset_rows
+        _reset_views = MotionTrackingEnv._reset_views
+        _refresh = MotionTrackingEnv._refresh
+
+    fixture = Path(__file__).parents[3] / "fixtures/kinematics/seven_dof.urdf"
+    names = [f"j{i}" for i in range(7)]
+    kin = TreeKinematics(fixture.read_text(), names, device=device)
+    task = MotionTrackingTask(
+        kin,
+        torch.zeros(7, device=device),
+        torch.ones(7, device=device),
+        kin.position_limits,
+        torch.ones(7, device=device),
+        ["link6", "base"],
+        MotionTrackingCfg(actor_body_errors=True),
+        reference_orientation_history=True,
+    )
+    pos = torch.zeros(12, 14)
+    pos[:, 6] = 1
+    pos[:, 7:] = torch.arange(12)[:, None] / 12
+    motion = MotionLibrary(
+        pos,
+        torch.zeros(12, 13),
+        [6, 6],
+        ["a", "b"],
+        names,
+        50,
+        device=device,
+        compact=True,
+    )
+    ids = torch.arange(6, device=device)
+    measured = motion.frame(ids)
+
+    @torch.no_grad()
+    def refresh(padded):
+        gen = torch.Generator(device=device).manual_seed(43)
+        env = Env(
+            motion_cfg=SimpleNamespace(observation_noise=True),
+            task=task,
+            motion=motion,
+            motion_frame=ids.clone(),
+            position_action=SimpleNamespace(
+                history_actions=measured["q"], position_bias=-measured["q"]
+            ),
+            _history=torch.zeros(6, 2, task.observation_dim, device=device),
+            _goal=torch.zeros(6, task.goal_dim, device=device),
+            _critic_goal=torch.zeros(6, task.critic_goal_dim, device=device),
+            _features=torch.zeros(6, task.feature_dim, device=device),
+            _task_features=task.critic_features,
+            _reset_slots=ids[:4],
+            _reset_graph=None,
+            curriculum=None,
+            get_generator=lambda _: gen,
+            device=motion.device,
+        )
+        if padded and device == "cuda":
+            env._capture_reset_graph(ids[:4], measured)
+        elif padded:
+            env._reset_task = task
+            env._reset_heading = task.cfg.reference_heading_preview
+            env._reset_graph = env._reset_views
+        policies = []
+        for rows in (ids, ids[[5, 2]], ids[:1], ids[[1, 3, 4]], ids[[3, 0]]):
+            env.motion_frame.add_(1)
+            env._refresh(rows, state=measured, reset_history=True)
+            # A restored history can differ from the initial reset view.
+            env._history[rows, -1, 0] += 0.25
+            policies.append(env.policy_observation())
+        # A different task can have the same tensor widths. Refill the
+        # actor cache, then patch a row that must use the new rest pose.
+        env.task = copy(task)
+        env.task.resting_position = task.resting_position + 0.25
+        env.policy_observation()
+        env._refresh(ids[:1], state=measured, reset_history=True)
+        policies.append(env.policy_observation())
+        if padded and device == "cuda":
+            assert env._reset_graph.is_captured
+        return (
+            policies,
+            env._history,
+            env._goal,
+            env._critic_goal,
+            env._features,
+            gen.get_state(),
+        )
+
+    torch.testing.assert_close(refresh(True), refresh(False), atol=0, rtol=0)
+
+
 def test_tracking_diagnostics_distinguish_alignment_and_failure_conditions():
     task, ref = task_and_state()
     state = {k: v.clone() for k, v in ref.items()}
@@ -399,6 +608,7 @@ def test_control_uses_next_frame_independent_of_goal_offsets(future_offsets):
         task=task,
         motion=motion,
         motion_frame=torch.tensor([0, 7]),
+        motion_cfg=SimpleNamespace(physical_setpoint_clip=0.0),
         num_envs=2,
         device=torch.device("cpu"),
         robot=SimpleNamespace(
@@ -416,6 +626,18 @@ def test_control_uses_next_frame_independent_of_goal_offsets(future_offsets):
     torch.testing.assert_close(call.args[0], torch.tensor([[1.0], [7.0]]))
     assert call.kwargs["joint_ids"] == [0]
     assert call.kwargs["clamp_target_qpos"] is False
+
+    # Clamp the complete normalized command after adding the reference, then
+    # apply the encoder correction. The policy residual is still observable.
+    env.motion_cfg.physical_setpoint_clip = 20.0
+    action.position_bias.fill_(0.125)
+    residual = torch.tensor([[-25.0], [9.0]])
+    action.process_actions(residual)
+    torch.testing.assert_close(action.raw_actions, residual)
+    torch.testing.assert_close(action.setpoint_actions, torch.tensor([[-20.0], [20.0]]))
+    torch.testing.assert_close(
+        action.processed_actions, torch.tensor([[-10.125], [9.875]])
+    )
 
 
 if __name__ == "__main__":

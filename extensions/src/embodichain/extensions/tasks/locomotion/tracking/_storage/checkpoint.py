@@ -21,7 +21,7 @@
 from __future__ import annotations
 
 from collections.abc import Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 import math
 from pathlib import Path
 
@@ -35,18 +35,56 @@ from embodichain.learning.checkpoint import (
     validate_rng,
 )
 
-from .identity import canonical_recipe, resume_identity, wm_source_digests
+from .identity import canonical_recipe, wm_source_digests
+from .schema import (
+    LESSON_SCHEMA,
+    LESSONS,
+    SCHEMA,
+    check_schema,
+    fixed_identity,
+    fixed_metadata,
+    resume_identity,
+)
 
 __all__: list[str] = []
-
-SCHEMA = 8
 
 
 def save_weights(path: Path, state: dict) -> None:
     atomic_write(path, lambda stream: torch.save(state, stream))
 
 
-def evaluation_weights(
+ActorSelector = Callable[[str], torch.nn.Module]
+
+
+class ActorSnapshots:
+    """Keep a bounded trailing window of successful actor updates."""
+
+    def __init__(self, cfg: dict, device: torch.device) -> None:
+        self.cfg = cfg
+        self.device = device
+        self._window: list[dict[str, torch.Tensor]] = []
+
+    def update(self, updates: int, select: ActorSelector, *, skipped: bool) -> None:
+        count = self.cfg["count"]
+        if not count or skipped or updates % self.cfg["interval"]:
+            return
+        actor = select(self.cfg["source"])
+        self._window.append({k: v.clone() for k, v in actor.state_dict().items()})
+        del self._window[:-count]
+
+    def state_dict(self) -> list[dict[str, torch.Tensor]]:
+        return self._window
+
+    def validate_state_dict(self, state: list[dict[str, torch.Tensor]]) -> None:
+        if not isinstance(state, list) or len(state) > self.cfg["count"]:
+            raise ValueError("Invalid actor snapshot window")
+
+    def load_state_dict(self, state: list[dict[str, torch.Tensor]]) -> None:
+        self.validate_state_dict(state)
+        self._window = [{k: v.to(self.device) for k, v in s.items()} for s in state]
+
+
+def _ema_weights(
     policy: dict, cfg: dict, ema: dict | None, updates: int, skipped: int
 ) -> dict:
     """Validate EMA state and select exactly the same actor for exports and full runs."""
@@ -80,74 +118,93 @@ def evaluation_weights(
     return weights
 
 
-def _prepare_schema8(state: dict) -> None:
-    """Normalize a freshly loaded pre-corpus checkpoint before either reader uses it."""
-    if state.get("schema") != SCHEMA:
-        raise ValueError(
-            f"Expected a self-contained schema {SCHEMA} motion checkpoint. "
-            "Use the original training revision to evaluate or resume schema 7 artifacts."
-        )
-
-    saved = state.get("identity", {})
-    if "corpus_digest" not in saved and "task" in saved:
-        try:
-            _upgrade_pre_corpus(state, saved)
-        except (KeyError, TypeError, AttributeError) as exc:
-            raise ValueError("Incomplete pre-corpus schema 8 checkpoint") from exc
-
-
-def _upgrade_pre_corpus(state: dict, saved: dict) -> None:
-    """Recover the original standalone archive settings from the saved task."""
-    task = saved["task"]
-    path = task["motion_path"]
-    samplers = [task["sampler"]]
-    if "sampler" in state:
-        samplers.append(state["sampler"]["config"])
-    if (
-        not isinstance(path, str)
-        or not path
-        or state["config"]["workflow"].get("corpus")
-        or any("clusters" in cfg or "failure_fraction" in cfg for cfg in samplers)
-    ):
-        raise ValueError("Missing schema 8 motion path or corpus identity")
-
-    # The original resolver filled only a copy of the deployment. An explicit
-    # path must agree with the task that actually loaded the motion.
-    for gym in (saved["gym"], state["gym_config"]):
-        options = gym["env"]["extensions"]["motion_tracking"]
-        if options.setdefault("motion_path", path) != path:
-            raise ValueError("Saved motion path differs from the task identity")
-        # Only this historical asset moved. Keep the saved physics digest.
-        robot = gym["robot"]
-        if robot.get("fpath") == "LAFAN1G1/robot/g1_29dof_rev_1_0.urdf":
-            robot["fpath"] = "UnitreeG1Motion/g1_29dof_rev_1_0.urdf"
-
-    saved["corpus_digest"] = None
-    for sampler in samplers:
-        sampler.update(clusters=0, failure_fraction=0.0)
-
-
 def _check_recipe(state: dict) -> None:
     if state["identity"].get("training") != canonical_recipe(state["config"]):
         raise ValueError("Saved learning configuration and training identity differ")
 
 
-def _checkpoint_weights(state: dict) -> dict:
+def evaluation_weights(
+    policy: dict,
+    method: dict,
+    ema: dict | None,
+    updates: int,
+    skipped: int,
+    snapshots: list[dict] | None,
+) -> dict:
+    """Use one actor for training exports and offline evaluation of full states.
+
+    Until a window is available, use the configured live or EMA actor. Retain
+    the last snapshot's normalizers because moments fitted to different data
+    distributions cannot be pooled by averaging their standard deviations.
+    """
+    policy = _ema_weights(policy, method["ema"], ema, updates, skipped)
+    count = method.get("snapshots", {}).get("count", 0)
+    if snapshots is None:
+        if count:
+            raise ValueError("Missing actor snapshot window")
+        return policy
+    if not isinstance(snapshots, list) or len(snapshots) > count:
+        raise ValueError("Too many actor snapshots")
+    if not snapshots:
+        return policy
+    result = policy.copy()
+    keys = {k.removeprefix("actor.") for k in policy if k.startswith("actor.")}
+    if not keys or any(not isinstance(s, dict) or s.keys() != keys for s in snapshots):
+        raise ValueError("Missing or extra actor snapshot tensors")
+    for k in keys:
+        name = "actor." + k
+        tensors = [s[k] for s in snapshots]
+        if any(
+            not torch.is_tensor(t)
+            or t.shape != policy[name].shape
+            or t.dtype != policy[name].dtype
+            for t in tensors
+        ):
+            raise ValueError("Inconsistent actor snapshot shapes or precision")
+        if not tensors[0].is_floating_point() or "_norm." in k:
+            result[name] = tensors[-1]
+        else:
+            # Match the CUDA export on CPU. Even with the same sum order,
+            # division by a non-power-of-two count can differ by one ULP
+            # from multiplication by its rounded reciprocal.
+            average = tensors[0].clone()
+            for tensor in tensors[1:]:
+                average.add_(tensor)
+            result[name] = average.mul_(1.0 / len(tensors))
+    return result
+
+
+def _actor_source(cfg: dict, successful: int, snapshots: list[dict] | None) -> str:
+    if snapshots:
+        return "snapshots"
+    return cfg["evaluation"] if successful and cfg["enabled"] else "live"
+
+
+def _checkpoint_weights(state: dict, actor: str | None = None) -> tuple[dict, str]:
     """A skipped optimizer step never contributes to the averaged actor."""
-    return evaluation_weights(
-        state["policy"],
-        state["config"]["workflow"]["method"]["ema"],
-        state.get("ema"),
-        state["num_updates"],
-        state["trainer"]["num_skipped_updates"],
+    method = state["config"]["workflow"]["method"]
+    updates, skipped = state["num_updates"], state["trainer"]["num_skipped_updates"]
+    snapshots = state.get("practice", {}).get("snapshots")
+    if actor is not None:
+        if actor not in ("live", "ema"):
+            raise ValueError("Expected --actor live or ema")
+        if actor == "ema" and (not method["ema"]["enabled"] or updates <= skipped):
+            raise ValueError("No successfully updated EMA actor in this checkpoint")
+        # An explicit comparison bypasses the snapshot window without changing
+        # the saved recipe or the identity used to match reports.
+        method = dict(method, ema=dict(method["ema"], evaluation=actor))
+        snapshots = []
+    weights = evaluation_weights(
+        state["policy"], method, state.get("ema"), updates, skipped, snapshots
     )
+    return weights, _actor_source(method["ema"], updates - skipped, snapshots)
 
 
-def load_evaluation_state(checkpoint: Path) -> dict:
-    """Use the exported actor for either a policy snapshot or a resumable run."""
+def load_evaluation_state(checkpoint: Path, *, actor: str | None = None) -> dict:
+    """Use the exported actor by default, or select live/EMA from a full run."""
     # Map the full state lazily. Physical policy evaluation never needs optimizer tensors.
     state = torch.load(checkpoint, weights_only=True, map_location="cpu", mmap=True)
-    _prepare_schema8(state)
+    check_schema(state)
     if (
         state.get("purpose") not in ("evaluation", "training")
         or not {"config", "identity", "policy", "gym_config", "method"} <= state.keys()
@@ -159,7 +216,11 @@ def load_evaluation_state(checkpoint: Path) -> dict:
         )
     _check_recipe(state)
     if state["purpose"] == "training":
-        state["policy"] = _checkpoint_weights(state)
+        state["policy"], state["actor_source"] = _checkpoint_weights(state, actor)
+    elif actor is not None:
+        raise ValueError("--actor requires a full training checkpoint (latest.pt)")
+    else:
+        state.setdefault("actor_source", "exported")
     return state
 
 
@@ -243,9 +304,23 @@ class RunMetadata:
     gym_config: dict
     execution: dict
 
-    def snapshot(self, policy: dict) -> dict:
+    def fields(self) -> dict:
+        """Project checkpoint fields only. The invocation recipe keeps all execution switches."""
+        fixed = fixed_metadata(self.config, self.gym_config, self.identity)
+        if fixed is not None:
+            return dict(vars(self), schema=SCHEMA, **fixed)
+        return dict(vars(self), schema=LESSON_SCHEMA)
+
+    def snapshot(self, policy: dict, *, skipped: int, snapshots: list[dict]) -> dict:
         """Keep training-only components out of the evaluation artifact."""
-        return dict(schema=SCHEMA, purpose="evaluation", **vars(self), policy=policy)
+        source = _actor_source(
+            self.config["workflow"]["method"]["ema"],
+            self.num_updates - skipped,
+            snapshots,
+        )
+        return dict(
+            self.fields(), purpose="evaluation", actor_source=source, policy=policy
+        )
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -263,7 +338,7 @@ class RestoredRun:
 
 @dataclass(frozen=True, kw_only=True)
 class TrackingCheckpoints:
-    """Map participating components to schema 8 without persisting graphs or replay."""
+    """Coordinate component state without persisting graphs or the physical replay."""
 
     trainer: TrainingState
     learner: TrainingState
@@ -271,6 +346,18 @@ class TrackingCheckpoints:
     sampler: TrainingState
     ema: torch.nn.Module | None
     streams: TrackingStreams
+    lessons: dict[str, TrainingState | None] = field(default_factory=dict)
+
+    def _participants(self, schema: int) -> dict[str, TrainingState]:
+        components = {k: v for k, v in self.lessons.items() if v is not None}
+        if schema == SCHEMA:
+            # Fixed presets do not use screening or actor history.
+            components.pop("practice", None)
+            if components:
+                raise ValueError("Schema 8 cannot restore curriculum state")
+        elif "practice" not in components or components.keys() - LESSONS:
+            raise ValueError("Incompatible curriculum components")
+        return components
 
     def checkpoint(
         self,
@@ -284,9 +371,8 @@ class TrackingCheckpoints:
         """Keep the original top-level policy and algorithm keys for schema 8 readers."""
         trainer = dict(self.trainer.state_dict())
         state = dict(
-            schema=SCHEMA,
             purpose="training",
-            **vars(run),
+            **run.fields(),
             policy=trainer.pop("policy"),
             algorithm=trainer.pop("algorithm"),
             trainer=trainer,
@@ -300,12 +386,19 @@ class TrackingCheckpoints:
         )
         if self.ema is not None:
             state["ema"] = self.ema.state_dict()
+        for key, component in self._participants(state["schema"]).items():
+            state[key] = component.state_dict()
         save_weights(path, state)
 
-    def _validate(self, state: dict, identity: dict) -> dict:
+    def _validate(
+        self, state: dict, identity: dict
+    ) -> tuple[dict, dict[str, TrainingState]]:
         """Validate the complete experiment and return the unpacked RL component."""
-        _prepare_schema8(state)
-        if resume_identity(state.get("identity", {})) != resume_identity(identity):
+        check_schema(state)
+        expected = fixed_identity(identity) if state["schema"] == SCHEMA else identity
+        if expected is not None:
+            expected = resume_identity(expected)
+        if expected != resume_identity(state.get("identity", {})):
             raise ValueError(
                 "Training checkpoint recipe, corpus or task identity differs."
             )
@@ -352,9 +445,10 @@ class TrackingCheckpoints:
         ):
             raise ValueError("Incompatible tracking checkpoint or update count")
         _check_recipe(state)
+        # The normalized policy identity contains only enabled optional heads.
         if (
             "_extra_state" in state["policy"]
-            and state["policy"]["_extra_state"] != identity["policy"]
+            and state["policy"]["_extra_state"] != expected["policy"]
         ):
             raise ValueError("Tracking policy checkpoint configuration differs.")
         self.schedule.validate_state_dict(state["schedule"])
@@ -377,12 +471,24 @@ class TrackingCheckpoints:
         _checkpoint_weights(state)
         validate_rng(state["rng"], self.streams.device)
         self.streams.validate_state_dict(state["simulation"])
-        return trainer
+        components = self._participants(state["schema"])
+        if state.keys() & LESSONS != components.keys():
+            raise ValueError("Checkpoint curriculum components differ")
+        for key, component in components.items():
+            component.validate_state_dict(state[key])
+        if "course" in components and state["course"]["updates"] > state["num_updates"]:
+            raise ValueError("Physical course is ahead of the saved policy")
+        if (
+            "practice" in components
+            and state["practice"]["last_screen"] > state["num_updates"]
+        ):
+            raise ValueError("Practice is ahead of the saved policy")
+        return trainer, components
 
     def restore(self, path: Path, identity: dict) -> RestoredRun:
         """Validate all participants and run fields before loading any component."""
         state = torch.load(path, weights_only=True, map_location="cpu")
-        trainer = self._validate(state, identity)
+        trainer, components = self._validate(state, identity)
         run = RestoredRun(
             run_id=state["run_id"],
             method=state["method"],
@@ -398,6 +504,8 @@ class TrackingCheckpoints:
             self.ema.load_state_dict(state["ema"])
         self.schedule.load_state_dict(state["schedule"])
         self.sampler.load_state_dict(state["sampler"])
+        for key, component in components.items():
+            component.load_state_dict(state[key])
         restore_rng(state["rng"], self.streams.device)
         self.streams.load_state_dict(state["simulation"])
         return run

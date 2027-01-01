@@ -76,6 +76,10 @@ class RobotWorldModelObjective:
         temporal_reduction: ``mean`` averages valid steps; ``sum`` sums time then
             averages windows, matching a fixed-horizon autoregressive objective.
         error_weights: Optional nonnegative weights in increment feature order.
+        huber_delta: Scale of the smooth pseudo-Huber objective on normalized
+            errors. Zero preserves the squared-error objective.
+        loss_decay: Geometric discount for each successive prediction, rescaled
+            to unit mean over the valid part of each window.
         compile_mode: Optional Torch compilation mode for complete fixed-shape
             windows. Padded windows retain the masked eager path.
 
@@ -84,6 +88,7 @@ class RobotWorldModelObjective:
     arithmetic and may contain nonfinite padding. This supervised objective
     does not create rewards, continuation probabilities or policy gradients.
     The last-step diagnostic weights each window by its valid transition count.
+    First and last step metrics remain unweighted state-prediction MSE.
     """
 
     def __init__(
@@ -92,6 +97,8 @@ class RobotWorldModelObjective:
         *,
         temporal_reduction: str = "mean",
         error_weights: tuple[float, ...] = (),
+        huber_delta: float = 0.0,
+        loss_decay: float = 1.0,
         compile_mode: str | None = None,
     ) -> None:
         if error_floor is not None and not 0 < error_floor < float("inf"):
@@ -105,6 +112,11 @@ class RobotWorldModelObjective:
             raise ValueError(
                 "Error weights must be finite, nonnegative and not all zero"
             )
+        if not 0 <= huber_delta < float("inf") or not 0 < loss_decay <= 1:
+            raise ValueError(
+                "Expected nonnegative huber_delta and loss_decay in (0, 1]"
+            )
+        self.huber_delta, self.loss_decay = huber_delta, loss_decay
         self.error_floor = error_floor
         self.temporal_reduction, self.error_weights = temporal_reduction, error_weights
         self._compiled_complete = (
@@ -187,21 +199,14 @@ class RobotWorldModelObjective:
         # A learner's autocast covers the objective, so explicitly keep error
         # transport, logarithms and normalization in physical FP32 arithmetic.
         with torch.autocast(state.device.type, enabled=False):
-            error = model.state_error(predicted, target)
-            scale = model.error_scale()
-            if self.error_floor is not None:
-                scale = scale.clamp_min(self.error_floor)
-            per_feature = (error / scale).square()
-            squared = per_feature.mean(-1)
-            if self.error_weights:
-                if len(self.error_weights) != error.shape[-1]:
-                    raise ValueError("Error weights must match the increment width")
-                weighted = (per_feature * error.new_tensor(self.error_weights)).mean(-1)
-            else:
-                weighted = squared
+            squared, weighted = self._step_losses(model, predicted, target)
             count = valid.sum() if self.temporal_reduction == "mean" else valid.shape[0]
-            loss = weighted.sum() / count
             lengths = valid.sum(1)
+            if self.loss_decay != 1.0:
+                discounts = self._discounts(weighted, valid.shape[1]) * valid
+                discounts = discounts * (lengths / discounts.sum(1))[:, None]
+                weighted = weighted * discounts[valid]
+            loss = weighted.sum() / count
             # Boolean selection is row-major; each prefix ends at its cumulative
             # valid count, so last-step diagnostics never inspect padded values.
             final = squared[lengths.cumsum(0) - 1]
@@ -221,6 +226,40 @@ class RobotWorldModelObjective:
             weight=float(count),
         )
 
+    def _discounts(self, loss: torch.Tensor, horizon: int) -> torch.Tensor:
+        steps = torch.arange(horizon, device=loss.device, dtype=loss.dtype)
+        return self.loss_decay**steps
+
+    def _step_losses(
+        self,
+        model: RobotWorldModel | KinematicWorldModel,
+        predicted: torch.Tensor,
+        target: torch.Tensor,
+        weights: torch.Tensor | None = None,
+    ) -> tuple[torch.Tensor, torch.Tensor]:
+        error = model.state_error(predicted, target)
+        scale = model.error_scale()
+        if self.error_floor is not None:
+            scale = scale.clamp_min(self.error_floor)
+        normalized = error / scale
+        per_feature = normalized.square()
+        squared = per_feature.mean(-1)
+        if self.huber_delta:
+            # Rationalized pseudo-Huber avoids cancellation for small errors.
+            per_feature = per_feature / (
+                (1 + (normalized / self.huber_delta).square()).sqrt() + 1
+            )
+        if self.error_weights:
+            if len(self.error_weights) != error.shape[-1]:
+                raise ValueError("Error weights must match the increment width")
+            # Captured callers stage these constants on the device before recording.
+            if weights is None:
+                weights = error.new_tensor(self.error_weights)
+            weighted = (per_feature * weights).mean(-1)
+        else:
+            weighted = per_feature.mean(-1) if self.huber_delta else squared
+        return squared, weighted
+
     def _complete_loss(
         self,
         model: RobotWorldModel | KinematicWorldModel,
@@ -231,37 +270,25 @@ class RobotWorldModelObjective:
         *,
         weights: torch.Tensor | None = None,
     ) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor, torch.Tensor]:
-        """Compile the full autoregression and backward without masked indexing."""
+        """Score an autoregressive window with no masked suffixes."""
         predictions = []
-        for index in range(actions.shape[1]):
-            state = model(
-                state,
-                actions[:, index],
-                None if contexts is None else contexts[:, index],
-            )
+        context_steps = None if contexts is None else contexts.unbind(1)
+        for index, action in enumerate(actions.unbind(1)):
+            context = None if context_steps is None else context_steps[index]
+            state = model(state, action, context)
             predictions.append(state)
         predicted = torch.stack(predictions, 1).flatten(0, 1)
+        batch, horizon = target.shape[:2]
         target = target.flatten(0, 1)
-        with torch.autocast(state.device.type, enabled=False):
-            error = model.state_error(predicted, target)
-            scale = model.error_scale()
-            if self.error_floor is not None:
-                scale = scale.clamp_min(self.error_floor)
-            per_feature = (error / scale).square()
-            squared = per_feature.mean(-1)
-            if self.error_weights:
-                if len(self.error_weights) != error.shape[-1]:
-                    raise ValueError("Error weights must match the increment width")
-                # Capture callers stage these constants on the device before recording.
-                if weights is None:
-                    weights = error.new_tensor(self.error_weights)
-                weighted = (per_feature * weights).mean(-1)
-            else:
-                weighted = squared
-            count = actions.shape[0] * (
-                actions.shape[1] if self.temporal_reduction == "mean" else 1
-            )
+        with torch.autocast(predicted.device.type, enabled=False):
+            squared, weighted = self._step_losses(model, predicted, target, weights)
+            if self.loss_decay != 1.0:
+                discounts = self._discounts(weighted, horizon)
+                weighted = weighted.reshape(batch, horizon) * (
+                    discounts / discounts.mean()
+                )
+            count = batch * (horizon if self.temporal_reduction == "mean" else 1)
             loss = weighted.sum() / count
-            by_step = squared.reshape(*actions.shape[:2], *squared.shape[1:])
+            by_step = squared.reshape(batch, horizon)
             position_error = (predicted[..., :3] - target[..., :3]).norm(dim=-1).mean()
         return loss, by_step[:, 0].mean(), by_step[:, -1].mean(), position_error

@@ -70,9 +70,22 @@ def build_fitter(
         model,
         optimizer,
         error_weights=weights,
+        huber_delta=cfg.get("huber_delta", 0.0),
+        loss_decay=cfg.get("loss_decay", 1.0),
         compile_mode=flow["execution"]["compile_mode"],
         cuda_graph=flow["execution"]["fit_cuda_graph"],
     )
+
+
+def update_decay(cfg: dict, completed: int) -> float:
+    """Weight the previous actor average by successful updates before this one."""
+    value = cfg["decay"]
+    if cfg["ramp_updates"]:
+        progress = min(1.0, completed / cfg["ramp_updates"])
+        value += (cfg["final_decay"] - value) * progress
+    if cfg["warmup"]:
+        value = min(value, (1 + completed) / (cfg["warmup"] + completed))
+    return value
 
 
 def policy_step(
@@ -111,8 +124,20 @@ class TrackingUpdates:
         self._actor_stepped = False
 
     def after_step(self, skipped: bool) -> None:
-        self._actor_stepped |= not skipped
-        update_ema(self.learning.ema, self.trainer.policy.actor, skipped=skipped)
+        if skipped:
+            return
+        self._actor_stepped = True
+        if self.learning.ema is not None:
+            decay = None
+            cfg = self.learning.cfg["ema"]
+            if cfg.get("warmup") or cfg.get("ramp_updates"):
+                # n_averaged counts accepted updates only. The trainer owns
+                # the same count on the host, including after a restore.
+                n = self.trainer.num_updates - self.trainer.num_skipped_updates - 1
+                decay = update_decay(cfg, n)
+            update_ema(
+                self.learning.ema, self.trainer.policy.actor, skipped=False, decay=decay
+            )
 
     def update_model(self, *, batch_index: int | None = None) -> dict[str, float]:
         """Fit only intact replay windows. Never cross a clip or a reset."""
@@ -163,10 +188,28 @@ class TrackingUpdates:
             return stage_path(
                 execution["optimizer_cuda_graph"],
                 device,
-                getattr(optimizer, "graph_status", "eager (no Muon group)"),
+                getattr(optimizer, "graph_status", "eager (native optimizer)"),
+            )
+
+        def policy_path(owner: Any, attribute: str) -> str:
+            if not self._actor_stepped:
+                return "not_run"
+            return stage_path(
+                execution["policy_cuda_graph"],
+                device,
+                getattr(owner, attribute, "eager"),
             )
 
         return dict(
+            actor_geometry=execution.get("actor_geometry", "step"),
+            actor_backward=policy_path(
+                self.trainer.bptt_strategy if self._actor_stepped else None,
+                "actor_graph_status",
+            ),
+            critic=policy_path(
+                self.trainer.algorithm if self._actor_stepped else None,
+                "critic_graph_status",
+            ),
             compile_mode=self.compile_mode,
             collection_compile_mode=collection_compile_mode,
             fit=(

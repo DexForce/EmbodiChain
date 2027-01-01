@@ -26,6 +26,7 @@ import torch
 from embodichain.extensions.models.dynamics.rwm.kinematic import (
     KinematicWorldModel,
     KinematicWorldModelCfg,
+    build_transition_model,
     heading_state_increment,
     integrate_heading_state,
 )
@@ -214,3 +215,164 @@ def test_structured_drift_and_loss_statistics(norm: str) -> None:
     torch.testing.assert_close(model(state, action), target)
     model(state, action).sum().backward()
     assert model.net[-1].weight.grad.abs().sum() > 0
+
+
+def test_body_frame_contact_and_drive_features_when_pelvis_points_down() -> None:
+    """A vertical root x axis is singular in yaw but regular in body axes."""
+    original, state = model_and_state()
+    original.cfg.context_dim = 5
+    model = build_transition_model(
+        URDF,
+        original.cfg,
+        device=torch.device("cpu"),
+        kind="structured",
+        hidden_norm="rms",
+        substeps=4,
+        body_frame=True,
+        drive_features=((0.5, 20.0, 2.0, 10.0),),
+    )
+    state[:, 3:12] = torch.tensor([0, 0, 1, 0, 1, 0, -1, 0, 0])
+    state[:, 14] = -2.0
+    state[:, 15] = 1.0
+    state[:, 19] = 0.25
+    action = torch.tensor([[1.0], [3.0]], requires_grad=True)
+    context = torch.zeros(2, 5)
+    context[:, 1] = 0.1
+    features = model.inputs(state.requires_grad_(), action, context)
+    # One link at body (1, 0, 0) touches the floor, with local velocity
+    # (0, 1, 0), and an additional (2, 0, 0) of base translation.
+    expected = torch.tensor([0.0, 1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 1.0, 2.0, 1.0, 0.0])
+    torch.testing.assert_close(features[:, 12:23], expected.expand(2, -1))
+    torch.testing.assert_close(features[:, 23], torch.tensor([0.75, 1.0]))
+    ds, da = torch.autograd.grad(features[:, 12:24].sum(), (state, action))
+    assert torch.isfinite(ds).all()
+    torch.testing.assert_close(da[:, 0], torch.tensor([1.0, 0.0]))
+    # Preserve body axes for the increment statistics and for integration.
+    target = state.detach().clone()
+    target[:, 2] -= 0.04
+    target[:, 16] += 0.1
+    model.update_normalization(state, action, target, context)
+    torch.testing.assert_close(
+        model.increment_normalizer.mean[0, :3], torch.tensor([0.04, 0.0, 0.0])
+    )
+    torch.testing.assert_close(model(state, action, context), target)
+
+
+def test_discounted_pseudo_huber_preserves_unweighted_diagnostics_and_padding() -> None:
+    """Check the graph-ready score and the masked objective against hand values."""
+    original, state = model_and_state()
+    model = build_transition_model(
+        URDF,
+        original.cfg,
+        device=torch.device("cpu"),
+        kind="structured",
+        hidden_norm="rms",
+        substeps=4,
+        body_frame=True,
+    )
+    actions = torch.zeros(2, 2, 1)
+    target = state[:, None].repeat(1, 2, 1)
+    target[:, :, 0] = torch.tensor([3.0, 4.0])
+    objective = RobotWorldModelObjective(
+        error_floor=1.0, huber_delta=3.0, loss_decay=0.5, temporal_reduction="sum"
+    )
+    loss, first, last, _ = objective._complete_loss(model, state, actions, None, target)
+    width = model.increment_dim
+    early = 9 * (math.sqrt(2) - 1) / width
+    late = 6 / width
+    expected = (4 * early + 2 * late) / 3
+    assert loss.item() == pytest.approx(expected)
+    assert first.item() == pytest.approx(9 / width)
+    assert last.item() == pytest.approx(16 / width)
+    target[1, 1] = torch.nan
+    result = objective.compute_loss(
+        model,
+        SupervisedBatch(
+            inputs=dict(initial_state=state, actions=actions),
+            targets=target,
+            masks=dict(valid=torch.tensor([[True, True], [True, False]])),
+        ),
+    )
+    assert result.loss.item() == pytest.approx((expected + early) / 2)
+
+
+@pytest.mark.parametrize("device", ["cpu", pytest.param("cuda", marks=pytest.mark.gpu)])
+def test_body_step_and_contacts_match_recurrent_torch_derivatives(
+    device: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Check strided origins and independent state and correction adjoints."""
+    if device == "cuda" and not torch.cuda.is_available():
+        pytest.skip("CUDA is unavailable")
+    pytest.importorskip("warp")
+    from embodichain.extensions.models.dynamics.rwm import _structured
+
+    original, _ = model_and_state()
+    original.cfg.context_dim = 5
+    model = build_transition_model(
+        URDF,
+        original.cfg,
+        device=torch.device(device),
+        kind="structured",
+        hidden_norm="rms",
+        substeps=4,
+        body_frame=True,
+        drive_features=((0.5, 20.0, 2.0, 10.0),),
+    )
+    count = 1024 if device == "cuda" else 16
+    generator = torch.Generator().manual_seed(49)
+
+    def sample(*shape):
+        return torch.randn(count, *shape, generator=generator).to(device)
+
+    state = sample(20)
+    state[:, 3:12] = rotation_exp(sample(3)).flatten(-2)
+    delta = sample(14) * 0.3
+    # Exercise the Taylor branch and regular rotations in the same batch.
+    state[::2, 15:18] = 0
+    delta[::2, 3:6] = 1e-6
+    delta[::2, 9:12] = 0
+    origins = sample(2, 2, 1, 3)[:, 1]
+    args = (state, delta, sample(1), sample(5), origins)
+    for value in args:
+        value.requires_grad_()
+    weights = (sample(20), sample(model.input_dim), sample(20))
+
+    def evaluate():
+        predicted = model._integrate(state, delta)
+        inputs = model.inputs(predicted, args[2], args[3], features=origins.unbind(1))
+        # A later stage may already have written a gradient into state.
+        return predicted, inputs, state.square()
+
+    expected = evaluate()
+    if device == "cpu":
+        # On CPU exercise the kernels directly. CUDA uses production dispatch.
+        monkeypatch.setattr(_structured, "_supports_body_step", lambda x: True)
+    with model.first_order_updates():
+        actual = evaluate()
+    assert "StepBackward" in type(actual[0].grad_fn).__name__
+    exact = {"atol": 0, "rtol": 0} if device == "cuda" else {}
+    torch.testing.assert_close(actual, expected, **exact)
+    for scale in (1.0, 1e-37):
+
+        def derivatives(outputs):
+            seeds = tuple(weight * scale for weight in weights)
+            return torch.autograd.grad(outputs, args, seeds, retain_graph=True)
+
+        torch.testing.assert_close(derivatives(actual), derivatives(expected), **exact)
+
+    def curvature(outputs):
+        grad = torch.autograd.grad(
+            outputs, args, weights, create_graph=True, retain_graph=True
+        )
+        return torch.autograd.grad(sum(g.sum() for g in grad), args, allow_unused=True)
+
+    # The training scope must not affect subsequent higher-order callers,
+    # even when the same shape and kernels are available on this device.
+    # Use two fresh graphs. The first one above has already been traversed
+    # twice with different cotangents, including subnormal inputs.
+    assert not model._first_order
+    after = evaluate()
+    with monkeypatch.context() as reference:
+        reference.setattr(_structured, "_supports_body_step", lambda x: False)
+        baseline = evaluate()
+    torch.testing.assert_close(curvature(after), curvature(baseline), **exact)

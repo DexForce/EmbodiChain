@@ -76,7 +76,7 @@ def evaluate_world_model(
         options["motion_path"] = str(motion_path.resolve())
     if quaternion_order:
         options["quaternion_order"] = quaternion_order
-    options["compile_mode"] = None
+    options.update(compile_mode=None, compact_motion=False, curriculum={})
     config.update(
         kind="test",
         seed=seed,

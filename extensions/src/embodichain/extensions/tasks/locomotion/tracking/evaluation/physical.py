@@ -38,7 +38,7 @@ from embodichain.lab.gym.utils.registration import build_env
 from .._deployment import deployment_options, resolve_options
 from .rollout import load_policy, record_trajectory, rollout
 from embodichain.data_pipeline.datasets.motion import MotionLibrary
-from .metrics import clip_metrics
+from .metrics import ContactProxies, clip_metrics
 from .._storage.identity import (
     identity,
     motion_identity,
@@ -59,11 +59,13 @@ from .._storage.metadata import write_run_metadata
 __all__ = ["prepare_evaluation", "score"]
 
 
-def prepare_evaluation(gym: dict) -> dict:
+def prepare_evaluation(gym: dict, *, start_gap: float | None = None) -> dict:
     """Disable all training perturbations before creating managers or drawing resets."""
     options = deployment_options(gym)
     options.update(
         compile_mode=None,
+        compact_motion=False,
+        curriculum={},
         observation_noise=False,
         random_start=False,
         adaptive_sampling=False,
@@ -72,6 +74,8 @@ def prepare_evaluation(gym: dict) -> dict:
         fixed_clip_assignment=False,
         sampler={},
     )
+    if start_gap is not None:
+        options["start_gap"] = start_gap
     gym["max_episode_steps"] = 2**31 - 1
     return options
 
@@ -105,6 +109,7 @@ def evaluate(
     quaternion_order: str | None = None,
     seed: int = 10000,
     mode: str = "quality",
+    start_gap: float | None = None,
     max_steps: int | None = None,
 ) -> dict:
     """Reconstruct the physical deployment and score the exported actor."""
@@ -118,7 +123,7 @@ def evaluate(
         else wp.DeterministicMode.NOT_GUARANTEED
     )
     gym = state["gym_config"]
-    options = prepare_evaluation(gym)
+    options = prepare_evaluation(gym, start_gap=start_gap)
     if quaternion_order is not None:
         options["quaternion_order"] = quaternion_order
     # Bound parallelism for large catalogs. The scorer visits all batches.
@@ -166,6 +171,10 @@ def evaluate(
         return {
             **result,
             "identity": current,
+            "training_motion_digest": state.get("identity", {})
+            .get("motion", {})
+            .get("content_digest"),
+            "corpus_digest": state.get("identity", {}).get("corpus_digest"),
             "kind": "evaluation",
             "mode": mode,
             "environment_metadata": metadata.name,
@@ -202,10 +211,12 @@ def _rollout(
     policy: torch.nn.Module,
     jobs: list[tuple[int, int]],
     *,
-    challenge: bool = False,
+    proxies: ContactProxies | None,
+    capture: bool = False,
     seed: int | None = None,
 ) -> tuple:
-    """Measure each reference prefix once, including the last usable pre-reset state."""
+    """Measure full metrics for clips or just pass/fail for challenge windows."""
+    challenge = proxies is None
     count = len(jobs)
     starts, lengths = zip(*jobs)
     pad = env.num_envs - count
@@ -221,26 +232,69 @@ def _rollout(
     total = env.rest.new_zeros(env.num_envs)
     horizon = max(lengths) - 1
     states = actions = None
-    if not challenge:
-        states = env.rest.new_empty(horizon + 1, count, 18 + 2 * env.task.dof)
-        states[0] = pack_robot_state(env.read_state())[:count]
-        actions = env.rest.new_empty(horizon, count, env.task.dof)
+    sums = reasons = drift = None
+    if proxies is not None:
+        # Reuse the per-step FK errors computed by the reward. Keep only a bounded
+        # slab of root displacements on the GPU for the overlapping drift windows.
+        initial = env.read_state()
+        terminal = {key: initial[key] for key in ("pos", "rot")}
+        error_keys = env.task.reward_names[:6]
+        sums = env.rest.new_zeros(len(error_keys), env.num_envs)
+        slab = env.rest.new_empty(min(horizon + 1, 256), count, 3)
+        slab[0] = (initial["pos"] - env.motion.frame(frames)["pos"])[:count]
+        drift = torch.empty(horizon + 1, count, 3, dtype=torch.float32, device="cpu")
+        if capture:
+            states = env.rest.new_empty(horizon + 1, count, 18 + 2 * env.task.dof)
+            states[0] = pack_robot_state(initial)[:count]
+            actions = env.rest.new_empty(horizon, count, env.task.dof)
+    pending = 1
+    copied = 0
 
     def advance(step: int, action: torch.Tensor, active: torch.Tensor) -> torch.Tensor:
-        nonlocal obs
+        nonlocal obs, pending, copied
         obs, reward, terminated, truncated, info = env.step(action)
         tr = info["transition"]
+        usable = active & tr["usable"]
+        ended = active & terminated
         invalid.logical_or_(active & ~tr["usable"])
-        failed.logical_or_(active & terminated)
-        measured.add_(active & tr["usable"])
+        failed.logical_or_(ended)
+        measured.add_(usable)
         total.add_(torch.where(active, reward, 0))
-        if not challenge:
-            states[step] = pack_robot_state(tr["state"])[:count]
-            actions[step - 1] = tr["action"][:count]
+        if proxies is not None:
+            errors = torch.stack([tr["tracking_errors"][k] for k in error_keys])
+            sums.add_(torch.where(usable, errors, 0))
+            proxies.add(usable)
+            for key, value in terminal.items():
+                mask = ended.view(-1, *([1] * (value.ndim - 1)))
+                torch.where(mask, tr["state"][key], value, out=value)
+            slab[pending] = (tr["state"]["pos"] - tr["reference_pos"])[:count]
+            pending += 1
+            if pending == len(slab):
+                drift[copied : copied + pending].copy_(slab)
+                copied += pending
+                pending = 0
+            if capture:
+                states[step] = pack_robot_state(tr["state"])[:count]
+                actions[step - 1] = tr["action"][:count]
         return ~(terminated | truncated) & (step < limits)
 
     act = partial(infer_policy_action, policy, device=env.device, num_envs=env.num_envs)
-    rollout(act, lambda: obs, advance, active, horizon, check_every=8)
+    if proxies is not None:
+        env.task.observe_links = proxies.observe
+    try:
+        rollout(act, lambda: obs, advance, active, horizon, check_every=8)
+    finally:
+        if proxies is not None:
+            env.task.observe_links = None
+    if proxies is not None:
+        if pending:
+            drift[copied : copied + pending].copy_(slab[:pending])
+        final = env.motion.frame(frames + measured)
+        reasons = {
+            key: mask[:count].tolist()
+            for key, mask in env.task.failure_reasons(terminal, final).items()
+        }
+        sums = sums[:, :count].cpu()
     return (
         measured[:count].tolist(),
         failed[:count].tolist(),
@@ -248,6 +302,9 @@ def _rollout(
         total[:count].tolist(),
         states,
         actions,
+        sums,
+        reasons,
+        drift,
     )
 
 
@@ -277,42 +334,41 @@ def score(
         actual = np.zeros((*shape, 18 + 2 * env.task.dof), np.float32)
         target = np.zeros_like(actual)
         alive = np.zeros(shape, bool)
-    rows = []
+    # Put similarly sized clips together, leaving the shortest for a partial
+    # last batch. Return rows in the manifest order, even when limits tie.
+    order = list(range(len(jobs)))
+    capture = bool(record or protocol)
+    if not capture and len(jobs) > env.num_envs:
+        order.sort(key=lambda i: jobs[i][1], reverse=True)
+    proxies = ContactProxies(env)
+    rows = [None] * len(jobs)
     start_time = time.perf_counter()
     for off in range(0, len(jobs), env.num_envs):
-        block = jobs[off : off + env.num_envs]
-        counts, failed, invalid, returns, states, actions = _rollout(
-            env, policy, block, seed=seed if off == 0 else None
+        ids = order[off : off + env.num_envs]
+        counts, failed, invalid, returns, states, actions, sums, flags, drift = (
+            _rollout(
+                env,
+                policy,
+                [jobs[i] for i in ids],
+                seed=seed if off == 0 else None,
+                capture=capture,
+                proxies=proxies,
+            )
         )
-        for j, n in enumerate(counts):
-            i = off + j
-            state = states[: n + 1, j]
-            reference = env.motion.frame(
-                torch.arange(starts[i], starts[i] + lengths[i], device=env.device)
-            )
-            expected = {key: v[1 : n + 1] for key, v in reference.items()}
-            post = unpack_robot_state(state[1:])
-            reasons = []
+        contacts = proxies.finish(counts)
+        for j, i in enumerate(ids):
+            n = counts[j]
             if invalid[j]:
-                reasons.append("invalid_transition")
+                reasons = ["invalid_transition"]
             elif failed[j]:
-                reasons = [
-                    key
-                    for key, v in env.task.failure_reasons(post, expected).items()
-                    if v[-1]
-                ]
+                reasons = [k for k, mask in flags.items() if mask[j]]
             else:
-                reasons.append(
+                reasons = [
                     "reference_end" if n == lengths[i] - 1 else "evaluation_limit"
-                )
-            errors = (
-                env.task.tracking_errors(post, expected)
-                if n
-                else {key: state.new_zeros(()) for key in env.task.reward_names[:6]}
-            )
+                ]
             metrics = clip_metrics(
-                {k: v.sum() for k, v in errors.items()},
-                (state[:, :3] - reference["pos"][: n + 1]).cpu().numpy(),
+                dict(zip(env.task.reward_names[:6], sums[:, j], strict=True)),
+                drift[: n + 1, j].numpy(),
                 env.step_dt,
                 lengths[i] - 1,
                 failed[j],
@@ -323,9 +379,15 @@ def score(
                 "steps": n + int(invalid[j]),
                 "end_reasons": reasons,
                 **metrics,
+                **contacts[j],
                 "return": returns[j],
                 "normalized_return": normalized,
             }
+            if capture:
+                state = states[: n + 1, j]
+                reference = env.motion.frame(
+                    torch.arange(starts[i], starts[i] + lengths[i], device=env.device)
+                )
             if protocol:
                 if invalid[j]:
                     raise FloatingPointError(
@@ -340,7 +402,7 @@ def score(
                         actions[:n, j],
                     )
                 )
-            rows.append(row)
+            rows[i] = row
             if record:
                 actual[: n + 1, i] = state.cpu().numpy()
                 target[: n + 1, i] = (
@@ -356,7 +418,7 @@ def score(
     successes = []
     for off in range(0, len(trials), env.num_envs):
         _, failed, invalid, *_ = _rollout(
-            env, policy, trials[off : off + env.num_envs], challenge=True
+            env, policy, trials[off : off + env.num_envs], proxies=None
         )
         if any(invalid):
             raise FloatingPointError(
@@ -368,8 +430,10 @@ def score(
     return dict(
         protocol=dict(
             protocol="task",
+            start_gap=env.motion_cfg.start_gap,
             settings=env.task.cfg.to_dict(),
             contact=protocol.to_dict() if protocol else None,
+            contact_proxies=proxies.settings,
         ),
         metrics=metrics,
         clips=rows,
@@ -377,7 +441,7 @@ def score(
         full_horizon=full,
         failures=sum(row["failed"] for row in rows),
         seconds=time.perf_counter() - start_time,
-        reset=dict(assigned_start_frames=starts),
+        reset=dict(assigned_start_frames=starts, start_gap=env.motion_cfg.start_gap),
         anchor_passes=hits,
         anchors=[
             dict(clip=env.motion.names[i], frame=f, passes=n, trials=TRIALS)

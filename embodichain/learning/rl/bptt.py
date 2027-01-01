@@ -50,6 +50,7 @@ from embodichain.learning.rl.env import (
     _differentiation_spec,
 )
 from embodichain.learning.rl.normalization import RunningObservationNormalizer
+from embodichain.utils.cuda_graph import CUDAGraphCallable
 
 if TYPE_CHECKING:
     from embodichain.learning.rl.differentiable_trainer import (
@@ -426,10 +427,47 @@ class FullBPTTStrategy(BPTTStrategy):
 
     Supports fixed horizons as well as ``ScheduledDifferentiableEnvProtocol``
     variable-horizon rollouts with gradient accumulation across microbatches.
+    With ``use_cuda_graph=True``, the environment prepares start tensors with
+    ``prepare_graph_rollout`` and resets from them with ``reset_graph_rollout``.
+    The algorithm computes a tensor payload in the captured backward and accepts
+    it exactly once outside capture, before the ordinary optimizer step.
     """
 
     canonical_mode = "complete"
     supports_fixed_horizon = True
+    supports_cuda_graph = True
+
+    def __init__(self, *, use_cuda_graph: bool = False) -> None:
+        if not isinstance(use_cuda_graph, bool):
+            raise TypeError("use_cuda_graph must be a bool.")
+        self.use_cuda_graph = use_cuda_graph
+        self._actor_graph: CUDAGraphCallable | None = None
+        self._graph_key: tuple[Any, ...] | None = None
+        self.actor_graph_status = "not_run"
+
+    def __getstate__(self) -> dict[str, Any]:
+        return {**vars(self), "_actor_graph": None, "_graph_key": None}
+
+    def load_state_dict(
+        self, state: Mapping[str, Any], cfg: DifferentiableTrainerCfg
+    ) -> None:
+        super().load_state_dict(state, cfg)
+        self._actor_graph = self._graph_key = None
+        self.actor_graph_status = "not_run"
+
+    def validate_env(self, env: DifferentiableEnvProtocol) -> None:
+        if not self.use_cuda_graph:
+            return
+        spec = _differentiation_spec(env)
+        if (
+            spec is None
+            or spec.lifecycle != "fixed_horizon"
+            or not callable(getattr(env, "prepare_graph_rollout", None))
+            or not callable(getattr(env, "reset_graph_rollout", None))
+        ):
+            raise ValueError(
+                "This complete rollout environment does not support use_cuda_graph=True."
+            )
 
     def validate_config(
         self,
@@ -439,6 +477,8 @@ class FullBPTTStrategy(BPTTStrategy):
         super().validate_config(cfg, update_horizon)
         if cfg.gradient_accumulation_steps <= 0:
             raise ValueError("gradient_accumulation_steps must be positive.")
+        if self.use_cuda_graph and cfg.gradient_accumulation_steps != 1:
+            raise ValueError("Complete CUDA Graph rollouts require one microbatch.")
 
     def is_scheduled_variable_horizon(
         self,
@@ -488,22 +528,25 @@ class FullBPTTStrategy(BPTTStrategy):
             for _ in range(accumulation_steps):
                 spec = self._prepare_rollout(trainer)
                 seed = trainer.cfg.rollout_seed if trainer._rollout_index == 0 else None
-                trainer.collector.reset(seed=seed)
-                rollout = trainer._collect_rollout(spec.num_steps)
-                chunk = DifferentiableRolloutChunk(
-                    rollout=rollout,
-                    episode_boundary=EpisodeBoundaryMode.STOP,
-                    carry_discount=False,
-                    objective_scale=spec.objective_scale,
-                    accumulation_scale=1.0 / accumulation_steps,
-                    metadata=spec.metadata,
-                )
-                trainer.algorithm.accumulate(chunk)
-                trainer._update_observation_normalizer(rollout)
+                if self.use_cuda_graph and trainer.algorithm.device.type == "cuda":
+                    self._run_graph(trainer, spec, seed)
+                else:
+                    self.actor_graph_status = "eager"
+                    trainer.collector.reset(seed=seed)
+                    rollout = trainer._collect_rollout(spec.num_steps)
+                    chunk = DifferentiableRolloutChunk(
+                        rollout=rollout,
+                        episode_boundary=EpisodeBoundaryMode.STOP,
+                        carry_discount=False,
+                        objective_scale=spec.objective_scale,
+                        accumulation_scale=1.0 / accumulation_steps,
+                        metadata=spec.metadata,
+                    )
+                    trainer.algorithm.accumulate(chunk)
+                    trainer._update_observation_normalizer(rollout)
+                    del chunk, rollout
                 trainer.collector.detach_state()
-                collected_steps += rollout.num_steps
-                # Retire snapshots before the next collection or critic update.
-                del chunk, rollout
+                collected_steps += spec.num_steps
                 for key, value in spec.metadata.items():
                     metadata.setdefault(str(key), []).append(float(value))
                 trainer._rollout_index += 1
@@ -514,6 +557,65 @@ class FullBPTTStrategy(BPTTStrategy):
         for key, values in metadata.items():
             metrics[f"rollout_{key}_mean"] = sum(values) / len(values)
         return collected_steps, metrics
+
+    def _run_graph(
+        self,
+        trainer: DifferentiableTrainer,
+        spec: DifferentiableRolloutSpec,
+        seed: int | None,
+    ) -> None:
+        algo, env = trainer.algorithm, trainer.env
+        fixed_backward = getattr(algo, "fixed_backward", None)
+        accept_backward = getattr(algo, "accept_fixed_backward", None)
+        if (
+            not callable(fixed_backward)
+            or not callable(accept_backward)
+            or trainer.adversarial_dr is not None
+            or not isinstance(spec.objective_scale, (float, int))
+            or spec.objective_scale != 1.0
+        ):
+            raise ValueError(
+                "Complete CUDA Graph rollouts require a graph-aware algorithm "
+                "with unit objective scale and no adversarial DR."
+            )
+        inputs, generator, settings = env.prepare_graph_rollout(seed)
+        # Schedules may trade batch size for horizon with an unchanged number
+        # of transitions. Both axes determine the captured recurrence.
+        key = (
+            id(trainer),
+            id(env),
+            id(algo),
+            id(generator),
+            spec.num_steps,
+            env.num_envs,
+            settings,
+        )
+        if self._actor_graph is None or key != self._graph_key:
+
+            def backward(starts: dict[str, torch.Tensor]) -> tuple[Any, ...]:
+                trainer.collector.set_observation(env.reset_graph_rollout(starts))
+                rollout = trainer._collect_rollout(spec.num_steps)
+                samples = None
+                if trainer.observation_normalizer is not None:
+                    samples = rollout.observations.detach(), rollout.alive_mask
+                return fixed_backward(rollout), samples
+
+            self._actor_graph = CUDAGraphCallable(
+                backward,
+                device=algo.device,
+                generators=(generator,),
+                use_capture_guards=False,
+                isolated_workspace=True,
+            )
+            self._graph_key = key
+        result, samples = self._actor_graph(inputs)
+        self.actor_graph_status = (
+            "cuda_graph" if self._actor_graph.is_captured else "eager (warming up)"
+        )
+        accept_backward(result, spec.num_steps)
+        if samples is not None:
+            observations, alive = samples
+            trainer.observation_normalizer.update(observations[alive])
 
     @staticmethod
     def _prepare_rollout(

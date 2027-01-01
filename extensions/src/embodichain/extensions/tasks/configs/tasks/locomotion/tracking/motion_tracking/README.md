@@ -22,16 +22,31 @@ embodichain train-rl --config "$task/agents/blinkmimic.yaml" --gym-config "$task
 python "$ex/evaluate.py" outputs/h1-check/last.pt --max-steps 32 --output outputs/h1-check/eval.json
 ```
 
-Use `supermimic.yaml`, `xmimic_v2.yaml` or `blinkmimic.yaml` without a budget
-override for 60,000 collections. A deployment owns its physical settings.
+SuperMimic and XMimic v2 default to 60,000 online collections.
+`agents/blinkmimic.yaml` selects [BlinkMimic 2](https://github.com/DexForce/EmbodiChain/blob/main/examples/learning/motion_tracking/curricula.md#run-blinkmimic-2).
+It schedules 16,250 online collections, 6,500 policy updates and 32,500
+dynamics fits. Count 64 prefill steps and 1,000 extra collections at the
+first physical exams. The smoke test above stops before exams at 2,000
+policy updates and the deployment stream at 3,000. Use the original
+expanded `configs/train.json` and `latest.pt` for historical resumes.
+A deployment owns its physical settings.
 Each unbound template declares `trainer.gym_config: null`. For a standalone
 recipe, set that path and override only the required fields in `workflow`,
 `policy` or `algorithm`. Explicit deployment options take precedence over
 `workflow.task_options`. Use a separate output directory per run.
 
+For new XMimic runs choose `agents/xmimic_v6.yaml` with a robot-matched corpus
+for a 1,150-update run. For 600 updates on LAFAN1 use
+`python "$ex/train.py" --config "$ex/xmimic_v6_lafan1.yaml" --output outputs/g1-v6`.
+For another robot, copy the short recipe and change `trainer.gym_config`.
+The same actor, world model, optimizer and curriculum settings apply across
+robot profiles. Keep `xmimic_v2.yaml` for regression and v2 checkpoint recovery.
+
 To change a single component, bind a recipe under `ablations/` the same way
 as an agent template. The [ablation guide](https://github.com/DexForce/EmbodiChain/blob/main/examples/learning/motion_tracking/README.md#ablate-one-learning-component)
-shows three examples. Check `configs/train.json` for the resolved
+shows three examples. `blinkmimic_actor_muon.yaml` keeps the BlinkMimic 2
+actor on Muon and switches all world-model weights to Adam. Check
+`configs/train.json` for the resolved
 `workflow.method` and `workflow.execution` blocks. A new recipe selects defaults
 with `workflow.preset`. In a saved recipe, `workflow.source_preset` records
 the origin and has no effect on training or evaluation.
@@ -54,7 +69,10 @@ SuperMimic workloads. `model_based_fixed_wm.yaml` needs a matching
    reference angle for every joint. An optional `floor` block specifies
    the calibrated surface material and collision properties for both solvers.
    The embodiment supplies the joint limit gains. Omit them to retain the
-   source model's limit response.
+   source model's limit response. For BlinkMimic 2, declare distinct
+   `feet` links or provide distal endpoints for both leg capsule groups
+   in `clearance`. Calibrate `task.imagined_contact_height` at the link
+   origins. Disable the training bonus with `task.imagined_contact_weight: 0.0`.
 3. Add a deployment selecting the embodiment, its `profile`, the default
    `motion_path` under `env.extensions.motion_tracking` and either
    `env.mujoco_warp.yaml` or `env.dexuni.yaml`. Register its name in `catalog.yaml`.

@@ -191,11 +191,14 @@ def run_loop(
                 report = session.evaluate(str(i), cap)
                 review = report["metrics"]
                 report.update(method=session.method, iteration=i, update=update)
-                save_json(output / f"eval_{update:06d}.json", report)
-                if review["invalid"]:
-                    continue
-                score = checkpoint_rank(review)
-                if session.best is None or score > session.best:
+                save_json(output / f"eval_{i:06d}.json", report)
+                eligible = (
+                    report.get("evaluation_role", "validation") == "validation"
+                    and "generalization" not in report
+                    and not review["invalid"]
+                )
+                score = checkpoint_rank(review) if eligible else None
+                if score is not None and (session.best is None or score > session.best):
                     session.best = score
                     save_weights(best, session.snapshot())
                     # Persist the new best score for subsequent resumes.

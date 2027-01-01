@@ -123,6 +123,8 @@ def validate_parameter_groups(
             slots = state["state"].get(index, {})
             if not isinstance(slots, Mapping):
                 raise ValueError("Incompatible optimizer parameter state")
+            if slots and kind is HiddenMuon:
+                optimizer.validate_parameter_state(parameter, slots)
             # Adam allocates moments lazily when a parameter first gets a gradient.
             if slots and (adam or type(optimizer) is torch.optim.RMSprop):
                 if missing := required - slots.keys():

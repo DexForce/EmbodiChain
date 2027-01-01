@@ -349,6 +349,11 @@ and valid bootstrap successors contribute, while complete-rollout post-terminal
 suffixes do not. Critic minibatches contain only positive-weight samples. An
 empty valid set leaves parameters and optimizer momentum unchanged.
 
+For CUDA graph replay, `FullBPTTStrategy` requires a fixed-horizon environment
+and one microbatch. Sample starts in `prepare_graph_rollout` outside capture.
+Capture `reset_graph_rollout` and `fixed_backward`, then call
+`accept_fixed_backward` once per replay before stepping the optimizer.
+
 ## Experimental host replay
 
 `learning/rl/experimental/_host_replay.py` owns a private synchronous transport

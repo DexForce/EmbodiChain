@@ -22,7 +22,8 @@ Geometry and feature evaluation use EmbodiChain's differentiable tree kinematics
 
 from __future__ import annotations
 
-from contextlib import nullcontext
+from collections.abc import Iterator
+from contextlib import contextmanager, nullcontext
 from dataclasses import MISSING, asdict
 from typing import Any, Literal
 
@@ -48,6 +49,10 @@ __all__ = [
     "heading_state_increment",
     "integrate_heading_state",
 ]
+
+
+# Heading features, or paired body-frame origins and relative velocities.
+_Features = torch.Tensor | tuple[torch.Tensor, torch.Tensor]
 
 
 def heading_state_increment(
@@ -147,6 +152,24 @@ class KinematicWorldModel(nn.Module):
     updates. FK geometry is cached once per device, outside repeated tensor work.
     """
 
+    _first_order = False
+
+    @contextmanager
+    def first_order_updates(self) -> Iterator[None]:
+        """Allow specialized first-order kernels during a training update.
+
+        Enclose both forward and backward, including graph capture. Use the
+        default Torch path for higher derivatives or batched cotangents
+        (``torch.autograd.grad`` with ``is_grads_batched=True``).
+        This execution hint is local to the model and never checkpointed.
+        """
+        previous = self._first_order
+        self._first_order = True
+        try:
+            yield
+        finally:
+            self._first_order = previous
+
     def __init__(self, urdf: str, cfg: KinematicWorldModelCfg) -> None:
         super().__init__()
         cfg.validate()
@@ -165,6 +188,7 @@ class KinematicWorldModel(nn.Module):
         ):
             raise ValueError("Invalid kinematic world model configuration")
         self.cfg, self.urdf = cfg, urdf
+        self.body_frame = getattr(cfg, "body_frame", False)
         self._trees: dict[torch.device, tuple[TreeKinematics, torch.Tensor]] = {}
         tree, _ = self._geometry(torch.device("cpu"))
         self.state_dim = 18 + 2 * len(cfg.joint_names)
@@ -172,7 +196,8 @@ class KinematicWorldModel(nn.Module):
         self.feature_dim = (
             13 + 2 * len(cfg.joint_names) + 6 * (len(tree.moving_link_names) - 1)
         )
-        self.input_dim = self._input_features() + cfg.action_dim + cfg.context_dim
+        self._network_feature_dim = self._input_features()
+        self.input_dim = self._network_feature_dim + cfg.action_dim + cfg.context_dim
         self.register_buffer(
             "resting_position", torch.tensor(cfg.resting_position, dtype=torch.float32)
         )
@@ -184,6 +209,10 @@ class KinematicWorldModel(nn.Module):
         )
         self._build_network()
         self._statistics_frozen = False
+
+    def optimization_networks(self) -> tuple[nn.Module, ...]:
+        """Expose the ordered prediction networks for matrix updates and weight tying."""
+        return (self.net,)
 
     def _input_features(self) -> int:
         return self.feature_dim
@@ -197,7 +226,9 @@ class KinematicWorldModel(nn.Module):
 
     def _geometry(self, device: torch.device) -> tuple[TreeKinematics, torch.Tensor]:
         if device not in self._trees:
-            tree = TreeKinematics(self.urdf, self.cfg.joint_names, device=device)
+            tree = TreeKinematics(
+                self.urdf, self.cfg.joint_names, device=device, use_warp=True
+            )
             self._trees[device] = tree, tree.link_indices(tree.moving_link_names[1:])
         return self._trees[device]
 
@@ -230,7 +261,7 @@ class KinematicWorldModel(nn.Module):
         action: torch.Tensor,
         context: torch.Tensor | None = None,
         *,
-        features: torch.Tensor | None = None,
+        features: _Features | None = None,
     ) -> torch.Tensor:
         """Encode aligned states, executed setpoints and recorded physical context."""
         if context is None and self.cfg.context_dim == 0:
@@ -246,9 +277,9 @@ class KinematicWorldModel(nn.Module):
                 or value.device != state.device
             ):
                 raise ValueError(f"{name} must be aligned FP32 data with width {width}")
-        features = self._network_features(state, features)
+        features = self._network_features(state, features, action, context)
         if (
-            features.shape != state.shape[:-1] + (self._input_features(),)
+            features.shape != state.shape[:-1] + (self._network_feature_dim,)
             or features.dtype != torch.float32
             or features.device != state.device
         ):
@@ -258,8 +289,14 @@ class KinematicWorldModel(nn.Module):
         return torch.cat((features, action, context), -1)
 
     def _network_features(
-        self, state: torch.Tensor, features: torch.Tensor | None
+        self,
+        state: torch.Tensor,
+        features: _Features | None,
+        action: torch.Tensor,
+        context: torch.Tensor,
     ) -> torch.Tensor:
+        if isinstance(features, tuple):
+            raise ValueError("Local origins require structured contact features")
         return self.features(state) if features is None else features
 
     def _integrate(self, state: torch.Tensor, increment: torch.Tensor) -> torch.Tensor:
@@ -271,12 +308,14 @@ class KinematicWorldModel(nn.Module):
         action: torch.Tensor,
         context: torch.Tensor | None = None,
         *,
-        features: torch.Tensor | None = None,
+        features: _Features | None = None,
     ) -> torch.Tensor:
         """Advance one period; optionally reuse graph-connected task FK features.
 
         Precomputed features must use this model's geometry, joint order and
-        resting pose. Normalization and integration retain FP32 arithmetic.
+        resting pose. Body-frame contact models can instead accept a pair of
+        moving-link positions and relative velocities in pelvis coordinates.
+        Normalization and integration retain FP32 arithmetic.
         """
         with torch.autocast(state.device.type, enabled=False):
             normalized = self.input_normalizer(
@@ -310,7 +349,7 @@ class KinematicWorldModel(nn.Module):
         self.input_normalizer.update(
             self.inputs(state, action, context).reshape(-1, self.input_dim)
         )
-        self._update_output(heading_state_increment(state, next_state), state)
+        self._update_output(self.state_error(next_state, state), state)
 
     def _update_output(self, increment: torch.Tensor, state: torch.Tensor) -> None:
         self.output_normalizer.update(increment.reshape(-1, self.increment_dim))
@@ -347,11 +386,17 @@ def build_transition_model(
     kind: Literal["kinematic", "structured"],
     substeps: int,
     hidden_norm: str | None = None,
+    body_frame: bool = False,
+    drive_features: tuple[tuple[float, float, float, float], ...] = (),
 ) -> KinematicWorldModel:
     """Construct dynamics on the target device before graph capture.
 
     Both variants share the robot layout and control period in the config.
     Structured dynamics also integrate substeps within each control period.
+    Set body_frame to express all base increments in the current pelvis
+    frame. Supplying a per-joint (action scale, Kp, Kd, effort limit) table
+    enables contact and drive features. The recorded context must then hold
+    the encoder bias in columns one through the number of joints.
     """
     if kind == "structured":
         from ._structured import StructuredCfg, StructuredModel
@@ -361,12 +406,23 @@ def build_transition_model(
                 "Structured dynamics need a hidden norm and positive substeps"
             )
         settings = StructuredCfg(
-            **asdict(cfg), hidden_norm=hidden_norm, substeps=substeps
+            **asdict(cfg),
+            hidden_norm=hidden_norm,
+            substeps=substeps,
+            body_frame=body_frame,
+            drive_features=drive_features,
         )
-        return StructuredModel(urdf, settings).to(device)
-    if kind != "kinematic" or hidden_norm is not None:
+        model = StructuredModel(urdf, settings).to(device)
+        if not drive_features:
+            return model
+    elif (
+        kind == "kinematic"
+        and hidden_norm is None
+        and not (body_frame or drive_features)
+    ):
+        model = KinematicWorldModel(urdf, cfg).to(device)
+    else:
         raise ValueError("Expected kinematic dynamics without hidden normalization")
-    model = KinematicWorldModel(urdf, cfg).to(device)
     # A resumed fit may enter a full graph before its first normalization update.
     model._geometry(model.resting_position.device)
     return model

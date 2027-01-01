@@ -736,8 +736,10 @@ embodichain train-rl --config "$AGENTS/supermimic.yaml" --gym-config "${AGENTS%/
 embodichain train-rl --config "$AGENTS/supermimic.yaml" --gym-config "${AGENTS%/agents}/env.h1.mujoco_warp.yaml" --output outputs/h1
 ```
 
-Use `blinkmimic.yaml` or `xmimic_v2.yaml` with the same deployment to
-select BlinkMimic or XMimic v2. All three robots default to Newton with MuJoCo Warp.
+Pair the same deployment with `blinkmimic.yaml` for BlinkMimic 2,
+`xmimic_v2.yaml` for XMimic v2 or `xmimic_v6.yaml` for the
+{ref}`large-library XMimic v6 schedule <tracking-curricula>`.
+All three robots default to Newton with MuJoCo Warp.
 Use `env.<robot>.dexuni.yaml` for Newton with DexUni. For a bound recipe
 with only `trainer.gym_config` and `workflow.preset`, run
 `embodichain train-rl --config run.yaml`.

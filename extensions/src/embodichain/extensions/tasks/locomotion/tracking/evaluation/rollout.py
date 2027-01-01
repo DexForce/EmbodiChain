@@ -19,6 +19,8 @@
 from __future__ import annotations
 
 from collections.abc import Callable
+import hashlib
+import os
 from pathlib import Path
 from typing import Any, TYPE_CHECKING
 
@@ -79,6 +81,21 @@ def record_trajectory(
     )
 
 
+def load_scored_checkpoint(
+    path: Path, load: Callable[[Path], dict]
+) -> tuple[dict, str]:
+    """Map and fingerprint the same checkpoint while training replaces latest.pt."""
+    with path.open("rb") as stream:
+        # torch.load(mmap=True) requires a path. Pin the open inode on Linux
+        # and reject a concurrent replacement elsewhere before scoring.
+        pinned = Path(f"/proc/self/fd/{stream.fileno()}")
+        source = pinned if pinned.is_file() else path
+        state = load(source)
+        if not os.path.samestat(os.fstat(stream.fileno()), source.stat()):
+            raise ValueError("Checkpoint changed while loading. Use a fixed snapshot.")
+        return state, hashlib.file_digest(stream, "sha256").hexdigest()
+
+
 def load_policy(env: Any, weights: dict) -> torch.nn.Module:
     """Validate the policy inputs and actions used for inference and strictly load all weights."""
     from embodichain.extensions.models.policy.motion_tracking import (
@@ -88,7 +105,7 @@ def load_policy(env: Any, weights: dict) -> torch.nn.Module:
 
     cfg = MotionTrackingPolicyCfg(**weights["_extra_state"])
     if (
-        cfg.history_dim + cfg.goal_dim
+        cfg.history_dim + cfg.goal_dim + cfg.body_dim
         != env.single_observation_space["policy"].shape[-1]
         or cfg.action_dim != env.single_action_space.shape[-1]
     ):

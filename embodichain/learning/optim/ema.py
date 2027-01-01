@@ -6,9 +6,27 @@
 
 from __future__ import annotations
 
+from collections.abc import Callable
+
 import torch
 
 __all__ = ["build_ema", "update_ema"]
+
+
+def _averager(decay: float) -> Callable:
+    blend = torch.optim.swa_utils.get_ema_multi_avg_fn(decay)
+
+    def average(
+        target: list[torch.Tensor], source: list[torch.Tensor], step: torch.Tensor
+    ) -> None:
+        # AveragedModel groups buffers by dtype. Discrete buffers such as permutations are
+        # discrete indices. Floating-point interpolation can change even identical IDs.
+        if decay and target[0].is_floating_point():
+            blend(target, source, step)
+        else:
+            torch._foreach_copy_(target, source)
+
+    return average
 
 
 def build_ema(
@@ -27,7 +45,7 @@ def build_ema(
     return torch.optim.swa_utils.AveragedModel(
         actor,
         use_buffers=use_buffers,
-        multi_avg_fn=torch.optim.swa_utils.get_ema_multi_avg_fn(decay),
+        multi_avg_fn=_averager(decay),
     )
 
 
@@ -36,6 +54,7 @@ def update_ema(
     actor: torch.nn.Module,
     *,
     skipped: bool,
+    decay: float | None = None,
 ) -> None:
     """Average only successful projected steps.
 
@@ -43,6 +62,9 @@ def update_ema(
         ema: Optional running model.
         actor: Live module after weight projection.
         skipped: Whether the optimizer skipped the attempted update.
+        decay: When given, set the decay for this and subsequent successful steps.
     """
     if ema is not None and not skipped:
+        if decay is not None:
+            ema.multi_avg_fn = _averager(decay)
         ema.update_parameters(actor)

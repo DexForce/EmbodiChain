@@ -35,7 +35,9 @@ from embodichain.extensions.tasks.locomotion.tracking._deployment import (
 )
 from embodichain.extensions.tasks.locomotion.tracking._storage.identity import (
     canonical_recipe,
+    fixed_metadata,
     motion_identity,
+    resume_identity,
     training_digest,
     training_motion,
     verify_deployment,
@@ -50,7 +52,9 @@ from embodichain.extensions.tasks.locomotion.tracking._storage.checkpoint import
 _ROOT = "embodichain/extensions/tasks/configs/tasks/locomotion/tracking/motion_tracking"
 
 
-@pytest.mark.parametrize("method", ["supermimic", "blinkmimic", "xmimic_v2"])
+@pytest.mark.parametrize(
+    "method", ["supermimic", "blinkmimic", "xmimic_v2", "xmimic_v6"]
+)
 def test_solver_selection_is_independent_of_profile_and_method(method):
     """Each robot keeps its controls and protocol when the solver changes."""
 
@@ -104,7 +108,11 @@ def test_supermimic_retains_original_schedule_and_observations(robot):
     assert wm["optimizer"]["learning_rate"] == 0.0002
     assert wm["optimizer"]["kwargs"]["betas"] == [0.9, 0.999]
     assert method["lr_schedule"]["counter"] == "collections"
-    assert not method["ema"]["enabled"] and not any(method["muon"].values())
+    assert not method["ema"]["enabled"]
+    assert not any(
+        method["muon"][key]
+        for key in ("actor_encoder", "actor_decoder", "critic", "world_model")
+    )
     assert config["policy"]["cfg"]["latent_dim"] == 128
 
     gym = deployment(config).gym
@@ -217,6 +225,9 @@ def test_scene_rejects_changed_joint_targets_under_same_profile() -> None:
     from types import SimpleNamespace
     import torch
     from embodichain.extensions.robots.motion import load_tracking_profile
+    from embodichain.extensions.tasks.locomotion.tracking._deployment import (
+        TrackingOptions,
+    )
     from embodichain.extensions.tasks.locomotion.tracking._storage.identity import (
         identity,
     )
@@ -239,11 +250,37 @@ def test_scene_rejects_changed_joint_targets_under_same_profile() -> None:
         step_dt=0.02,
         solver_steps=4,
         task=task,
+        motion_cfg=TrackingOptions(),
         urdf="<robot/>",
     )
     saved = {"identity": identity(env)}
+    for key in (
+        "velocity_feedforward",
+        "setpoint_history",
+        "critic_root_error",
+        "reference_heading_preview",
+    ):
+        del saved["identity"]["observation"][key]
     env.motion.content_digest = "walk"
     verify_deployment(saved, identity(env))
+    env.motion_cfg.physical_setpoint_clip = 20.0
+    clipped = identity(env)
+    env.motion_cfg.physical_setpoint_clip = 0.0
+    with pytest.raises(ValueError, match="controls differ"):
+        verify_deployment({"identity": clipped}, identity(env))
+    task.cfg.reference_heading_preview = True
+    with pytest.raises(ValueError, match="controls differ"):
+        verify_deployment(saved, identity(env))
+    task.cfg.reference_heading_preview = False
+    task.cfg.velocity_feedforward = 0.25
+    with pytest.raises(ValueError, match="controls differ"):
+        verify_deployment(saved, identity(env))
+    task.cfg.velocity_feedforward = 0.0
+    original = profile.clearance["left_leg"][0][-1]
+    profile.clearance["left_leg"][0][-1] += 0.02
+    with pytest.raises(ValueError, match="controls differ"):
+        verify_deployment(saved, identity(env))
+    profile.clearance["left_leg"][0][-1] = original
     env.scale *= 2
     with pytest.raises(ValueError, match="controls differ"):
         verify_deployment(saved, identity(env))
@@ -275,7 +312,32 @@ def test_motion_checkpoint_mismatch_precedes_learning_state_restore(
         assert owner.mock_calls == []
 
 
-def test_full_checkpoint_inference_uses_averaged_actor_and_rejects_old_schema(tmp_path):
+def test_scored_checkpoint_identifies_loaded_weights_during_atomic_replacement(
+    tmp_path,
+):
+    import hashlib
+    import torch
+    from embodichain.extensions.tasks.locomotion.tracking.evaluation.rollout import (
+        load_scored_checkpoint,
+    )
+
+    latest, new = tmp_path / "latest.pt", tmp_path / "next.pt"
+    torch.save({"actor": torch.tensor([1])}, latest)
+    torch.save({"actor": torch.tensor([2])}, new)
+    expected = hashlib.sha256(latest.read_bytes()).hexdigest()
+
+    def load(path):
+        state = torch.load(path, weights_only=True, mmap=True)
+        new.replace(latest)
+        return state
+
+    state, digest = load_scored_checkpoint(latest, load)
+    assert state["actor"].item() == 1 and digest == expected
+
+
+def test_full_checkpoint_inference_uses_averaged_actor_and_rejects_old_schema(
+    tmp_path, monkeypatch
+):
     """Scoring latest.pt and a numbered snapshot must select the same actor."""
     import torch
 
@@ -293,7 +355,6 @@ def test_full_checkpoint_inference_uses_averaged_actor_and_rejects_old_schema(tm
         schedule={"iterations": 3},
         identity={},
         gym_config={},
-        config=compose(_load_recipe("blinkmimic.g1"), tmp_path),
         trainer={"num_skipped_updates": 0},
         policy={
             "actor.weight": torch.zeros(1, 1),
@@ -303,6 +364,25 @@ def test_full_checkpoint_inference_uses_averaged_actor_and_rejects_old_schema(tm
         },
         ema=ema.state_dict(),
     )
+    # A self-contained schema 8 recipe keeps its original EMA-only export,
+    # even when the current preset of the same name uses snapshots.
+    # Rebuild the old, fixed learning configuration from the common defaults.
+    config = compose(
+        dict(
+            trainer=_load_recipe("blinkmimic.g1")["trainer"],
+            policy=dict(cfg=dict(latent_dim=32)),
+            algorithm=dict(cfg=dict(optimizer=dict(learning_rate=0.0016))),
+            workflow=dict(
+                source_preset="blinkmimic",
+                learning_batch=2048,
+                wm_batches=5,
+                method=dict(ema=dict(enabled=True, decay=0.995, evaluation="ema")),
+            ),
+        ),
+        tmp_path,
+    )
+    state["config"] = compose(config, tmp_path)
+    assert state["config"] == config
     state["identity"]["training"] = canonical_recipe(state["config"])
     torch.save(state, path)
     policy = load_evaluation_state(path)["policy"]
@@ -328,14 +408,29 @@ def test_full_checkpoint_inference_uses_averaged_actor_and_rejects_old_schema(tm
     from embodichain.extensions.tasks.locomotion.tracking.evaluation.runner import (
         evaluate,
     )
+    from embodichain.extensions.tasks.locomotion.tracking.evaluation import physical
 
     state["gym_config"] = {
         "id": "MotionTrackingRL-v1",
+        "physics_config": {},
         "env": {"extensions": {"motion_tracking": {"profile": "unitree/g1"}}},
     }
+    state["identity"].update(
+        policy={}, wm={}, motion={"names": ["walk"], "content_digest": "test"}
+    )
     torch.save(state, path)
     with pytest.raises(ValueError, match="UnitreeG1.*DexforceH1"):
         evaluate(path, tmp_path / "mismatch.json", expected_robot="DexforceH1")
+
+    def replay(*args, state, **kwargs):
+        return {"identity": {}, "count": state["policy"]["actor.count"].item()}
+
+    monkeypatch.setattr(physical, "evaluate", replay)
+    for source, count in (("live", 2), ("ema", 8)):
+        output = tmp_path / f"{source}.json"
+        evaluate(path, output, actor=source)
+        report = json.loads(output.read_text())
+        assert (report["actor_source"], report["count"]) == (source, count)
     torch.save(dict(state, schema=SCHEMA - 1), path)
     with pytest.raises(ValueError, match="self-contained"):
         load_evaluation_state(path)
@@ -363,7 +458,8 @@ def early_schema8(tmp_path):
         corpus_digest=None,
     )
     current["task"].pop("compile_mode")
-    saved = deepcopy(current)
+    original = fixed_metadata(config, gym, current)
+    saved, config = original["identity"], original["config"]
     del saved["corpus_digest"]
     # The resolver filled only the task copy, not either persisted Gym config.
     del deployment_options(saved["gym"])["motion_path"]
@@ -532,6 +628,88 @@ def test_prefill_tracks_deployed_history_and_world_model_horizon() -> None:
         validate_recipe(config, gym)
 
 
+def test_resume_compares_effective_learning_and_control_settings(tmp_path, monkeypatch):
+    config = compose(_load_recipe("blinkmimic.g1"), tmp_path)
+    controls = dict(
+        velocity_feedforward=0.0,
+        setpoint_history=False,
+        critic_root_error=False,
+        imagined_contact_weight=0.0,
+        imagined_contact_height=0.045,
+    )
+    current = dict(
+        training=canonical_recipe(config),
+        task=dict(task=controls),
+        observation=controls,
+    )
+    saved = deepcopy(current)
+    saved["task"]["task"].clear()
+    cfg = saved["training"]["algorithm"]["cfg"]
+    cfg.update(actor_spike_scale=0, actor_spike_window=200, critic_target_tau=0)
+    method = saved["training"]["workflow"]["method"]
+    method["actor_cost"].update(
+        progress_weight=0, progress_steps=16, progress_speed_scale=0.25
+    )
+    del method["adjoint_clip"], method["action_adjoint_rms_clip"]
+    assert resume_identity(current) == resume_identity(saved)
+    assert "actor_spike_window" in saved["training"]["algorithm"]["cfg"]
+    for block, key in (
+        (controls, "critic_root_error"),
+        (controls, "imagined_contact_weight"),
+        (method["actor_cost"], "progress_weight"),
+        (method, "action_adjoint_rms_clip"),
+        (cfg, "critic_target_tau"),
+    ):
+        with monkeypatch.context() as patch:
+            patch.setitem(block, key, 1)
+            assert resume_identity(current) != resume_identity(saved)
+
+
+def test_saved_v6_recipe_drops_only_inactive_experiments(tmp_path):
+    config = compose(_load_recipe("xmimic_v6.g1"), tmp_path)
+    saved = deepcopy(config)
+    flow = saved["workflow"]
+    flow["execution"]["device_fit_gate"] = False
+    flow["task_options"]["curriculum"].update(carry_slots=0, reverse_share=0.0)
+    flow["method"]["adjoint_clip_mode"] = "rms"
+    assert compose(saved, tmp_path) == config
+    flow["execution"]["device_fit_gate"] = True
+    with pytest.raises(ValueError, match="device_fit_gate"):
+        compose(saved, tmp_path)
+
+
+def test_adjoint_clipping_identity_matches_only_rms_checkpoints():
+    config = compose(_load_recipe("xmimic_v6.g1"), Path.cwd())
+    current = dict(training=canonical_recipe(config))
+    old = deepcopy(current)
+    method = old["training"]["workflow"]["method"]
+    method["adjoint_clip_mode"] = "rms"
+    assert resume_identity(old) == resume_identity(current)
+    method["adjoint_clip_mode"] = "median"
+    assert resume_identity(old) != resume_identity(current)
+
+
+def test_adjoint_clipping_rejects_ambiguous_or_invalid_rules():
+    recipe = _load_recipe("xmimic_v6.g1")
+    config = compose(recipe, Path.cwd())
+    method = config["workflow"]["method"]
+    assert method["adjoint_clip"] == 2
+    assert method["action_adjoint_rms_clip"] == 3
+    gym = deployment(config).gym
+    validate_recipe(config, gym)
+    for key, value in (
+        ("adjoint_clip", -1),
+        ("action_adjoint_rms_clip", -1),
+    ):
+        invalid = deepcopy(config)
+        invalid["workflow"]["method"][key] = value
+        with pytest.raises(ValueError, match=key):
+            validate_recipe(invalid, gym)
+    config["workflow"]["action_adjoint_max_norm"] = 1.0
+    with pytest.raises(ValueError, match="action_adjoint_max_norm"):
+        validate_recipe(config, gym)
+
+
 def test_equivalent_optimizer_and_inactive_multiplier_share_curve_identity(tmp_path):
     def resolved(beta, start, final_fraction):
         cfg = _load_recipe("supermimic.g1")
@@ -582,7 +760,10 @@ def test_corpus_reset_controls_are_independent_of_recipe_and_robot(tmp_path, met
         baseline = compose(recipe, tmp_path)
         original = deployment(baseline).gym["env"]["extensions"]
         _, defaults = resolve_options(original["motion_tracking"])
-        assert defaults.sampler.clusters == defaults.sampler.failure_fraction == 0
+        assert defaults.sampler.clusters == 0
+        assert defaults.sampler.failure_fraction == (
+            0.3 if method == "blinkmimic" else 0
+        )
         assert defaults.motion_path == f"LAFAN1{robot.upper()}/motion.npz"
         recipe["workflow"]["corpus"] = "./"
         config = compose(recipe, tmp_path)
@@ -690,6 +871,7 @@ def paired_motion(tmp_path):
             ),
         ),
     )
+    (tmp_path / "checkpoint").touch()
     return corpus, state
 
 
@@ -764,13 +946,15 @@ def test_imported_world_model_sources_survive_policy_export(
     class Session(session.TrackingSession):
         def __init__(self, config, resolved, directory, *, resume):
             self.model = torch.nn.Linear(1, 1)
+            self.learning = session.TrackingMethod(config["workflow"])
             self.env = SimpleNamespace(device="cpu")
             self.config, self.gym_config = config, resolved.gym
             self.identity = dict(
                 state["identity"], training=canonical_recipe(config), wm={}, policy={}
             )
             self.method, self.run_id = "supermimic", "run"
-            self.trainer = SimpleNamespace(num_updates=1)
+            self.trainer = SimpleNamespace(num_updates=1, num_skipped_updates=0)
+            self.practice = SimpleNamespace(snapshots=SimpleNamespace(state_dict=list))
             self.schedule = SimpleNamespace(state_dict=lambda: {"iterations": 1})
             self.execution_report = self.evaluation_weights = dict
 
@@ -967,3 +1151,64 @@ def test_generalization_requires_both_archives_of_paired_corpus(
     with pytest.raises(FileNotFoundError):
         evaluate_pair()
     assert not (tmp_path / "result").exists()
+
+
+def test_curriculum_ablation_validates_effective_sources() -> None:
+    trainer = {"gym_config": f"{_ROOT}/env.g1.mujoco_warp.yaml"}
+
+    def resolve(preset, **method):
+        recipe = compose(
+            dict(trainer=trainer, workflow=dict(preset=preset, method=method)),
+            Path.cwd(),
+        )
+        validate_recipe(recipe, deployment(recipe).gym)
+        return recipe["workflow"]["method"]
+
+    with pytest.raises(ValueError, match="requires enabled EMA"):
+        resolve("supermimic", screen={"every": 250, "actor": "ema"})
+    method = resolve(
+        "blinkmimic", snapshots={"source": "live"}, screen={"actor": "live"}
+    )
+    assert method["ema"]["evaluation"] == "ema"
+
+
+@pytest.mark.parametrize(
+    ("change", "error"),
+    [
+        (dict(horizon_switch=0), "horizon_switch"),
+        (dict(method=dict(muon=dict(normuon=False))), "Preconditioning"),
+        (dict(method=dict(ema=dict(enabled=False))), "EMA"),
+    ],
+)
+def test_invalid_v6_combinations_fail_before_simulation(change, error):
+    recipe = _load_recipe("xmimic_v6.g1")
+    recipe["workflow"].update(change)
+    with pytest.raises(ValueError, match=error):
+        cfg = compose(recipe, Path.cwd())
+        validate_recipe(cfg, deployment(cfg).gym)
+
+
+def test_v6_components_can_be_removed_without_changing_the_deployment():
+    recipe = _load_recipe("xmimic_v6.rp1")
+    original = compose(recipe, Path.cwd())
+    recipe["workflow"].update(
+        horizon_switch=0,
+        late_horizon=0,
+        late_batch=0,
+        method=dict(
+            muon=dict(normuon=False, precondition=0.0),
+            symmetry=dict(tie_critic=False),
+            world_model=dict(contact_features=False),
+        ),
+    )
+    recipe["policy"] = dict(cfg=dict(near_frames=0, critic_bins=0))
+    cfg = compose(recipe, Path.cwd())
+    gym = deployment(cfg).gym
+    validate_recipe(cfg, gym)
+    assert gym == deployment(original).gym
+    method = cfg["workflow"]["method"]
+    assert method["world_model"]["body_frame"]
+    assert method["symmetry"]["tie_actor"]
+    assert not method["symmetry"]["tie_critic"]
+    assert method["muon"]["world_model"] and not method["muon"]["normuon"]
+    assert canonical_recipe(cfg) != canonical_recipe(original)

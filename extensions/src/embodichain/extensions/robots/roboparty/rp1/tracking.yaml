@@ -77,3 +77,19 @@ drives:
       left_shoulder_yaw_joint: 32.0, left_elbow_joint: 32.0, left_wrist_roll_joint: 32.0, left_wrist_yaw_joint: 32.0,
       left_wrist_pitch_joint: 32.0, right_shoulder_pitch_joint: 55.0, right_shoulder_roll_joint: 32.0, right_shoulder_yaw_joint: 32.0,
       right_elbow_joint: 32.0, right_wrist_roll_joint: 32.0, right_wrist_yaw_joint: 32.0, right_wrist_pitch_joint: 32.0}
+
+# Approximate collision capsules [start link, end link, radius in metres].
+clearance:
+  left_leg:
+    - [left_hip_roll_link, left_knee_link, 0.045]
+    - [left_knee_link, left_ankle_roll_link, 0.04]
+  right_leg:
+    - [right_hip_roll_link, right_knee_link, 0.045]
+    - [right_knee_link, right_ankle_roll_link, 0.04]
+  left_arm:
+    - [left_shoulder_roll_link, left_elbow_link, 0.04]
+    - [left_elbow_link, left_wrist_pitch_link, 0.035]
+  right_arm:
+    - [right_shoulder_roll_link, right_elbow_link, 0.04]
+    - [right_elbow_link, right_wrist_pitch_link, 0.035]
+  trunk: [[base_link, waist_yaw_link, 0.115]]
