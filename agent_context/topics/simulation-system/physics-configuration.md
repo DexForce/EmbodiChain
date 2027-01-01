@@ -209,8 +209,11 @@ height grid and native cell diagonals. Source triangles and render geometry
 cannot stand in for that surface.
 
 `MeshCfg.collision` owns collision approximation and cooking, including Newton
-SDF/hydroelastic settings. The strategy is explicit, not inferred from numeric
-parameters. Rigid physics and articulation link overlays do not own cooking;
+SDF/hydroelastic settings. For a single Newton convex hull, set
+`max_hull_vertices` to the source vertex count when a small chamfer must
+survive hull simplification. This field controls one hull's vertex budget.
+`max_hulls` controls the number of pieces in a convex decomposition.
+Choose the strategy explicitly. Rigid physics and articulation link overlays do not own cooking;
 imported articulation geometry retains its source approximation. Parser
 compatibility and current algorithm defaults stay in `shapes.py`,
 `cfg/rigid_object.py` and `spawn/descriptors.py`, not duplicated here.

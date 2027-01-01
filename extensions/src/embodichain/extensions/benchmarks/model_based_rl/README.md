@@ -43,7 +43,7 @@ embodichain benchmark model-based-rl bench-perf --suite dynamics_standard
 
 ## Rigid manipulation
 
-The [manipulation suite](suites/manipulation.yaml) uses the same Gym environments
+The [manipulation suite](suites/manipulation.yaml) uses the same [Gym environments](../../../../../../docs/source/api_reference/rigid_manipulation_benchmark.rst)
 and agent recipes as `embodichain train-rl`. Each default method (`apg`, `shac`,
 `ppo`) trains for 4,718,592 interactions with seed 11. Use `--methods ahac`
 for adaptive truncation. The `shac` and `shac_eager` methods share the SHAC

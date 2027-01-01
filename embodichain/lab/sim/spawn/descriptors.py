@@ -2524,6 +2524,13 @@ def _compile_newton_collision(
                 )
             values["gap"] = gap
     values.update(physics.newton_collision_props)
+    if mesh_collision is not None and mesh_collision.max_hull_vertices is not None:
+        if not hasattr(NewtonCollisionDesc(), "max_hull_vertices"):
+            raise RuntimeError(
+                "Setting max_hull_vertices requires a DexSim build with "
+                "NewtonCollisionDesc.max_hull_vertices."
+            )
+        values["max_hull_vertices"] = mesh_collision.max_hull_vertices
     if mesh_collision is not None and mesh_collision.approximation == "heightfield":
         values["convert_to_heightfield"] = True
         values["heightfield_resolution"] = mesh_collision.heightfield_resolution
