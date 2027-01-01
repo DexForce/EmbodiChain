@@ -64,10 +64,9 @@ EXPLOSION_VEL_ERR_LIMIT: float = 100.0
 
 _METHOD_LABELS: dict[str, str] = {
     "ppo": "PPO (Model-Free)",
-    "cg_shac": "CG-SHAC (PR #1493 FO)",
+    "cg_shac": "CG-SHAC (NorMuon FO)",
     "shac": "SHAC Eager (FO)",
     "shac_bng": "SHAC-BNG (PR #1492+#1493)",
-    "shac_duo": "SHAC-Duo (Pure FO P0+P1)",
     "hybrid_apg": "HybridAPG (PR #1493 FO+PPO)",
     "apg": "APG (Critic-Free FO)",
     "ahac": "AHAC (Adaptive FO)",
@@ -89,7 +88,6 @@ def classify_method(
         "cg_shac": "analytic",
         "shac": "analytic",
         "shac_bng": "analytic",
-        "shac_duo": "analytic",
         "apg": "analytic",
         "ahac": "analytic",
         "cg_nablapo": "analytic",
@@ -283,6 +281,10 @@ def _load_single_run(
         ("foot_slip_mps", "eval_foot_slip_mps"),
         ("contact_slip_mps", "eval_contact_slip_mps"),
         ("isaac_raw_return", "eval_isaac_raw_return"),
+        ("gait_valid_rate", "eval_gait_valid_rate"),
+        ("gait_strict_success", "eval_gait_strict_success"),
+        ("mean_tilt_deg", "eval_mean_tilt_deg"),
+        ("mean_pelvis_ratio", "eval_mean_pelvis_ratio"),
     ):
         if src in final_eval and final_eval[src] is not None:
             val = float(final_eval[src])
@@ -291,6 +293,10 @@ def _load_single_run(
     if curve and all("eval_strict_success" in pt for pt in curve):
         specialist["strict_auc"] = float(
             normalized_auc(curve, metric="eval_strict_success")
+        )
+    if curve and all("eval_gait_strict_success" in pt for pt in curve):
+        specialist["gait_strict_auc"] = float(
+            normalized_auc(curve, metric="eval_gait_strict_success")
         )
     specialist["exploded"] = 1.0 if exploded else 0.0
 
@@ -373,6 +379,24 @@ def _load_single_run(
                 "eval_survival_rate": round(
                     float(pt.get("eval_survival_rate", 0.0)), 5
                 ),
+                **(
+                    {
+                        "eval_gait_valid_rate": round(
+                            float(pt["eval_gait_valid_rate"]), 5
+                        )
+                    }
+                    if pt.get("eval_gait_valid_rate") is not None
+                    else {}
+                ),
+                **(
+                    {
+                        "eval_gait_strict_success": round(
+                            float(pt["eval_gait_strict_success"]), 5
+                        )
+                    }
+                    if pt.get("eval_gait_strict_success") is not None
+                    else {}
+                ),
                 "eval_return": (
                     round(float(pt["eval_return"]), 4)
                     if pt.get("eval_return") is not None
@@ -436,6 +460,30 @@ def _build_aggregates(runs: list[RunRecord]) -> list[dict[str, Any]]:
                 "final_strict_success": sample_stats(
                     _collect(completed, lambda r: r.strict_success_rate)
                 ),
+                "gait_strict_auc": sample_stats(
+                    _collect(
+                        completed,
+                        lambda r: r.specialist_metrics.get("gait_strict_auc"),
+                    )
+                ),
+                "final_gait_valid": sample_stats(
+                    _collect(
+                        completed,
+                        lambda r: r.specialist_metrics.get("gait_valid_rate"),
+                    )
+                ),
+                "final_gait_strict": sample_stats(
+                    _collect(
+                        completed,
+                        lambda r: r.specialist_metrics.get("gait_strict_success"),
+                    )
+                ),
+                "contact_slip_mps": sample_stats(
+                    _collect(
+                        non_exploded,
+                        lambda r: r.specialist_metrics.get("contact_slip_mps"),
+                    )
+                ),
                 "final_survival": sample_stats(
                     _collect(
                         completed, lambda r: r.specialist_metrics.get("survival_rate")
@@ -476,6 +524,8 @@ def export_study_to_contracts(
     row = plan.study_settings(study)
     suite_name = row.get("suite", "spec_v2_0")
     suite_cfg = load_suite_config(suite_name)
+    if not (root / suite_name).is_dir() and root.name == suite_name:
+        root = root.parent
 
     cells = plan.comparison(study, arms=arms)
     selected_trials: list[plan.Trial] = []

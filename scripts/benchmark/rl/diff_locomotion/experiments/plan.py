@@ -31,7 +31,6 @@ _BASELINES = frozenset(
     {
         "cg_shac",
         "shac_bng",
-        "shac_duo",
         "hybrid_apg",
         "ppo",
         "cg_nablapo",

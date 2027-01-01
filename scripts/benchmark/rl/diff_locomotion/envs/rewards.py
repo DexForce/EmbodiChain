@@ -97,8 +97,10 @@ def compute_smooth_reward(
     w_undesired_raw: float = 0.0,
     h_undesired: float = 0.12,
     softplus_potential: bool = False,
-    split_policy_only_cost: bool = False,
-) -> torch.Tensor | tuple[torch.Tensor, torch.Tensor]:
+    soft_contact_ema: torch.Tensor | None = None,
+    w_biped_duty_sym: float = 0.0,
+    w_biped_min_duty: float = 0.0,
+) -> torch.Tensor:
     """Add motion shaping to the task's continuous reward per second.
 
     Args:
@@ -147,10 +149,10 @@ def compute_smooth_reward(
 
     # Swing clearance uses the stance probability of the other foot on bipeds.
     num_feet = int(foot_z_rel.shape[-1])
+    moving_f = torch.sigmoid(
+        (torch.sqrt(torch.sum(torch.square(cmd_xy), dim=-1) + 1e-8) - 0.1) / 0.05
+    )
     if w_clearance > 0.0:
-        moving_f = torch.sigmoid(
-            (torch.sqrt(torch.sum(torch.square(cmd_xy), dim=-1) + 1e-8) - 0.1) / 0.05
-        )
         fz_err = torch.square(foot_z_rel - float(z_tgt))
         swing_clr = torch.tanh(2.0 * foot_swing_speed_xy) * torch.exp(-fz_err / 0.0025)
         if is_biped and num_feet == 2:
@@ -158,41 +160,45 @@ def compute_smooth_reward(
             swing_clr = swing_clr * other_stance
         total = total + float(w_clearance) * torch.mean(swing_clr, dim=-1) * moving_f
 
-    policy_only_cost = torch.zeros_like(total)
+    # Differentiable bipedal alternation & anti-one-leg-hopping regularization.
+    if (
+        is_biped
+        and num_feet == 2
+        and soft_contact_ema is not None
+        and (w_biped_duty_sym != 0.0 or w_biped_min_duty != 0.0)
+    ):
+        if w_biped_duty_sym != 0.0:
+            sym_sq = torch.square(soft_contact_ema[:, 0] - soft_contact_ema[:, 1])
+            total = total + float(w_biped_duty_sym) * sym_sq * moving_f
+        if w_biped_min_duty != 0.0:
+            # Normalized deficit below 0.25 EMA duty; ~0 for healthy ~0.45-0.55 gait, ~0.92 for suspended leg.
+            duty_def = (F.softplus((0.25 - soft_contact_ema) / 0.04) * 0.04) / 0.25
+            total = (
+                total
+                + float(w_biped_min_duty)
+                * torch.sum(torch.square(duty_def), dim=-1)
+                * moving_f
+            )
 
     # Foot slip is weighted by the estimated contact probability.
     if w_slide != 0.0:
-        slide_pen = abs(float(w_slide)) * torch.sum(
+        total = total + float(w_slide) * torch.sum(
             foot_contact_speed_xy * soft_con, dim=-1
         )
-        if split_policy_only_cost and float(w_slide) < 0.0:
-            policy_only_cost = policy_only_cost + slide_pen
-        else:
-            total = total + float(w_slide) * torch.sum(
-                foot_contact_speed_xy * soft_con, dim=-1
-            )
 
     # Smooth root clearance and tilt barriers.
     if w_safe_barrier > 0.0:
         h_pen = F.softplus((float(z_safe) - root_clearance) / 0.04) * 0.04
         t_pen = F.softplus((float(tilt_safe_cos) - (-proj_grav_z)) / 0.05) * 0.05
-        barrier = float(w_safe_barrier) * (torch.square(h_pen) + torch.square(t_pen))
-        if split_policy_only_cost:
-            policy_only_cost = policy_only_cost + barrier
-        else:
-            total = total - barrier
+        total = total - float(w_safe_barrier) * (
+            torch.square(h_pen) + torch.square(t_pen)
+        )
 
     # Penalize insufficient clearance on selected bodies.
     if undesired_z_rel is not None and w_undesired_raw != 0.0:
         u_pen = F.softplus((float(h_undesired) - undesired_z_rel) / 0.03) * 0.03
-        undesired = abs(float(w_undesired_raw)) * 10.0 * torch.sum(u_pen, dim=-1)
-        if split_policy_only_cost:
-            policy_only_cost = policy_only_cost + undesired
-        else:
-            total = total - undesired
+        total = total - abs(float(w_undesired_raw)) * 10.0 * torch.sum(u_pen, dim=-1)
 
-    if split_policy_only_cost:
-        return total, policy_only_cost
     return total
 
 

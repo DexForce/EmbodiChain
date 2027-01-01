@@ -113,8 +113,6 @@ class IsaacVelocityDiffEnv:
         vel_shaping_weight: float = 0.0,
         force_branchless_step: bool = False,
         record_tracking: bool = False,
-        policy_only_barrier: bool = False,
-        failure_branch_prob: float = 0.0,
     ) -> None:
         self.spec: LocoTaskSpec = get_task_spec(task_id)
         self.task_id = self.spec.task_id
@@ -145,18 +143,6 @@ class IsaacVelocityDiffEnv:
         self.vel_shaping_weight = float(vel_shaping_weight)
         self.force_branchless_step = bool(force_branchless_step)
         self.record_tracking = record_tracking
-        self.policy_only_barrier = bool(policy_only_barrier)
-        if not 0.0 <= float(failure_branch_prob) <= 1.0:
-            raise ValueError("failure_branch_prob must lie in [0, 1].")
-        self.failure_branch_prob = float(failure_branch_prob)
-        self._fail_hist_len = 16
-        self._fail_hist_lag = 12
-        self._hist_phys_ring: torch.Tensor | None = None
-        self._hist_cmd_ring: torch.Tensor | None = None
-        self._hist_ptr: torch.Tensor | None = None
-        self._fail_pool_phys: torch.Tensor | None = None
-        self._fail_pool_cmd: torch.Tensor | None = None
-        self._fail_pool_valid: torch.Tensor | None = None
         self.is_rough = self.spec.terrain_mode == "rough_hfield"
         self.graph_capture_mode: bool = False
 
@@ -454,6 +440,10 @@ class IsaacVelocityDiffEnv:
             )
         self._foot_bids = torch.tensor(foot_bids, dtype=torch.long, device=self.device)
         self.num_feet = len(foot_bids)
+        ankle_idx = find_matching_indices(self.joint_names, (".*ankle.*",))
+        self._ankle_j_idx = torch.tensor(
+            ankle_idx, dtype=torch.long, device=self.device
+        )
         self._foot_offset = torch.tensor(
             self.spec.foot_local_offset, dtype=torch.float32, device=self.device
         )
@@ -674,6 +664,9 @@ class IsaacVelocityDiffEnv:
             device=dev,
         )
         self._feet = FootHistory.zeros(B, self.num_feet, dev)
+        self._soft_contact_ema = torch.full(
+            (B, self.num_feet), 0.5, dtype=torch.float32, device=dev
+        )
         # Rough-terrain distance curriculum trackers (training only; eval stays fixed uniform L0..L4)
         self._ep_start_xy = torch.zeros((B, 2), dtype=torch.float32, device=dev)
         self._ep_cmd_dist = torch.zeros((B,), dtype=torch.float32, device=dev)
@@ -718,6 +711,7 @@ class IsaacVelocityDiffEnv:
             self._cmd_timer,
             self._push_timer,
             *self._feet,
+            self._soft_contact_ema,
         )
         if self._diff_actuator is not None:
             return base + self._diff_actuator.state_tensors()
@@ -736,8 +730,10 @@ class IsaacVelocityDiffEnv:
             *history,
         ) = extra[:11]
         self._feet = FootHistory(*history)
-        if self._diff_actuator is not None and len(extra) > 11:
-            self._diff_actuator.restore_state_tensors(extra[11:])
+        if len(extra) > 11:
+            self._soft_contact_ema = extra[11]
+        if self._diff_actuator is not None and len(extra) > 12:
+            self._diff_actuator.restore_state_tensors(extra[12:])
 
     def capture_checkpoint_state(
         self,
@@ -818,6 +814,7 @@ class IsaacVelocityDiffEnv:
         self._cmd_timer = self._cmd_timer.detach()
         self._push_timer = self._push_timer.detach()
         self._feet = self._feet.detach()
+        self._soft_contact_ema = self._soft_contact_ema.detach()
         if self._diff_actuator is not None:
             self._diff_actuator.detach_state()
         xpos, xmat = self._run_fk(self._phys_state[:, : self.nq])
@@ -1355,9 +1352,26 @@ class IsaacVelocityDiffEnv:
                     undesired_z_rel = u_pos[:, :, 2] - u_gz
                 else:
                     undesired_z_rel = u_pos[:, :, 2]
-            policy_only_cost_raw: torch.Tensor | None = None
-            split_pol = self.policy_only_barrier and not self.eval_mode
-            smooth_out = compute_smooth_reward(
+            use_biped_ema = (
+                rew_cfg.feet_air_time_mode == "biped"
+                and self.num_feet == 2
+                and (
+                    float(self.spec.smooth_biped_duty_sym_weight) != 0.0
+                    or float(self.spec.smooth_biped_min_duty_weight) != 0.0
+                )
+            )
+            next_soft_ema: torch.Tensor | None = None
+            if use_biped_ema:
+                beta_ema = float(self.spec.smooth_biped_contact_ema_beta)
+                soft_con_now = torch.sigmoid(
+                    (float(self.spec.smooth_foot_slide_gate_h) - foot_z_rel) / 0.015
+                )
+                next_soft_ema = (
+                    1.0 - beta_ema
+                ) * self._soft_contact_ema + beta_ema * soft_con_now
+                if update_gait_buffers:
+                    self._soft_contact_ema = next_soft_ema
+            r_total = compute_smooth_reward(
                 r_cont_base=r_cont_base,
                 lin_err_sq=lin_err_sq,
                 ang_err_sq=ang_err_sq,
@@ -1395,16 +1409,11 @@ class IsaacVelocityDiffEnv:
                 undesired_z_rel=undesired_z_rel,
                 w_undesired_raw=float(rew_cfg.undesired_contacts_weight),
                 h_undesired=float(self.spec.smooth_undesired_clearance_h),
-                split_policy_only_cost=split_pol,
+                soft_contact_ema=next_soft_ema,
+                w_biped_duty_sym=float(self.spec.smooth_biped_duty_sym_weight),
+                w_biped_min_duty=float(self.spec.smooth_biped_min_duty_weight),
             )
-            if split_pol:
-                assert isinstance(smooth_out, tuple)
-                r_total, policy_only_cost_raw = smooth_out
-            else:
-                assert isinstance(smooth_out, torch.Tensor)
-                r_total = smooth_out
         else:
-            policy_only_cost_raw = None
             r_total = r_isaac_raw_total
             if self.vel_shaping_weight > 0.0:
                 r_total = r_total - self.vel_shaping_weight * torch.sqrt(
@@ -1417,10 +1426,6 @@ class IsaacVelocityDiffEnv:
         reward = torch.where(nonfinite, torch.zeros_like(reward), reward)
 
         metrics: dict[str, Any] = {}
-        if policy_only_cost_raw is not None:
-            pol_cost = policy_only_cost_raw * self.step_dt
-            pol_cost = torch.where(nonfinite, torch.zeros_like(pol_cost), pol_cost)
-            metrics["policy_only_cost"] = pol_cost
         if self.eval_mode and not self.graph_capture_mode:
             raw_reward = torch.where(
                 nonfinite,
@@ -1477,6 +1482,35 @@ class IsaacVelocityDiffEnv:
             step_dist = (
                 torch.linalg.norm(v_lin_w[:, :2].detach(), dim=-1) * self.step_dt
             )
+            tilt_deg_eval = torch.acos((-proj_grav[:, 2].detach()).clamp(-1.0, 1.0)) * (
+                180.0 / math.pi
+            )
+            pelvis_ratio_eval = root_clearance.detach() / max(
+                float(self.spec.init_root_pos[2]), 1e-3
+            )
+            if self._ankle_j_idx.numel() > 0:
+                ankle_dev_eval = (
+                    (
+                        q_j.detach()[:, self._ankle_j_idx]
+                        - self._q_default[self._ankle_j_idx]
+                    )
+                    .abs()
+                    .mean(dim=-1)
+                )
+            else:
+                ankle_dev_eval = torch.zeros_like(tilt_deg_eval)
+            if self.num_feet == 2:
+                foot_c_l = foot_in_contact[:, 0].float()
+                foot_c_r = foot_in_contact[:, 1].float()
+                foot_td_l = (
+                    gait.first_contact[:, 0].float()
+                    if gait is not None
+                    else torch.zeros_like(foot_c_l)
+                )
+            else:
+                foot_c_l = foot_in_contact.float().mean(dim=-1)
+                foot_c_r = foot_c_l
+                foot_td_l = torch.zeros_like(foot_c_l)
             metrics = {
                 "isaac_raw_reward": raw_reward.detach(),
                 "error_vel_xy": torch.sqrt(lin_err_sq.detach() + 1e-12),
@@ -1487,6 +1521,12 @@ class IsaacVelocityDiffEnv:
                 "step_dist": step_dist,
                 "stumbling": stumbling.detach(),
                 "terrain_level": self._terrain_level,
+                "tilt_deg": tilt_deg_eval,
+                "pelvis_height_ratio": pelvis_ratio_eval,
+                "ankle_dev_rad": ankle_dev_eval,
+                "foot_contact_l": foot_c_l,
+                "foot_contact_r": foot_c_r,
+                "foot_touchdown_l": foot_td_l,
             }
 
             if self.record_tracking:
@@ -1556,6 +1596,9 @@ class IsaacVelocityDiffEnv:
         self._push_timer = (p_lo + u_p * (p_hi - p_lo)).detach()
 
         self._feet.reset_rows(slice(None))
+        self._soft_contact_ema = torch.full(
+            (self.num_envs, self.num_feet), 0.5, dtype=torch.float32, device=self.device
+        )
         if self._diff_actuator is not None:
             self._diff_actuator.reset_all(gen, enable_dr=self.enable_dr)
 
@@ -1563,21 +1606,6 @@ class IsaacVelocityDiffEnv:
         self._cached_xpos = xpos.detach()
         self._cached_xmat = xmat.detach()
         self._update_heading_command(xmat)
-        if self.failure_branch_prob > 0.0 and not self.eval_mode:
-            st0 = self._phys_state.detach()
-            cmd0 = self._vel_cmd.detach()
-            self._hist_phys_ring = (
-                st0.unsqueeze(0).expand(self._fail_hist_len, -1, -1).clone()
-            )
-            self._hist_cmd_ring = (
-                cmd0.unsqueeze(0).expand(self._fail_hist_len, -1, -1).clone()
-            )
-            self._hist_ptr = torch.zeros((), dtype=torch.long, device=self.device)
-            self._fail_pool_phys = st0.clone()
-            self._fail_pool_cmd = cmd0.clone()
-            self._fail_pool_valid = torch.zeros(
-                (self.num_envs,), dtype=torch.bool, device=self.device
-            )
         obs = self._compute_obs(self._phys_state, xpos, xmat, self._prev_action)
         return obs, {}
 
@@ -1811,6 +1839,7 @@ class IsaacVelocityDiffEnv:
                 self._is_heading_env[done_ids] = r_is_head
                 self._cmd_timer[done_ids] = float(self.spec.commands.resampling_time_s)
                 self._feet.reset_rows(done_ids)
+                self._soft_contact_ema[done_ids] = 0.5
                 if self._diff_actuator is not None:
                     self._diff_actuator.reset_done(
                         done, self._rng, enable_dr=self.enable_dr
@@ -1847,65 +1876,6 @@ class IsaacVelocityDiffEnv:
         else:
             # Branchless per-env auto-reset with explicit gradient detach boundary (CUDA-Graph & CheckpointedBPTT safe)
             fresh_st = self._sample_initial_state(self.num_envs).detach()
-            # Reset commands & gait buffers for done envs
-            r_cmd, r_head, r_stand, r_is_head = self._sample_commands(
-                self.num_envs, self._rng
-            )
-            # Optional MimicDuo-style pre-failure state branch pool (100% branchless & CUDA-Graph-safe)
-            if (
-                self.failure_branch_prob > 0.0
-                and not self.eval_mode
-                and self._hist_phys_ring is not None
-                and self._hist_cmd_ring is not None
-                and self._hist_ptr is not None
-                and self._fail_pool_phys is not None
-                and self._fail_pool_cmd is not None
-                and self._fail_pool_valid is not None
-            ):
-                lag_slot = (self._hist_ptr - self._fail_hist_lag) % self._fail_hist_len
-                lag_phys = self._hist_phys_ring.index_select(0, lag_slot).squeeze(0)
-                lag_cmd = self._hist_cmd_ring.index_select(0, lag_slot).squeeze(0)
-                record_fail = terminated & (next_step_count >= self._fail_hist_len)
-                self._fail_pool_phys.copy_(
-                    torch.where(
-                        record_fail.unsqueeze(-1), lag_phys, self._fail_pool_phys
-                    )
-                )
-                self._fail_pool_cmd.copy_(
-                    torch.where(record_fail.unsqueeze(-1), lag_cmd, self._fail_pool_cmd)
-                )
-                self._fail_pool_valid.copy_(self._fail_pool_valid | record_fail)
-                self._hist_phys_ring.index_copy_(
-                    0, self._hist_ptr.unsqueeze(0), st.detach().unsqueeze(0)
-                )
-                self._hist_cmd_ring.index_copy_(
-                    0, self._hist_ptr.unsqueeze(0), self._vel_cmd.detach().unsqueeze(0)
-                )
-                self._hist_ptr.copy_((self._hist_ptr + 1) % self._fail_hist_len)
-                u_branch = torch.rand(
-                    (self.num_envs,), generator=self._rng, device=self.device
-                )
-                pool_idx = torch.randint(
-                    0,
-                    self.num_envs,
-                    (self.num_envs,),
-                    generator=self._rng,
-                    device=self.device,
-                )
-                cand_valid = self._fail_pool_valid.index_select(0, pool_idx)
-                use_branch = done & (u_branch < self.failure_branch_prob) & cand_valid
-                use_branch_f = use_branch.unsqueeze(-1)
-                fresh_st = torch.where(
-                    use_branch_f,
-                    self._fail_pool_phys.index_select(0, pool_idx),
-                    fresh_st,
-                )
-                r_cmd = torch.where(
-                    use_branch_f,
-                    self._fail_pool_cmd.index_select(0, pool_idx),
-                    r_cmd,
-                )
-
             done_f = done.unsqueeze(-1)
             self._ep_start_xy = torch.where(
                 done_f,
@@ -1922,6 +1892,10 @@ class IsaacVelocityDiffEnv:
             )
             self._step_count = torch.where(
                 done, torch.zeros_like(next_step_count), next_step_count
+            )
+            # Reset commands & gait buffers for done envs
+            r_cmd, r_head, r_stand, r_is_head = self._sample_commands(
+                self.num_envs, self._rng
             )
             # Expose the draws already made by branchless replay. These
             # candidates are consumed only on the corresponding reset rows.
@@ -1945,6 +1919,11 @@ class IsaacVelocityDiffEnv:
                 self._cmd_timer,
             ).detach()
             self._feet = self._feet.reset_masked(done_f)
+            self._soft_contact_ema = torch.where(
+                done_f,
+                torch.full_like(self._soft_contact_ema, 0.5),
+                self._soft_contact_ema,
+            )
             if self._diff_actuator is not None:
                 self._diff_actuator.reset_done(
                     done, self._rng, enable_dr=self.enable_dr

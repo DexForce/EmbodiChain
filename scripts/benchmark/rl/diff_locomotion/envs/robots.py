@@ -454,6 +454,8 @@ H1_FLAT_SPEC = LocoTaskSpec(
         dof_torques_l2=0.0,
         dof_acc_l2=-1.25e-7,
         action_rate_l2=-0.005,
+        base_height_l2=-5.0,
+        base_height_target=0.98,
         dof_pos_limits=-1.0,
         dof_pos_limits_joints=(".*_ankle.*",),
         feet_air_time_weight=1.0,
@@ -466,10 +468,13 @@ H1_FLAT_SPEC = LocoTaskSpec(
             (-0.2, (".*_hip_yaw.*", ".*_hip_roll.*")),
             (-0.2, (".*_shoulder_.*", ".*_elbow.*")),
             (-0.1, ("torso.*",)),
+            (-0.15, (".*_ankle.*",)),
+            (-0.08, (".*_knee.*",)),
         ),
     ),
     dr=DRSpec(
         reset_joint_pos_scale=(1.0, 1.0),
+        reset_vel_range=(0.0, 0.0),
     ),
     vel_yaw_success_th=0.8,
     smooth_foot_clearance_weight=0.75,
@@ -477,13 +482,18 @@ H1_FLAT_SPEC = LocoTaskSpec(
     smooth_foot_slide_weight=-0.25,
     smooth_foot_slide_gate_h=0.030,
     smooth_safe_barrier_weight=20.0,
+    smooth_safe_root_z=0.88,
+    smooth_safe_tilt_cos=0.94,
+    smooth_v2_alive_bonus=2.2,
+    smooth_biped_duty_sym_weight=-1.5,
+    smooth_biped_min_duty_weight=-1.5,
 )
 
 H1_ROUGH_SPEC = _rough(
     H1_FLAT_SPEC,
     replace(
         H1_FLAT_SPEC.rewards,
-        flat_orientation_l2=-0.5,
+        flat_orientation_l2=-1.0,
         feet_air_time_weight=0.25,
         air_time_variance_weight=0.0,
     ),

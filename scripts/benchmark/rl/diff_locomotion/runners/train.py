@@ -125,8 +125,6 @@ def run_training(args: argparse.Namespace) -> dict[str, Any]:
             max_episode_steps=args.max_episode_steps,
             vel_shaping_weight=args.vel_shaping_weight,
             force_branchless_step=use_branchless_ckpt,
-            policy_only_barrier=bool(getattr(args, "policy_only_barrier", False)),
-            failure_branch_prob=float(getattr(args, "failure_branch_prob", 0.0)),
         )
         environments.callback(env.close)
         eval_env = IsaacVelocityDiffEnv(

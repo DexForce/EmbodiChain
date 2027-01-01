@@ -240,8 +240,8 @@ def render_markdown_report(report: dict[str, Any]) -> str:
             [
                 f"### {batch_title}",
                 "",
-                "| Task | Method | Family / Runtime | Runs | Sample AUC | Final Success | Final Strict | Survival | Clean Return | Train SPS |",
-                "| --- | --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |",
+                "| Task | Method | Family / Runtime | Runs | Sample AUC | Final Success | Final Strict | Gait Valid | Gait Strict | Survival | Clean Return | Train SPS |",
+                "| --- | --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |",
             ]
         )
         for task in batch_tasks:
@@ -252,14 +252,17 @@ def render_markdown_report(report: dict[str, Any]) -> str:
                 if int(agg["n_completed"]) == 0:
                     lines.append(
                         f"| `{task}` | `{arm}` | `{agg['method_family']}` / `{agg['runtime_backend']}` | "
-                        f"0/{agg['n_planned']} (pending) | — | — | — | — | — | — |"
+                        f"0/{agg['n_planned']} (pending) | — | — | — | — | — | — | — | — |"
                     )
                     continue
                 lines.append(
                     f"| `{task}` | {agg['method_label']} | `{agg['method_family']}` / `{agg['runtime_backend']}` | "
                     f"{agg['n_completed']}/{agg['n_planned']} | "
                     f"{_fmt_pct(agg['sample_auc'])} | {_fmt_pct(agg['final_success'])} | "
-                    f"{_fmt_pct(agg['final_strict_success'])} | {_fmt_pct(agg['final_survival'])} | "
+                    f"{_fmt_pct(agg['final_strict_success'])} | "
+                    f"{_fmt_pct(agg.get('final_gait_valid'))} | "
+                    f"{_fmt_pct(agg.get('final_gait_strict'))} | "
+                    f"{_fmt_pct(agg['final_survival'])} | "
                     f"{_fmt_return(agg)} | {_fmt_sps(agg['training_sps'])} |"
                 )
         lines.append("")
@@ -304,7 +307,9 @@ def render_markdown_report(report: dict[str, Any]) -> str:
     return "\n".join(lines)
 
 
-def render_html_report(report: dict[str, Any]) -> str:
+def render_html_report(
+    report: dict[str, Any], *, inline_curves: dict[str, Any] | None = None
+) -> str:
     """Render lightweight Spec v2.0 interactive HTML referencing external JSON payloads."""
     meta = report.get("metadata", {})
     proto = meta.get("protocol", {})
@@ -379,7 +384,7 @@ def render_html_report(report: dict[str, Any]) -> str:
                         f"<td>{esc(agg['method_label'])}</td>"
                         f"<td><code>{esc(agg['method_family'])}</code> / <code>{esc(agg['runtime_backend'])}</code></td>"
                         f"<td class='num'>0/{esc(agg['n_planned'])}</td>"
-                        "<td colspan='6' class='muted'>Pending execution / asset</td></tr>"
+                        "<td colspan='8' class='muted'>Pending execution / asset</td></tr>"
                     )
                 else:
                     exp_cls = " exploded-row" if int(agg["n_exploded"]) > 0 else ""
@@ -391,6 +396,8 @@ def render_html_report(report: dict[str, Any]) -> str:
                         f"<td class='num'>{esc(_fmt_pct(agg['sample_auc']))}</td>"
                         f"<td class='num'>{esc(_fmt_pct(agg['final_success']))}</td>"
                         f"<td class='num'>{esc(_fmt_pct(agg['final_strict_success']))}</td>"
+                        f"<td class='num'>{esc(_fmt_pct(agg.get('final_gait_valid')))}</td>"
+                        f"<td class='num'>{esc(_fmt_pct(agg.get('final_gait_strict')))}</td>"
                         f"<td class='num'>{esc(_fmt_pct(agg['final_survival']))}</td>"
                         f"<td class='num'>{esc(_fmt_return(agg))}</td>"
                         f"<td class='num'>{esc(_fmt_sps(agg['training_sps']))}</td></tr>"
@@ -401,6 +408,7 @@ def render_html_report(report: dict[str, Any]) -> str:
             "<div class='table-wrap'><table><thead><tr>"
             "<th>Task</th><th>Method</th><th>Family / Runtime</th><th>Runs</th>"
             "<th>Sample AUC</th><th>Final Success</th><th>Final Strict</th>"
+            "<th>Gait Valid</th><th>Gait Strict</th>"
             "<th>Survival</th><th>Clean Return</th><th>Train SPS</th>"
             "</tr></thead><tbody>"
             + "".join(rows_html)
@@ -487,6 +495,8 @@ def render_html_report(report: dict[str, Any]) -> str:
         <select id="curve-metric-select">
           <option value="eval_success">Tracking Success</option>
           <option value="eval_strict_success">Strict Tracking Success</option>
+          <option value="eval_gait_strict_success">Gait-Strict Success</option>
+          <option value="eval_gait_valid_rate">Gait Valid Rate</option>
           <option value="eval_survival_rate">Survival Rate</option>
         </select>
         <label for="curve-x-select">X-Axis:</label>
@@ -501,20 +511,23 @@ def render_html_report(report: dict[str, Any]) -> str:
     {"".join(batch_sections)}
   </main>
   <script>
-    const COLORS = {{ ppo: "#8b949e", cg_shac: "#58a6ff", shac_bng: "#3fb950", shac_duo: "#f0883e", hybrid_apg: "#d2a8ff" }};
+    const INLINE_CURVES = {json.dumps(inline_curves, separators=(",", ":"), ensure_ascii=False).replace("</", "<\\/") if inline_curves is not None else "null"};
+    const COLORS = {{ ppo: "#8b949e", cg_shac: "#58a6ff", shac_bng: "#3fb950", hybrid_apg: "#d2a8ff" }};
     async function boot() {{
       const svg = document.getElementById("learning-curve-svg");
       const taskSel = document.getElementById("curve-task-select");
       const metricSel = document.getElementById("curve-metric-select");
       const xSel = document.getElementById("curve-x-select");
       const legend = document.getElementById("curve-legend");
-      let payload;
-      try {{
-        const res = await fetch("curves.json");
-        payload = await res.json();
-      }} catch (err) {{
-        legend.textContent = "Serve this directory via HTTP (e.g. python -m http.server) to inspect curves.json.";
-        return;
+      let payload = INLINE_CURVES;
+      if (!payload) {{
+        try {{
+          const res = await fetch("curves.json");
+          payload = await res.json();
+        }} catch (err) {{
+          legend.textContent = "Serve this directory via HTTP (e.g. python -m http.server) to inspect curves.json.";
+          return;
+        }}
       }}
       const curves = (payload.curves || []).filter(c => (c.points || []).length > 0);
       const tasks = [...new Set(curves.map(c => c.task))];
@@ -549,22 +562,24 @@ def render_html_report(report: dict[str, Any]) -> str:
         }});
         legend.innerHTML = "";
         byArm.forEach((seedLists, arm) => {{
+          const validLists = seedLists.map(pts => pts.filter(p => p[yKey] !== undefined && p[yKey] !== null)).filter(pts => pts.length > 0);
+          if (!validLists.length) return;
           const color = COLORS[arm] || "#f0883e";
-          seedLists.forEach(pts => {{
+          validLists.forEach(pts => {{
             const d = pts.map((p, i) => `${{i ? "L" : "M"}}${{sx(p[xKey]).toFixed(1)}},${{sy(p[yKey]).toFixed(1)}}`).join(" ");
             out += `<path d="${{d}}" fill="none" stroke="${{color}}" stroke-opacity="0.32" stroke-width="1.3"/>`;
           }});
-          const minLen = Math.min(...seedLists.map(p => p.length));
+          const minLen = Math.min(...validLists.map(p => p.length));
           const meanPts = [];
           for (let i = 0; i < minLen; i++) {{
-            const xm = seedLists.reduce((a, p) => a + p[i][xKey], 0) / seedLists.length;
-            const ym = seedLists.reduce((a, p) => a + p[i][yKey], 0) / seedLists.length;
+            const xm = validLists.reduce((a, p) => a + p[i][xKey], 0) / validLists.length;
+            const ym = validLists.reduce((a, p) => a + p[i][yKey], 0) / validLists.length;
             meanPts.push([xm, ym]);
           }}
           const dm = meanPts.map((p, i) => `${{i ? "L" : "M"}}${{sx(p[0]).toFixed(1)}},${{sy(p[1]).toFixed(1)}}`).join(" ");
           out += `<path d="${{dm}}" fill="none" stroke="${{color}}" stroke-width="2.6"/>`;
           const item = document.createElement("span");
-          item.innerHTML = `<span style="display:inline-block;width:10px;height:10px;background:${{color}};border-radius:2px;margin-right:5px;"></span>${{arm}} (${{seedLists.length}} seeds)`;
+          item.innerHTML = `<span style="display:inline-block;width:10px;height:10px;background:${{color}};border-radius:2px;margin-right:5px;"></span>${{arm}} (${{validLists.length}} seeds)`;
           legend.appendChild(item);
         }});
         svg.innerHTML = out;
@@ -579,22 +594,39 @@ def render_html_report(report: dict[str, Any]) -> str:
 """
 
 
-def build_v2_report(report_dir: Path) -> tuple[Path, Path]:
+def build_v2_report(
+    report_dir: Path, *, inline_curves: bool = False
+) -> tuple[Path, Path]:
     """Read ``results.json`` in ``report_dir`` and emit synchronized HTML and Markdown."""
     results_path = report_dir / "results.json"
     report = json.loads(results_path.read_text(encoding="utf-8"))
+    curves_payload = None
+    if inline_curves:
+        curves_path = report_dir / "curves.json"
+        if curves_path.is_file():
+            curves_payload = json.loads(curves_path.read_text(encoding="utf-8"))
     md_path = report_dir / "REPORT-v2.0-differentiable-locomotion-benchmark.md"
     html_path = report_dir / "index.html"
     md_path.write_text(render_markdown_report(report), encoding="utf-8")
-    html_path.write_text(render_html_report(report), encoding="utf-8")
+    html_path.write_text(
+        render_html_report(report, inline_curves=curves_payload), encoding="utf-8"
+    )
     return html_path, md_path
 
 
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--report-dir", type=Path, required=True)
+    parser.add_argument(
+        "--inline-curves",
+        action="store_true",
+        default=False,
+        help="Embed curves.json fallback inline so index.html works directly via file://.",
+    )
     args = parser.parse_args()
-    html_path, md_path = build_v2_report(args.report_dir)
+    html_path, md_path = build_v2_report(
+        args.report_dir, inline_curves=bool(args.inline_curves)
+    )
     print(f"Wrote HTML report: {html_path}\nWrote Markdown report: {md_path}")
 
 

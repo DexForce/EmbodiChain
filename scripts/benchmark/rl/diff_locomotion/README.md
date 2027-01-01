@@ -3,7 +3,7 @@
 This package runs velocity tracking on seven implicit-PD tasks and five explicit-actuator tasks.
 **Spec v2.0** (the current default comparison, `v2_native` / `v2_local6`) runs purely on
 EmbodiChain-native algorithms consolidated in PR `#1493` and PR `#1492`:
-`ppo` (model-free baseline), `cg_shac` (`APGActorCritic` with EMA target critic, `0.01` orthogonal output init, native LR sync and `preserve_rng_keys`),
+`ppo` (model-free baseline), `cg_shac` (`APGActorCritic` with `NorMuon` actor optimizer, periodic Cholesky input whitening, annealed adaptive-KL trust region, EMA target critic, `0.01` orthogonal output init, and `preserve_rng_keys`),
 `shac_bng` (bounded damped natural-gradient SHAC via `_observe_action` hook + EMA target critic),
 and `hybrid_apg` (`HybridAPGActorCritic` update-level FO+PPO).
 Historical Spec v1.0 / v1.1 archival studies (including the legacy external `cg_nablapo` arm)
@@ -18,7 +18,7 @@ and synchronized HTML + Markdown v2.0 reports.
 | Method | Family / Runtime | EmbodiChain implementation | Benchmark code |
 | --- | --- | --- | --- |
 | `ppo` | `model_free` / `eager` | Actor-critic policy, collector, rollout buffer and PPO update | [Training budget and evaluation schedule](runners/ppo.py) |
-| `cg_shac` | `analytic` / `cuda_graph` | PR `#1493` `APGActorCritic` + `TruncatedBPTTStrategy` (`target_critic_alpha`, `schedule_critic_learning_rate`, `preserve_rng_keys`) | [Baseline selection](runners/controls.py) |
+| `cg_shac` | `analytic` / `cuda_graph` | PR `#1493` `APGActorCritic` (`NorMuon`, `input_whitening_interval`, `fo_desired_kl`/`fo_kl_hard_limit`, `target_critic_alpha`) + `TruncatedBPTTStrategy` (`preserve_rng_keys`) | [Baseline selection](runners/controls.py) |
 | `shac_bng` | `analytic` / `cuda_graph` | Upstream `_TruncatedBPTTCUDAGraphRunner` via `_observe_action` + `_on_replay_gradients_ready` + EMA target critic | [One bounded policy update](algorithms/shac.py), [strategy](runners/shac.py) |
 | `hybrid_apg` | `hybrid` / `cuda_graph` | PR `#1493` `HybridAPGActorCritic` (`ppo_before_fo=True`) + shared CUDA Graph rollout | [Differentiable runner](runners/differentiable.py) |
 | `cg_nablapo` *(legacy)* | `analytic` / `cuda_graph` | Archival external baseline only (excluded from Spec v2.0) | [Action targets](algorithms/targets.py), [fitting](algorithms/fitting.py) |

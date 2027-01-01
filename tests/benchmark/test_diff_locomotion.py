@@ -322,7 +322,6 @@ def test_algorithm_and_suite_configs_resolve_faithfully() -> None:
         "isaac_lab",
         "ppo",
         "shac_bng",
-        "shac_duo",
         "supermimic",
     }
     assert set(_config.list_algorithm_configs()) == expected_algos
@@ -340,7 +339,6 @@ def test_algorithm_and_suite_configs_resolve_faithfully() -> None:
         "ppo",
         "cg_shac",
         "shac_bng",
-        "shac_duo",
         "hybrid_apg",
     ]
     assert "cg_nablapo" not in v2["methods"]["dexsim_core"]
@@ -348,26 +346,21 @@ def test_algorithm_and_suite_configs_resolve_faithfully() -> None:
         resolved = _config.resolve_train_defaults(
             algo_config=algo_name, suite_config="spec_v2_0"
         )
-        expected_method = "cg_shac" if algo_name == "shac_duo" else algo_name
-        assert resolved["method"] == expected_method
+        assert resolved["method"] == algo_name
         assert resolved["num_envs"] == 4096
         assert resolved["total_steps"] == 41_287_680
         assert resolved["reward_mode"] == "diff_smooth_v2"
-    v2_duo = _config.resolve_train_defaults(
-        algo_config="shac_duo", suite_config="spec_v2_0"
-    )
-    assert v2_duo["horizon"] == 16
-    assert v2_duo["optimizer"] == "normuon"
-    assert v2_duo["critic_optimizer"] == "adam"
-    assert v2_duo["muon_lr_mult"] == 5.0
-    assert v2_duo["input_whitening_interval"] == 10
-    assert v2_duo["target_critic_alpha"] == 0.2
-    assert v2_duo["output_gain"] == 0.01
-    assert v2_duo["advance_rng"] is True
-    assert v2_duo["schedule_critic_lr"] is True
     v2_shac = _config.resolve_train_defaults(
         algo_config="cg_shac", suite_config="spec_v2_0"
     )
+    assert v2_shac["horizon"] == 16
+    assert v2_shac["optimizer"] == "normuon"
+    assert v2_shac["critic_optimizer"] == "adam"
+    assert v2_shac["muon_lr_mult"] == 4.0
+    assert v2_shac["input_whitening_interval"] == 10
+    assert v2_shac["fo_desired_kl"] == 0.09
+    assert v2_shac["fo_desired_kl_final"] == 0.012
+    assert v2_shac["fo_kl_hard_limit"] == 0.25
     assert v2_shac["target_critic_alpha"] == 0.2
     assert v2_shac["output_gain"] == 0.01
     assert v2_shac["advance_rng"] is True
@@ -708,3 +701,79 @@ if __name__ == "__main__":
     test_benchmark_summary_json_and_plot_regeneration()
     test_eval_policy_cli_flags_present()
     print("ALL 11 differentiable locomotion benchmark unit & parity tests PASSED!")
+
+
+def test_smooth_biped_alternation_penalizes_one_leg_hop_and_has_finite_grad() -> None:
+    """Verify differentiable bipedal contact EMA penalizes one-leg hopping cleanly."""
+    import torch
+
+    kwargs = dict(
+        r_cont_base=torch.zeros(2, dtype=torch.float64),
+        lin_err_sq=torch.zeros(2, dtype=torch.float64),
+        ang_err_sq=torch.zeros(2, dtype=torch.float64),
+        cmd_xy=torch.tensor([[0.8, 0.0], [0.8, 0.0]], dtype=torch.float64),
+        foot_z_rel=torch.tensor([[0.01, 0.08], [0.01, 0.08]], dtype=torch.float64),
+        foot_swing_speed_xy=torch.tensor([[0.0, 0.8], [0.0, 0.8]], dtype=torch.float64),
+        foot_contact_speed_xy=torch.zeros((2, 2), dtype=torch.float64),
+        root_clearance=torch.full((2,), 0.98, dtype=torch.float64),
+        proj_grav_z=torch.full((2,), -0.995, dtype=torch.float64),
+        alive_bonus=1.2,
+        w_lin_pot=1.5,
+        w_ang_pot=1.0,
+        charb_delta=0.25,
+        w_clearance=0.75,
+        z_tgt=0.08,
+        h_gate=0.03,
+        w_slide=-0.25,
+        w_safe_barrier=20.0,
+        z_safe=0.88,
+        tilt_safe_cos=0.94,
+        is_biped=True,
+        w_biped_duty_sym=-1.5,
+        w_biped_min_duty=-1.5,
+    )
+    # Row 0: symmetric alternating gait (ema ~ 0.5/0.5); Row 1: one-leg hop (0.66/0.01)
+    ema = torch.tensor(
+        [[0.50, 0.50], [0.66, 0.01]], dtype=torch.float64, requires_grad=True
+    )
+    r = compute_diff_smooth_v2_terms(soft_contact_ema=ema, **kwargs)
+    assert (
+        float((r[0] - r[1]).detach()) > 1.5
+    ), f"Expected strong penalty on one-leg hop, got {r}"
+    r.sum().backward()
+    assert ema.grad is not None and torch.isfinite(ema.grad).all()
+    # Gradient should push suspended right foot contact EMA UP (positive grad on ema[1, 1])
+    assert float(ema.grad[1, 1]) > 0.5
+
+
+def test_gait_validity_gates_reject_known_humanoid_hacks() -> None:
+    """Verify _score_scenes rejects flamingo hop, hunch, deep squat, and tiptoe."""
+    import torch
+    from scripts.benchmark.rl.diff_locomotion.envs.robots import H1_FLAT_SPEC
+    from scripts.benchmark.rl.diff_locomotion.evaluation.metrics import _score_scenes
+
+    n = 5
+    # 0: upright healthy; 1: flamingo hop; 2: 48 deg hunch; 3: deep squat; 4: ballet tiptoe
+    out = _score_scenes(
+        H1_FLAT_SPEC,
+        horizon=1000,
+        step_dt=0.02,
+        ret=torch.full((n,), 80.0),
+        raw_ret=torch.full((n,), 35.0),
+        surv=torch.ones(n, dtype=torch.bool),
+        steps=torch.full((n,), 1000.0),
+        err_xy=torch.full((n,), 0.08),
+        err_yaw=torch.full((n,), 0.08),
+        slip=torch.full((n,), 0.05),
+        work=torch.full((n,), 800.0),
+        dist=torch.full((n,), 10.0),
+        tilt_deg=torch.tensor([5.0, 28.0, 48.0, 24.0, 7.0]),
+        pelvis_ratio=torch.tensor([0.95, 0.80, 0.84, 0.75, 0.96]),
+        ankle_dev=torch.tensor([0.12, 0.20, 0.20, 0.15, 0.82]),
+        duty_l=torch.tensor([0.50, 0.66, 0.45, 0.50, 0.50]),
+        duty_r=torch.tensor([0.50, 0.01, 0.45, 0.45, 0.42]),
+        step_hz=torch.tensor([2.5, 0.12, 2.0, 1.9, 2.2]),
+    )
+    assert out["eval_strict_success"] == 1.0
+    assert abs(out["eval_gait_valid_rate"] - 0.2) < 1e-6
+    assert abs(out["eval_gait_strict_success"] - 0.2) < 1e-6

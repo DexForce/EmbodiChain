@@ -55,7 +55,14 @@ def test_v2_shac_bng_and_hybrid_apg_wire_pr1493_and_pr1492_natively(
 
     # 1) shac_bng runs directly on upstream _TruncatedBPTTCUDAGraphRunner via hooks
     args_bng = parse_args(
-        ["--suite-config", "spec_v2_0", "--algo-config", "shac_bng", "--task", "h1_flat"]
+        [
+            "--suite-config",
+            "spec_v2_0",
+            "--algo-config",
+            "shac_bng",
+            "--task",
+            "h1_flat",
+        ]
     )
     rec_bng = SimpleNamespace(env=env, args=args_bng, controls={}, folder=tmp_path)
     tr_bng = diff_runner._trainer(rec_bng, args_bng.total_steps)
@@ -64,23 +71,35 @@ def test_v2_shac_bng_and_hybrid_apg_wire_pr1493_and_pr1492_natively(
     assert tr_bng.algorithm.cfg.target_critic_alpha == pytest.approx(0.2)
     assert "rng_state" in runner_bng._preserve_rng_keys
 
-    # 2) cg_shac on spec_v2_0 uses native PR #1493 target critic, 0.01 gain, native LR sync
+    # 2) cg_shac on spec_v2_0 wires PR #1493 NorMuon + whitening + adaptive KL + target critic
     args_shac = parse_args(
         ["--suite-config", "spec_v2_0", "--algo-config", "cg_shac", "--task", "h1_flat"]
     )
     rec_shac = SimpleNamespace(env=env, args=args_shac, controls={}, folder=tmp_path)
     tr_shac = diff_runner._trainer(rec_shac, args_shac.total_steps)
     assert type(tr_shac.bptt_strategy) is TruncatedBPTTStrategy
+    assert tr_shac.algorithm.cfg.optimizer.name == "normuon"
+    assert tr_shac.algorithm.cfg.optimizer.kwargs["muon_lr_mult"] == pytest.approx(4.0)
+    assert tr_shac.algorithm.cfg.critic_optimizer.name == "adam"
+    assert tr_shac.algorithm.cfg.input_whitening_interval == 10
+    assert tr_shac.algorithm.cfg.fo_desired_kl == pytest.approx(0.09)
+    assert tr_shac.algorithm.cfg.fo_kl_hard_limit == pytest.approx(0.25)
     assert tr_shac.algorithm.cfg.target_critic_alpha == pytest.approx(0.2)
-    assert tr_shac.algorithm.cfg.schedule_critic_learning_rate is True
-    assert tr_shac.algorithm.lr_scheduler is not None
+    assert tr_shac.algorithm.lr_scheduler is None
     assert "rng_state" in tr_shac.bptt_strategy._cuda_graph_runner._preserve_rng_keys
     w_actor = tr_shac.policy.actor[-1].weight.detach()
     torch.testing.assert_close(w_actor @ w_actor.T, torch.eye(3) * (0.01**2))
 
     # 3) hybrid_apg builds PR #1493 HybridAPGActorCritic with ppo_before_fo=True
     args_hyb = parse_args(
-        ["--suite-config", "spec_v2_0", "--algo-config", "hybrid_apg", "--task", "h1_flat"]
+        [
+            "--suite-config",
+            "spec_v2_0",
+            "--algo-config",
+            "hybrid_apg",
+            "--task",
+            "h1_flat",
+        ]
     )
     rec_hyb = SimpleNamespace(env=env, args=args_hyb, controls={}, folder=tmp_path)
     tr_hyb = diff_runner._trainer(rec_hyb, args_hyb.total_steps)
@@ -95,13 +114,23 @@ def test_contracts_export_and_v2_report_hygiene(tmp_path: Path) -> None:
     """Verify contracts schema, sample SD, explosion tagging, unique IDs, zero NablaPO*."""
     assert classify_method("ppo") == ("model_free", "eager")
     assert classify_method("cg_shac") == ("analytic", "cuda_graph")
-    assert classify_method("cg_shac", graph_chunk_steps=4) == ("analytic", "split_graph")
+    assert classify_method("cg_shac", graph_chunk_steps=4) == (
+        "analytic",
+        "split_graph",
+    )
     assert classify_method("hybrid_apg") == ("hybrid", "cuda_graph")
-    assert is_exploded_run(status="completed", avg_return=-6.5e11, vel_xy_err=4447.0) is True
-    assert is_exploded_run(status="completed", avg_return=18.5, vel_xy_err=0.22) is False
+    assert (
+        is_exploded_run(status="completed", avg_return=-6.5e11, vel_xy_err=4447.0)
+        is True
+    )
+    assert (
+        is_exploded_run(status="completed", avg_return=18.5, vel_xy_err=0.22) is False
+    )
     st = sample_stats([0.6, 0.8, 1.0])
     assert st["mean"] == pytest.approx(0.8)
-    assert st["std"] == pytest.approx(0.2)  # sample SD (ddof=1), not population SD 0.1633
+    assert st["std"] == pytest.approx(
+        0.2
+    )  # sample SD (ddof=1), not population SD 0.1633
 
     root = tmp_path / "runs"
     # Populate synthetic completed runs (including one exploded seed) for h1_rough

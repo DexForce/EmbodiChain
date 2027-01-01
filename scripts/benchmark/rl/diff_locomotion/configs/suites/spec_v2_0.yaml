@@ -2,10 +2,11 @@ name: spec_v2_0
 description: >-
   Benchmark Spec v2.0 (PR #1493 core SDK + PR #1492 bounded natural-gradient
   SHAC + model_based_rl contracts): EmbodiChain-native locomotion matrix across
-  PPO (model-free), CG-SHAC (PR #1493 pure FO with target critic + orthogonal
-  0.01 init + native LR sync + advance_rng), SHAC-BNG (PR #1492 bounded
-  natural-gradient + PR #1493 target critic), and HybridAPG (PR #1493 FO+PPO).
-  Zero external CG-NablaPO* in the default comparison matrix.
+  PPO (model-free), CG-SHAC (PR #1493 pure FO with NorMuon actor optimizer,
+  periodic Cholesky input whitening, annealed adaptive-KL trust region, EMA
+  target critic, orthogonal 0.01 init, and advance_rng), SHAC-BNG (PR #1492
+  bounded natural-gradient + PR #1493 target critic), and HybridAPG (PR #1493
+  FO+PPO). Zero external CG-NablaPO* in the default comparison matrix.
 
 protocol:
   num_envs: 4096
@@ -24,7 +25,7 @@ protocol:
 seeds: [11, 23, 37]
 
 methods:
-  dexsim_core: [ppo, cg_shac, shac_bng, shac_duo, hybrid_apg]
+  dexsim_core: [ppo, cg_shac, shac_bng, hybrid_apg]
 
 tasks:
   batch1_implicit_pd:
@@ -58,6 +59,15 @@ method_overrides:
     target_critic_alpha: 0.2
     schedule_critic_lr: true
     advance_rng: true
+    optimizer: normuon
+    critic_optimizer: adam
+    actor_lr: 0.002
+    critic_lr: 0.005
+    muon_lr_mult: 4.0
+    input_whitening_interval: 10
+    fo_desired_kl: 0.09
+    fo_desired_kl_final: 0.012
+    fo_kl_hard_limit: 0.25
   shac_bng:
     horizon: 16
     target_critic_alpha: 0.2
@@ -67,18 +77,6 @@ method_overrides:
     shac_bng_damping: 0.02
     shac_bng_iterations: 16
     shac_bng_warmup: 20
-  shac_duo:
-    horizon: 16
-    output_gain: 0.01
-    target_critic_alpha: 0.2
-    schedule_critic_lr: true
-    advance_rng: true
-    optimizer: normuon
-    critic_optimizer: adam
-    actor_lr: 0.002
-    critic_lr: 0.005
-    muon_lr_mult: 5.0
-    input_whitening_interval: 10
   hybrid_apg:
     horizon: 16
     output_gain: 0.01

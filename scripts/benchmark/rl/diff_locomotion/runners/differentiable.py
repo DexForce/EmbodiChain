@@ -38,7 +38,6 @@ from embodichain.learning.rl.differentiable_trainer import (
     DifferentiableTrainer,
     DifferentiableTrainerCfg,
 )
-from embodichain.learning.optim.ema import PolicyEMACfg
 from embodichain.learning.rl.utils import LRSchedulerCfg, OptimizerCfg
 
 from ..algorithms.networks import build_loco_actor_critic, build_loco_actor_only
@@ -63,22 +62,14 @@ def _use_native_scheduler(args, variant: dict) -> bool:
     return (
         bool(getattr(args, "schedule_critic_lr", False))
         and bool(args.cosine_lr)
+        and getattr(args, "fo_desired_kl", None) is None
         and _effective_warmup(args, variant) == 0
         and args.method in ("cg_shac", "shac", "shac_bng", "hybrid_apg", "ahac")
     )
 
 
 def _estimate_total_updates(args, num_envs: int, total_steps: int) -> int:
-    h1 = int(args.horizon)
-    h2 = getattr(args, "horizon_stage2", None)
-    sw = int(getattr(args, "horizon_switch_update", 240))
-    if h2 is not None and int(h2) != h1 and sw > 0:
-        steps_p1 = sw * h1 * num_envs
-        if total_steps <= steps_p1:
-            return max(1, math.ceil(total_steps / (h1 * num_envs)))
-        rem = total_steps - steps_p1
-        return sw + max(1, math.ceil(rem / (int(h2) * num_envs)))
-    return max(1, math.ceil(total_steps / (h1 * num_envs)))
+    return max(1, math.ceil(total_steps / (int(args.horizon) * num_envs)))
 
 
 def _optimizer_cfg(name: str, lr: float, *, muon_lr_mult: float = 1.0) -> OptimizerCfg:
@@ -171,16 +162,6 @@ def _trainer(record: RunRecorder, total_steps: int) -> DifferentiableTrainer:
             if args.method == "hybrid_apg"
             else float(args.shac_init_std)
         )
-        z2_sym = None
-        if bool(getattr(args, "z2_symmetry", False)) and hasattr(env, "joint_names"):
-            from ..envs.symmetry import build_loco_z2_symmetry
-
-            hgrid = (
-                tuple(env.spec.height_scan_grid)
-                if getattr(env, "is_rough", False)
-                else None
-            )
-            z2_sym = build_loco_z2_symmetry(env.joint_names, height_scan_grid=hgrid)
         policy = build_loco_actor_critic(
             env.obs_dim,
             env.action_dim,
@@ -190,13 +171,6 @@ def _trainer(record: RunRecorder, total_steps: int) -> DifferentiableTrainer:
             actor_obs_norm=False,
             critic_obs_norm=False,
             output_gain=output_gain,
-            distributional_critic=bool(getattr(args, "distributional_critic", False)),
-            critic_num_ensembles=int(getattr(args, "critic_num_ensembles", 2)),
-            critic_num_bins=int(getattr(args, "critic_num_bins", 32)),
-            critic_v_min=float(getattr(args, "critic_v_min", -4.0)),
-            critic_v_max=float(getattr(args, "critic_v_max", 20.0)),
-            critic_use_symlog=bool(getattr(args, "critic_symlog", False)),
-            z2_symmetry=z2_sym,
         )
         if (
             "target_critic_alpha" not in sdk_settings
@@ -209,8 +183,6 @@ def _trainer(record: RunRecorder, total_steps: int) -> DifferentiableTrainer:
             sdk_settings["fo_desired_kl"] = float(args.fo_desired_kl)
         if getattr(args, "fo_kl_hard_limit", None) is not None:
             sdk_settings["fo_kl_hard_limit"] = float(args.fo_kl_hard_limit)
-        if int(getattr(args, "critic_replay_windows", 1)) > 1:
-            sdk_settings["critic_replay_windows"] = int(args.critic_replay_windows)
         if int(getattr(args, "input_whitening_interval", 0)) > 0:
             sdk_settings["input_whitening_interval"] = int(
                 args.input_whitening_interval
@@ -283,25 +255,6 @@ def _trainer(record: RunRecorder, total_steps: int) -> DifferentiableTrainer:
         else:
             raise ValueError(f"Unsupported method: {args.method!r}")
 
-    h2 = getattr(args, "horizon_stage2", None)
-    seg_schedule: tuple[tuple[int, int], ...] = (
-        ((int(getattr(args, "horizon_switch_update", 240)), int(h2)),)
-        if h2 is not None and int(h2) != seg_len
-        else ()
-    )
-    policy_ema_cfg = (
-        PolicyEMACfg(
-            enabled=True,
-            tau_start=float(getattr(args, "policy_ema_tau_start", 0.25)),
-            tau_mid=float(getattr(args, "policy_ema_tau_mid", 0.04)),
-            tau_end=float(getattr(args, "policy_ema_tau_end", 0.015)),
-            mid_update=max(1, int(est_upds * 0.25)),
-            end_update=max(2, int(est_upds * 0.80)),
-        )
-        if bool(getattr(args, "policy_ema", False))
-        else None
-    )
-
     trainer_cfg = DifferentiableTrainerCfg(
         segment_length=seg_len,
         update_horizon=upd_horizon,
@@ -315,9 +268,6 @@ def _trainer(record: RunRecorder, total_steps: int) -> DifferentiableTrainer:
         ),
         normalize_observations=True,
         rollout_seed=rollout_seed,
-        policy_ema=policy_ema_cfg,
-        segment_length_schedule=seg_schedule,
-        policy_amp_dtype=getattr(args, "policy_amp_dtype", None),
         use_wandb=False,
     )
     trainer = DifferentiableTrainer(
@@ -368,7 +318,9 @@ def train_differentiable(
     use_native_sched = _use_native_scheduler(args, variant)
     actor_sched = (
         make_schedule(algo.optimizer, est_upds, 0.08, warmup)
-        if args.cosine_lr and not use_native_sched
+        if args.cosine_lr
+        and not use_native_sched
+        and getattr(args, "fo_desired_kl", None) is None
         else None
     )
     critic_sched = (
@@ -377,7 +329,15 @@ def train_differentiable(
         else None
     )
 
+    fo_kl_start = getattr(args, "fo_desired_kl", None)
+    fo_kl_end = getattr(args, "fo_desired_kl_final", None)
     while trainer.global_step < total_steps:
+        if fo_kl_start is not None and fo_kl_end is not None:
+            frac = min(1.0, float(trainer.num_updates) / max(1.0, float(est_upds)))
+            cur_kl = float(fo_kl_end) + 0.5 * (
+                float(fo_kl_start) - float(fo_kl_end)
+            ) * (1.0 + math.cos(math.pi * frac))
+            algo.cfg.fo_desired_kl = cur_kl
         train_m = trainer.update_once()
         env_steps = trainer.global_step
         upd = trainer.num_updates
@@ -416,6 +376,12 @@ def train_differentiable(
                     "adjoint_clipped_frac": float(
                         train_m.get("action_adjoint_clipped_fraction", 0.0)
                     ),
+                    "fo_kl": float(train_m.get("fo_kl", 0.0)),
+                    "fo_kl_backtrack_scale": float(
+                        train_m.get("fo_kl_backtrack_scale", 1.0)
+                    ),
+                    "fo_kl_rejected": float(train_m.get("fo_kl_rejected", 0.0)),
+                    "actor_lr": float(algo.optimizer.param_groups[0]["lr"]),
                 },
             )
             next_eval += eval_interval

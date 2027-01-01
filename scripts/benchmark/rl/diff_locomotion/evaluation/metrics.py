@@ -54,6 +54,12 @@ def _score_scenes(
     dist: torch.Tensor,
     contact_slip: torch.Tensor | None = None,
     stumble: torch.Tensor | None = None,
+    tilt_deg: torch.Tensor | None = None,
+    pelvis_ratio: torch.Tensor | None = None,
+    ankle_dev: torch.Tensor | None = None,
+    duty_l: torch.Tensor | None = None,
+    duty_r: torch.Tensor | None = None,
+    step_hz: torch.Tensor | None = None,
     tlevel: torch.Tensor | None = None,
     levels: int = 0,
     include_level_totals: bool = False,
@@ -103,6 +109,34 @@ def _score_scenes(
         out["eval_contact_slip_mps"] = float(contact_slip.mean().item())
     if stumble is not None:
         out["eval_stumbling_rate"] = float(stumble.mean().item())
+    if tilt_deg is not None and pelvis_ratio is not None:
+        is_biped = spec.rewards.feet_air_time_mode == "biped"
+        min_pelvis_ratio = 0.86 if is_biped else 0.65
+        max_tilt_deg = 15.0 if is_biped else 20.0
+        gait_valid = (tilt_deg < max_tilt_deg) & (pelvis_ratio > min_pelvis_ratio)
+        if is_biped:
+            if ankle_dev is not None:
+                gait_valid = gait_valid & (ankle_dev < 0.45)
+            if duty_l is not None and duty_r is not None:
+                duty_asym = (duty_l - duty_r).abs()
+                min_duty = torch.minimum(duty_l, duty_r)
+                # Only require alternating stepping on moving scenes (dist > 0.5 m).
+                alt_ok = (~moving) | ((duty_asym < 0.25) & (min_duty > 0.15))
+                if step_hz is not None:
+                    alt_ok = alt_ok & ((~moving) | (step_hz > 0.8))
+                gait_valid = gait_valid & alt_ok
+                out["eval_foot_duty_asym"] = float(duty_asym.mean().item())
+                out["eval_foot_min_duty"] = float(min_duty.mean().item())
+            if step_hz is not None:
+                out["eval_step_hz"] = float(step_hz.mean().item())
+        out["eval_mean_tilt_deg"] = float(tilt_deg.mean().item())
+        out["eval_mean_pelvis_ratio"] = float(pelvis_ratio.mean().item())
+        if ankle_dev is not None:
+            out["eval_mean_ankle_dev_rad"] = float(ankle_dev.mean().item())
+        out["eval_gait_valid_rate"] = float(gait_valid.float().mean().item())
+        out["eval_gait_strict_success"] = float(
+            (strict_succ & gait_valid).float().mean().item()
+        )
     if tlevel is not None and levels > 0:
         max_lvl_any = -1
         max_lvl_contig = -1

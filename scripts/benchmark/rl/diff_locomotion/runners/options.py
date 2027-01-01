@@ -163,11 +163,12 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--critic-clip-coef", type=float, default=None)
     p.add_argument("--schedule-critic-lr", action="store_true", default=False)
     p.add_argument("--fo-desired-kl", type=float, default=None)
+    p.add_argument("--fo-desired-kl-final", type=float, default=None)
     p.add_argument("--fo-kl-hard-limit", type=float, default=None)
     p.add_argument("--graph-chunk-steps", type=int, default=None)
     p.add_argument("--action-adjoint-clip-quantile", type=float, default=None)
     p.add_argument("--advance-rng", action="store_true", default=False)
-    # P0/P1 pure analytic gradient upgrades (NorMuon, Twin HL-Gauss, Policy EMA, H-switch, AMP, Z2, Policy-only barrier, Failure pool)
+    # PR #1493 NorMuon optimizer and periodic Cholesky input whitening
     p.add_argument(
         "--optimizer",
         choices=["adam", "adamw", "normuon"],
@@ -180,27 +181,6 @@ def build_parser() -> argparse.ArgumentParser:
     )
     p.add_argument("--muon-lr-mult", type=float, default=1.0)
     p.add_argument("--input-whitening-interval", type=int, default=0)
-    p.add_argument("--distributional-critic", action="store_true", default=False)
-    p.add_argument("--critic-num-ensembles", type=int, default=2)
-    p.add_argument("--critic-num-bins", type=int, default=32)
-    p.add_argument("--critic-v-min", type=float, default=-4.0)
-    p.add_argument("--critic-v-max", type=float, default=20.0)
-    p.add_argument("--critic-symlog", action="store_true", default=False)
-    p.add_argument("--critic-replay-windows", type=int, default=1)
-    p.add_argument("--policy-ema", action="store_true", default=False)
-    p.add_argument("--policy-ema-tau-start", type=float, default=0.25)
-    p.add_argument("--policy-ema-tau-mid", type=float, default=0.04)
-    p.add_argument("--policy-ema-tau-end", type=float, default=0.015)
-    p.add_argument("--horizon-stage2", type=int, default=None)
-    p.add_argument("--horizon-switch-update", type=int, default=240)
-    p.add_argument(
-        "--policy-amp-dtype",
-        choices=["bfloat16", "float16"],
-        default=None,
-    )
-    p.add_argument("--policy-only-barrier", action="store_true", default=False)
-    p.add_argument("--failure-branch-prob", type=float, default=0.0)
-    p.add_argument("--z2-symmetry", action="store_true", default=False)
     # PR #1492 bounded natural-gradient SHAC (shac_bng) controls
     p.add_argument("--shac-bng-limit", type=float, default=0.02)
     p.add_argument("--shac-bng-relative-clip", type=float, default=3.0)

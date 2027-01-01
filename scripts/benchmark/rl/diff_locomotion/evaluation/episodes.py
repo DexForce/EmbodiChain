@@ -42,8 +42,9 @@ class _SceneBatch:
         self.action_clip = float(env.spec.action_clip)
         self.zero = torch.zeros(self.num_envs, device=self.device)
         self.totals = torch.zeros(
-            9, self.num_envs, device=self.device, dtype=torch.float32
+            15, self.num_envs, device=self.device, dtype=torch.float32
         )
+        self.has_gait_telemetry = False
         self.alive = torch.ones(self.num_envs, device=self.device, dtype=torch.bool)
         self.index = 0
 
@@ -70,6 +71,8 @@ class _SceneBatch:
         # Apply the mask before retiring rows. The terminal step counts, while
         # NaN or infinite readings from an unstable scene contribute zero.
         slip = info["foot_slip_speed"]
+        if "tilt_deg" in info:
+            self.has_gait_telemetry = True
         readings = torch.stack(
             (
                 info.get("isaac_raw_reward", reward),
@@ -81,6 +84,12 @@ class _SceneBatch:
                 info["step_dist"],
                 info.get("stumbling", self.zero),
                 failed,
+                info.get("tilt_deg", self.zero),
+                info.get("pelvis_height_ratio", self.zero),
+                info.get("ankle_dev_rad", self.zero),
+                info.get("foot_contact_l", self.zero),
+                info.get("foot_contact_r", self.zero),
+                info.get("foot_touchdown_l", self.zero),
             )
         )
         readings.nan_to_num_(nan=0.0, posinf=0.0, neginf=0.0)
@@ -132,8 +141,24 @@ class _SceneBatch:
             on_scored_episode=record,
         )
         ret, steps = torch.tensor(records, dtype=torch.float32).unbind(dim=1)
-        raw, xy, yaw, slip, contact, work, dist, stumble, failed = self.totals
-        denom = steps.to(self.device)
+        (
+            raw,
+            xy,
+            yaw,
+            slip,
+            contact,
+            work,
+            dist,
+            stumble,
+            failed,
+            tilt_deg,
+            pelvis_ratio,
+            ankle_dev,
+            foot_c_l,
+            foot_c_r,
+            foot_td_l,
+        ) = self.totals
+        denom = steps.to(self.device).clamp_min(1.0)
         result = dict(
             ret=ret,
             raw_ret=raw,
@@ -146,6 +171,15 @@ class _SceneBatch:
             work=work,
             dist=dist,
         )
+        if self.has_gait_telemetry:
+            result.update(
+                tilt_deg=tilt_deg / denom,
+                pelvis_ratio=pelvis_ratio / denom,
+                ankle_dev=ankle_dev / denom,
+                duty_l=foot_c_l / denom,
+                duty_r=foot_c_r / denom,
+                step_hz=foot_td_l / (denom * float(self.env.step_dt)),
+            )
         if self.rough:
             result.update(stumble=stumble / denom, tlevel=self.levels)
         return {name: value.cpu() for name, value in result.items()}

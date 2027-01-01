@@ -84,16 +84,8 @@ def build_loco_actor_critic(
     actor_obs_norm: bool = True,
     critic_obs_norm: bool = True,
     output_gain: float | None = None,
-    distributional_critic: bool = False,
-    critic_num_ensembles: int = 2,
-    critic_num_bins: int = 32,
-    critic_v_min: float = -4.0,
-    critic_v_max: float = 20.0,
-    critic_use_symlog: bool = False,
-    critic_layer_norm: bool = True,
-    z2_symmetry: tuple[list[int], list[float], list[int], list[float]] | None = None,
 ) -> ActorCritic:
-    """Build independent Gaussian actor and scalar or distributional twin critic.
+    """Build independent Gaussian actor and scalar critic networks.
 
     Args:
         obs_dim: Number of observation features.
@@ -105,15 +97,6 @@ def build_loco_actor_critic(
         critic_obs_norm: Normalize observations inside the critic.
         output_gain: Optional common gain for the actor and critic output layers.
             The historical gains are 0.05 for the actor and 1.0 for the critic.
-        distributional_critic: Use :class:`DistributionalTwinCritic` (HL-Gauss).
-        critic_num_ensembles: Number of independent critic heads when distributional.
-        critic_num_bins: Number of categorical HL-Gauss value bins.
-        critic_v_min: Lower bound of value support.
-        critic_v_max: Upper bound of value support.
-        critic_use_symlog: Use symlog/symexp value transform in HL-Gauss.
-        critic_layer_norm: Use LayerNorm inside distributional critic trunks.
-        z2_symmetry: Optional ``(obs_perm, obs_sign, act_perm, act_sign)`` for
-            exact left-right equivariant actor wrapping via :class:`Z2SymmetricWrapper`.
 
     Returns:
         An EmbodiChain actor-critic policy.
@@ -123,33 +106,8 @@ def build_loco_actor_critic(
     actor_gain, critic_gain = (
         (0.05, 1.0) if output_gain is None else (output_gain, output_gain)
     )
-    actor: nn.Module = build_loco_mlp(obs_dim, act_dim, hidden, last_scale=actor_gain)
-    if z2_symmetry is not None:
-        from embodichain.learning.models.symmetric_mlp import Z2SymmetricWrapper
-
-        obs_perm, obs_sign, act_perm, act_sign = z2_symmetry
-        actor = Z2SymmetricWrapper(actor, obs_perm, obs_sign, act_perm, act_sign)
-
-    if distributional_critic:
-        from embodichain.learning.models.distributional_critic import (
-            DistributionalTwinCritic,
-        )
-
-        critic: nn.Module = DistributionalTwinCritic(
-            obs_dim,
-            hidden,
-            num_critics=critic_num_ensembles,
-            num_bins=critic_num_bins,
-            v_min=critic_v_min,
-            v_max=critic_v_max,
-            use_symlog=critic_use_symlog,
-            activation="elu",
-            use_layer_norm=critic_layer_norm,
-            orthogonal_init=True,
-        )
-    else:
-        critic = build_loco_mlp(obs_dim, 1, hidden, last_scale=critic_gain)
-
+    actor = build_loco_mlp(obs_dim, act_dim, hidden, last_scale=actor_gain)
+    critic = build_loco_mlp(obs_dim, 1, hidden, last_scale=critic_gain)
     return ActorCritic(
         obs_dim=obs_dim,
         action_dim=act_dim,

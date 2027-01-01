@@ -1,10 +1,10 @@
 # One named comparison per report view. The independent training unit
 # is (suite, task, seed, physical variant). Views may reuse the same run.
-# EmbodiChain-native Spec v2.0 comparisons (PR #1493 + PR #1492 + P0/P1 pure-FO, zero NablaPO*).
-v2_native: {suite: spec_v2_0, tasks: [go2_flat_implicit, go2_rough_implicit, cassie_flat, h1_flat, h1_rough, g1_37dof_flat, g1_37dof_rough, go2_flat, go2_rough, go1_flat_actnet, anymal_d_flat, spot_flat], arms: [ppo, cg_shac, shac_bng, shac_duo, hybrid_apg]}
-v2_batch1: {suite: spec_v2_0, tasks: batch1_implicit_pd, arms: [ppo, cg_shac, shac_bng, shac_duo, hybrid_apg]}
-v2_batch2: {suite: spec_v2_0, tasks: batch2_explicit_actuators, arms: [ppo, cg_shac, shac_bng, shac_duo, hybrid_apg]}
-v2_local6: {suite: spec_v2_0, tasks: local_ready_6, arms: [ppo, cg_shac, shac_bng, shac_duo, hybrid_apg]}
+# EmbodiChain-native Spec v2.0 comparisons (PR #1493 + PR #1492, zero NablaPO*).
+v2_native: {suite: spec_v2_0, tasks: [go2_flat_implicit, go2_rough_implicit, cassie_flat, h1_flat, h1_rough, g1_37dof_flat, g1_37dof_rough, go2_flat, go2_rough, go1_flat_actnet, anymal_d_flat, spot_flat], arms: [ppo, cg_shac, shac_bng, hybrid_apg]}
+v2_batch1: {suite: spec_v2_0, tasks: batch1_implicit_pd, arms: [ppo, cg_shac, shac_bng, hybrid_apg]}
+v2_batch2: {suite: spec_v2_0, tasks: batch2_explicit_actuators, arms: [ppo, cg_shac, shac_bng, hybrid_apg]}
+v2_local6: {suite: spec_v2_0, tasks: local_ready_6, arms: [ppo, cg_shac, shac_bng, hybrid_apg]}
 
 # Historical Spec v1.0/v1.1 archival comparisons.
 # "scaled" and "tuned" apply Go2 adjustments only to the two implicit tasks.

@@ -243,6 +243,10 @@ class LocoTaskSpec:
     smooth_v2_lin_vel_weight: float = 1.5
     smooth_v2_ang_vel_weight: float = 1.0
     smooth_v2_charb_delta: float = 0.25
+    # Differentiable bipedal alternation / anti-hopping shaping (0.0 => disabled)
+    smooth_biped_duty_sym_weight: float = 0.0
+    smooth_biped_min_duty_weight: float = 0.0
+    smooth_biped_contact_ema_beta: float = 0.04
 
     def resolved_asset_path(self) -> str:
         return resolve_asset_path(self.asset_relpath)
