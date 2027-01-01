@@ -5,6 +5,7 @@ v2_native: {suite: spec_v2_0, tasks: [go2_flat_implicit, go2_rough_implicit, cas
 v2_batch1: {suite: spec_v2_0, tasks: batch1_implicit_pd, arms: [ppo, cg_shac, shac_bng, hybrid_apg]}
 v2_batch2: {suite: spec_v2_0, tasks: batch2_explicit_actuators, arms: [ppo, cg_shac, shac_bng, hybrid_apg]}
 v2_local6: {suite: spec_v2_0, tasks: local_ready_6, arms: [ppo, cg_shac, shac_bng, hybrid_apg]}
+v2_local8: {suite: spec_v2_0, tasks: local_ready_8, arms: [ppo, cg_shac, shac_bng, hybrid_apg]}
 
 # Historical Spec v1.0/v1.1 archival comparisons.
 # "scaled" and "tuned" apply Go2 adjustments only to the two implicit tasks.

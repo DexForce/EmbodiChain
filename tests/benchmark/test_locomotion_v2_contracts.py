@@ -236,3 +236,31 @@ def test_contracts_export_and_v2_report_hygiene(tmp_path: Path) -> None:
     # No internal worktree/legacy path leaks
     for leaked in ("aligned/", "source/v4", "v4d1", ":8089", "train_bench.py"):
         assert leaked not in html_text and leaked not in md_text
+
+
+def test_v2_local8_includes_g1_29dof_in_batch1(tmp_path: Path) -> None:
+    """Verify v2_local8 expands all 8 built-in tasks and maps G1-29DoF to Batch 1."""
+    from scripts.benchmark.rl.diff_locomotion.experiments.plan import comparison
+
+    trials = comparison("v2_local8", seed=11, arms=["ppo", "cg_shac"])
+    tasks = {t for (t, _, _) in trials}
+    assert tasks == {
+        "go2_flat_implicit",
+        "go2_rough_implicit",
+        "h1_flat",
+        "h1_rough",
+        "g1_29dof_flat",
+        "g1_29dof_rough",
+        "go2_flat",
+        "go2_rough",
+    }
+    res_path, _ = export_study_to_contracts(
+        study="v2_local8",
+        root=tmp_path,
+        out_dir=tmp_path / "report",
+        seeds=[11],
+        arms=["ppo", "cg_shac"],
+    )
+    payload = json.loads(res_path.read_text(encoding="utf-8"))
+    assert payload["metadata"]["task_batches"]["g1_29dof_flat"] == "batch1_implicit_pd"
+    assert payload["metadata"]["task_batches"]["g1_29dof_rough"] == "batch1_implicit_pd"

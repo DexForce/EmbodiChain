@@ -49,6 +49,15 @@ tasks:
     - h1_rough
     - go2_flat
     - go2_rough
+  local_ready_8:
+    - go2_flat_implicit
+    - go2_rough_implicit
+    - h1_flat
+    - h1_rough
+    - g1_29dof_flat
+    - g1_29dof_rough
+    - go2_flat
+    - go2_rough
 
 # Exact per-method CLI overrides recorded in Spec v2.0 runs
 method_overrides:

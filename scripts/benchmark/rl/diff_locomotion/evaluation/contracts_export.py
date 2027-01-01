@@ -544,7 +544,10 @@ def export_study_to_contracts(
         curve_records.append(curve)
 
     aggregates = _build_aggregates(run_records)
-    batch1 = set(suite_cfg.get("tasks", {}).get("batch1_implicit_pd", ()))
+    batch1 = set(suite_cfg.get("tasks", {}).get("batch1_implicit_pd", ())) | {
+        "g1_29dof_flat",
+        "g1_29dof_rough",
+    }
     batch2 = set(suite_cfg.get("tasks", {}).get("batch2_explicit_actuators", ()))
     task_batches = {
         t: (

@@ -1,7 +1,7 @@
 # Differentiable locomotion benchmark
 
 This package runs velocity tracking on seven implicit-PD tasks and five explicit-actuator tasks.
-**Spec v2.0** (the current default comparison, `v2_native` / `v2_local6`) runs purely on
+**Spec v2.0** (the current default comparison, `v2_native` / `v2_local8` / `v2_local6`) runs purely on
 EmbodiChain-native algorithms consolidated in PR `#1493` and PR `#1492`:
 `ppo` (model-free baseline), `cg_shac` (`APGActorCritic` with `Muon` actor optimizer, periodic Cholesky input whitening, annealed adaptive-KL trust region, EMA target critic, `0.01` orthogonal output init, and `preserve_rng_keys`),
 `shac_bng` (bounded damped natural-gradient SHAC via `_observe_action` hook + EMA target critic),

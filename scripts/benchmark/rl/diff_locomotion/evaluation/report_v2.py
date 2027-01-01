@@ -559,6 +559,22 @@ def render_html_report(
             + "</section>"
         )
 
+    inline_curves_js = (
+        json.dumps(inline_curves, separators=(",", ":"), ensure_ascii=False).replace(
+            "</", "<\\/"
+        )
+        if inline_curves is not None
+        else "null"
+    )
+    inline_videos_js = json.dumps(
+        {
+            v["video_rel"]: v["video_b64"]
+            for v in (video_entries or [])
+            if v.get("video_b64")
+        },
+        separators=(",", ":"),
+    )
+
     return f"""<!DOCTYPE html>
 <html lang="zh-CN">
 <head>
@@ -669,8 +685,8 @@ def render_html_report(
     {video_section_html}
   </main>
   <script>
-    const INLINE_CURVES = {json.dumps(inline_curves, separators=(",", ":"), ensure_ascii=False).replace("</", "<\\/") if inline_curves is not None else "null"};
-    const INLINE_VIDEOS = {json.dumps({v["video_rel"]: v["video_b64"] for v in (video_entries or []) if v.get("video_b64")}, separators=(",", ":"))};
+    const INLINE_CURVES = {inline_curves_js};
+    const INLINE_VIDEOS = {inline_videos_js};
     const COLORS = {{ ppo: "#8b949e", cg_shac: "#58a6ff", shac_bng: "#3fb950", hybrid_apg: "#d2a8ff" }};
     async function boot() {{
       const svg = document.getElementById("learning-curve-svg");
