@@ -12,7 +12,7 @@ Benchmark-specific tasks live inside `tasks/` (registered on demand and via `emb
 | `locomotion` | `DiffQuadrupedTrack-v1` (`official_task`), `DiffAnt-v1`, `DiffHumanoid-v1` | mixed |
 | `articulated_manipulation` | `DiffOpenArmDrawer-v1`, `DiffFrankaDrawer-v1`, `DiffSo101Keyboard-v1` | `benchmark` |
 | `free_object_manipulation` | `ForceSlide-v1` (`official_task`), `DiffDexInHandCube-v1`, `DiffBimanualFlip-v1`, `DiffAllegroReorient-v1`, `DiffShadowReorient-v1`, `DiffShadowReorientCamera-v1`, `DiffShadowHandover-v1`, `DiffKukaAllegroLift-v1`, `DiffKukaAllegroLiftCamera-v1`, `DiffKukaAllegroReorient-v1`, `DiffKukaAllegroReorientCamera-v1`, `DiffOpenarm-v1`, `DiffSheet-v1`, `DiffCube-v1` | mixed |
-| `assembly` | `DiffPegInsert-v1`, `DiffGear-v1`, `DiffUr10e85-v1`, `DiffUr10e140-v1`, `DiffRizon4s-v1`, `DiffForgePin-v1`, `DiffAutomate-v1`, `DiffDisassemble-v1` | `benchmark` |
+| `assembly` | `DiffPegInsert-v1`, `DiffGear-v1`, `DiffUr10e85-v1`, `DiffUr10e140-v1`, `DiffRizon4s-v1`, `DiffForgePin-v1`, `DiffAutomate-v1`, `DiffDisassemble-v1`, `DiffPin-v1`, `DiffNut-v1`, `DiffForgeNut-v1`, `DiffNist-v1`, `DiffForgeGear-v1` | `benchmark` |
 
 ## Built-in Suite Tiers (`dynamics` Track)
 
@@ -20,7 +20,7 @@ Benchmark-specific tasks live inside `tasks/` (registered on demand and via `emb
 - `dynamics_standard`: standard PR comparison suite (`256` held-out episodes, `eval_seed=777`, gradient audit + throughput + robustness enabled).
 - `dynamics_full`: publication / release suite (`3` seeds `[11, 23, 37]`, `256` held-out episodes, all 7 metric categories enabled).
 - `dynamics_isaaclab`: complete 20-task Isaac Lab differentiable physics port suite (including closed-loop four-bar swing-up), with pure-FO `shac` / `apg` recipes separated from `hybrid` (`agents/hybrid.yaml`) and opt-in dense shaping variants (`env.dense.yaml`).
-- `manipulation` covers ten rigid assembly and lifting tasks with paired evaluation streams.
+- `manipulation` covers fifteen rigid assembly and lifting tasks with paired evaluation streams.
 
 ## Quick Start
 
@@ -49,8 +49,8 @@ and agent recipes as `embodichain train-rl`. Each default method (`apg`, `shac`,
 for adaptive truncation. The `shac` and `shac_eager` methods share the SHAC
 recipe. The former runs with CUDA graphs and the latter runs eagerly.
 
-The lift tasks and FORGE pin use assets bundled in the extension. The gear and
-AutoMate tasks also need licensed, preprocessed contact packs. Install each
+The lift and pin tasks use assets bundled in the extension. The gear, nut,
+NIST and AutoMate tasks also need licensed, preprocessed contact packs. Install each
 pack once per user from the matching local CAD directory. The installer checks
 every file against [the manifest](tasks/assembly/contact_manifest.json) and
 stores verified files under `~/.cache/embodichain/model_based_rl/assembly/v1`.
@@ -64,6 +64,8 @@ with the same root. Set `CONTACT` to its `contact/` directory.
 installer=embodichain.extensions.benchmarks.model_based_rl.tasks.assembly._contact_assets
 python -m "$installer" --source "$CONTACT" --family gear
 python -m "$installer" --source "$CONTACT" --family automate
+python -m "$installer" --source "$CONTACT" --family nut
+python -m "$installer" --source "$CONTACT" --family nist
 
 embodichain benchmark model-based-rl validate --suite manipulation
 embodichain benchmark model-based-rl run --suite manipulation --tasks gear --methods shac shac_eager --output outputs/gear
@@ -111,6 +113,19 @@ with the full task difficulty on environments with a training curriculum.
 | `automate`, `disassemble` | 2100122 | Sustained assembly or disassembly through the final step |
 | `openarm`, `sheet` | 810036 | Opposing grasp, lift and target conditions throughout the final 25 or 15 steps, respectively |
 | `cube` | 1500128 | Any valid hit during the episode |
+| `pin` | 2600122 | Shaft base inside the Factory tolerance at step 149 of 150 |
+| `nut` | 2100122 | Final eight steps of seated engagement |
+| `forge_nut` | 2600122 | Factory alignment and yaw at step 449, with extended hold reported separately |
+| `nist` | 810036 | Final eight steps of seated engagement across all 12 part types |
+| `forge_gear` | 1400127 | Load-limited hold through step 250 followed by 100 steps of released seating |
+
+The pin task randomizes sliding friction during training and evaluates at
+nominal friction. A lip contact estimate uses the location and normal of the
+contact point. It does not enter the Factory criterion. FORGE gear integrates
+at 1 ms throughout. Training includes the first 100 ms of opening. Evaluation
+checks the full second of release, including finger separation, load support,
+alignment and stability. The legacy example's finer opening substeps are not
+part of this solver configuration.
 
 The primary rate uses the terminal `info["success"]` flag for each scored
 episode. The strict rate checks the registered criterion on the corresponding

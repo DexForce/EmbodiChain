@@ -1,6 +1,11 @@
 # Rigid manipulation comparison
 
-Use the scripts in this checkout for a fresh run. Historical results and the
+For the current 15 rigid tasks use the [Gym manipulation suite](../../../extensions/src/embodichain/extensions/benchmarks/model_based_rl/README.md#rigid-manipulation).
+It runs APG, SHAC and PPO through the standard trainer. The examples below
+retain the older research protocols for archived runs and Isaac Lab comparisons.
+Their solver overlays and checkpoints are specific to those protocols.
+
+Historical results and the
 older in-engine PPO runs remain separate in [REPRODUCE.md](REPRODUCE.md).
 Training uses seed 11 and starts from scratch. Each task and method has a
 budget of 4,718,592 transitions, the first multiple of 98,304 and 524,288

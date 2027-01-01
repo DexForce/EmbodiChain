@@ -74,6 +74,8 @@ class DiffForgePinEnv(DifferentiableEnv):
     eight control steps. The safe score also checks every 2 kHz force sample.
     """
 
+    _reference_folder = "diff_forge_pin"
+    _obs_width = 44
     _supports_replay = True
     _interval_control = True
 
@@ -105,7 +107,7 @@ class DiffForgePinEnv(DifferentiableEnv):
         self.active_joint_ids = list(range(self.robot.dof))
         self.single_action_space = gym.spaces.Box(-1.0, 1.0, (4,), dtype=np.float32)
         self.single_observation_space = gym.spaces.Box(
-            -np.inf, np.inf, (44,), dtype=np.float32
+            -np.inf, np.inf, (self._obs_width,), dtype=np.float32
         )
         return self.robot
 
@@ -116,7 +118,7 @@ class DiffForgePinEnv(DifferentiableEnv):
         self._pin_q, self._pin_v, _ = view.free_joint_addresses()
         self._origin = view.world_origins()
         with np.load(
-            _CONFIG / "diff_forge_pin" / "reference.npz", allow_pickle=False
+            _CONFIG / self._reference_folder / "reference.npz", allow_pickle=False
         ) as pack:
             arrays = {
                 k: torch.as_tensor(pack[k], device=self.device, dtype=torch.float32)

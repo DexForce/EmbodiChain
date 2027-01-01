@@ -881,6 +881,11 @@ def test_manipulation_budget_streams_and_criteria() -> None:
         "cube": 1500128,
         "openarm": 810036,
         "sheet": 810036,
+        "pin": 2600122,
+        "nut": 2100122,
+        "forge_nut": 2600122,
+        "nist": 810036,
+        "forge_gear": 1400127,
     }
     assert suite.val_seed == 610034
     assert tasks["cube"].val_seed == 1500100

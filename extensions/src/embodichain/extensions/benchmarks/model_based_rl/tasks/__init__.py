@@ -53,6 +53,11 @@ _TASK_MODULES: tuple[str, ...] = (
     "embodichain.extensions.benchmarks.model_based_rl.tasks.free_object_manipulation.diff_kuka_allegro_reorient",
     "embodichain.extensions.benchmarks.model_based_rl.tasks.free_object_manipulation.diff_kuka_allegro_reorient_camera",
     # assembly
+    "embodichain.extensions.benchmarks.model_based_rl.tasks.assembly.diff_nist",
+    "embodichain.extensions.benchmarks.model_based_rl.tasks.assembly.diff_nut",
+    "embodichain.extensions.benchmarks.model_based_rl.tasks.assembly.diff_forge_gear",
+    "embodichain.extensions.benchmarks.model_based_rl.tasks.assembly.diff_forge_nut",
+    "embodichain.extensions.benchmarks.model_based_rl.tasks.assembly.diff_pin",
     "embodichain.extensions.benchmarks.model_based_rl.tasks.assembly.diff_forge_pin",
     "embodichain.extensions.benchmarks.model_based_rl.tasks.assembly.diff_disassemble",
     "embodichain.extensions.benchmarks.model_based_rl.tasks.assembly.diff_automate",

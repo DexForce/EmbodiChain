@@ -132,3 +132,63 @@ tasks:
     primary_criterion: &cube_lift {name: cube_lift, kind: first_hit, metric_key: hit}
     strict_criterion: *cube_lift
     isaac_reference_id: IsaacContrib-Lift-Cube-Franka
+  pin:
+    env_id: DiffPin-v1
+    family: assembly
+    track: dynamics
+    ownership: benchmark
+    config_dir: tasks/configs/assembly/diff_pin
+    algorithms: *methods
+    eval_seed: 2600122
+    primary_criterion: &factory_timeout_149 {name: factory_timeout_149, kind: final_step}
+    strict_criterion: *factory_timeout_149
+    specialist_metrics: [reference_final, coverage, pad_wall]
+    isaac_reference_id: IsaacContrib-Factory-PegInsert-Direct
+  nut:
+    env_id: DiffNut-v1
+    family: assembly
+    track: dynamics
+    ownership: benchmark
+    config_dir: tasks/configs/assembly/diff_nut
+    algorithms: *methods
+    eval_seed: 2100122
+    primary_criterion: &nut_seated {name: nut_seated, kind: final_step}
+    strict_criterion: *nut_seated
+    specialist_metrics: [reference_ever, reference_final]
+    isaac_reference_id: IsaacContrib-Factory-NutThread-Direct
+  forge_nut:
+    env_id: DiffForgeNut-v1
+    family: assembly
+    track: dynamics
+    ownership: benchmark
+    config_dir: tasks/configs/assembly/diff_forge_nut
+    algorithms: *methods
+    eval_seed: 2600122
+    primary_criterion: &factory_timeout_449 {name: factory_timeout_449, kind: final_step}
+    strict_criterion: *factory_timeout_449
+    specialist_metrics: [reference_nominal, both_endpoints_safe]
+    isaac_reference_id: IsaacContrib-Forge-NutThread-Direct
+  nist:
+    env_id: DiffNist-v1
+    family: assembly
+    track: dynamics
+    ownership: benchmark
+    config_dir: tasks/configs/assembly/diff_nist
+    algorithms: *methods
+    eval_seed: 810036
+    primary_criterion: &nist_seated {name: nist_seated, kind: final_step}
+    strict_criterion: *nist_seated
+    specialist_metrics: [terminal_task_success]
+    isaac_reference_id: IsaacContrib-Factory-Franka
+  forge_gear:
+    env_id: DiffForgeGear-v1
+    family: assembly
+    track: dynamics
+    ownership: benchmark
+    config_dir: tasks/configs/assembly/diff_forge_gear
+    algorithms: *methods
+    eval_seed: 1400127
+    primary_criterion: &released_gear {name: released_gear, kind: final_step}
+    strict_criterion: *released_gear
+    specialist_metrics: [safe150, safe250, safe350]
+    isaac_reference_id: IsaacContrib-Forge-GearMesh-Direct

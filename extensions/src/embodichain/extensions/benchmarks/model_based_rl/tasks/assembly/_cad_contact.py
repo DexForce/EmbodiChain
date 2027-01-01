@@ -60,6 +60,18 @@ def contact_wrench(
     normal: torch.Tensor,
 ) -> tuple[torch.Tensor, torch.Tensor]:
     """Return world force/torque and greatest penetration, for each arena."""
+    wrench, _, depth = _contact_response(rotation, velocity, arm, distance, normal)
+    return wrench, depth
+
+
+def _contact_response(
+    rotation: torch.Tensor,
+    velocity: torch.Tensor,
+    arm: torch.Tensor,
+    distance: torch.Tensor,
+    normal: torch.Tensor,
+    scales: torch.Tensor | None = None,
+) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor]:
     # Free-joint linear velocity is world-aligned, angular velocity is body-local.
     omega = (rotation @ velocity[:, 3:, None]).transpose(1, 2)
     speed = velocity[:, None, :3] + torch.linalg.cross(omega, arm)
@@ -67,16 +79,25 @@ def contact_wrench(
     tangent = speed - vn[..., None] * normal
     depth = (-distance).relu()
     active = (depth > 0).sum(1, keepdim=True).clamp_min(1)
+    if scales is None:
+        stiffness, damping, friction_scale = 9500.0, 9.0, 0.24
+    else:
+        stiffness, damping, friction_scale = scales.split(1, 1)
+        stiffness = 9500 * stiffness
+        damping = 9 * damping
+        friction_scale = 0.24 * friction_scale[:, :, None]
     load = (
-        torch.where(depth > 0, (9500 * depth - 9 * vn).clamp(0, 24), 0.0)
+        torch.where(depth > 0, (stiffness * depth - damping * vn).clamp(0, 24), 0.0)
         / active.sqrt()
     )
     friction = (
-        0.24 * tangent / (tangent.square().sum(-1, keepdim=True) + 0.005**2).sqrt()
+        friction_scale
+        * tangent
+        / (tangent.square().sum(-1, keepdim=True) + 0.005**2).sqrt()
     )
     force = load[..., None] * (normal - friction)
     torque = torch.linalg.cross(arm, force)
-    return torch.cat((force.sum(1), torque.sum(1)), 1), depth.amax(1)
+    return torch.cat((force.sum(1), torque.sum(1)), 1), load, depth.amax(1)
 
 
 class GearContact:
@@ -138,8 +159,23 @@ class GearContact:
         self, pose: torch.Tensor, velocity: torch.Tensor, goal: torch.Tensor
     ) -> tuple[torch.Tensor, torch.Tensor]:
         """Measure the CAD reaction for this physics interval."""
+        wrench, _, depth = self.response(pose, velocity, goal)
+        return wrench, depth
+
+    def response(
+        self,
+        pose: torch.Tensor,
+        velocity: torch.Tensor,
+        goal: torch.Tensor,
+        scales: torch.Tensor | None = None,
+    ) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor]:
+        """Return wrench, normal loads per point and maximum penetration.
+
+        The optional (N, 3) multipliers affect stiffness, damping and friction.
+        The sum of normal loads can differ from the resultant force magnitude.
+        """
         rotation = carrier_rotation(pose)
         arm = self.local @ rotation.transpose(1, 2)
         point = (pose[:, :3] - goal)[:, None, :] + self.offset + arm
         distance, normal = self._sample(point)
-        return contact_wrench(rotation, velocity, arm, distance, normal)
+        return _contact_response(rotation, velocity, arm, distance, normal, scales)

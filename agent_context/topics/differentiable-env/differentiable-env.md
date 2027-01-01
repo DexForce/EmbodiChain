@@ -71,7 +71,7 @@ See `extensions/src/embodichain/extensions/tasks/classic_control/differentiable_
 as official demonstration tasks, and
 `extensions/src/embodichain/extensions/benchmarks/model_based_rl/` (CLI:
 `embodichain benchmark model-based-rl`) for the standardized Model-Based RL
-benchmark suite and its 33 benchmark-owned `dynamics` tasks across all five
+benchmark suite and its 38 benchmark-owned `dynamics` tasks across all five
 families (`balance_flight`: `diff_cartpole`, `diff_cartpole_camera`,
 `diff_cartpole_showcase`, `diff_double_pendulum`, `diff_fourbar_pole`,
 `diff_arl_hover`, `diff_arl_nav`; `locomotion`: `diff_ant`, `diff_humanoid`;
@@ -82,7 +82,8 @@ families (`balance_flight`: `diff_cartpole`, `diff_cartpole_camera`,
 `diff_kuka_allegro_lift_camera`, `diff_kuka_allegro_reorient`,
 `diff_kuka_allegro_reorient_camera`, `diff_cube`, `diff_sheet`, `diff_openarm`;
 `assembly`: `diff_peg_insert`, `diff_gear`, `diff_rizon4s`, `diff_ur10e_85`,
-`diff_ur10e_140`, `diff_forge_pin`, `diff_automate`, `diff_disassemble`), registered
+`diff_ur10e_140`, `diff_forge_pin`, `diff_automate`, `diff_disassemble`,
+`diff_pin`, `diff_nut`, `diff_forge_nut`, `diff_nist`, `diff_forge_gear`), registered
 via `embodichain.init` so `embodichain train-rl` works without cluttering
 `portfolio.yaml`. Pure-FO `agents/shac.yaml` recipes (`algorithm.name: apg_actor_critic`)
 are kept strictly separate from Hybrid FO+ZO `agents/hybrid.yaml`

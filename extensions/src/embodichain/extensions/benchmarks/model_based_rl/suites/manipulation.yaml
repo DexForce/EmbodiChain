@@ -13,6 +13,11 @@ tasks:
   - openarm
   - sheet
   - cube
+  - pin
+  - nut
+  - forge_nut
+  - nist
+  - forge_gear
 methods: [apg, shac, ppo]
 seeds: [11]
 val_seed: 610034

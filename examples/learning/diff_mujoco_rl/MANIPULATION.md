@@ -1,5 +1,10 @@
 # Table lifts and free-pin insertion
 
+For the current 15 rigid tasks use the [Gym manipulation suite](../../../extensions/src/embodichain/extensions/benchmarks/model_based_rl/README.md#rigid-manipulation).
+It runs APG, SHAC and PPO through the standard trainer. The examples below
+retain the older research protocols for archived runs and Isaac Lab comparisons.
+Their solver overlays and checkpoints are specific to those protocols.
+
 Run these experiments from the repository root with the CUDA environment
 described in the [manipulation README](README.md). The simulator requires the DexSim
 build that includes `_pure_mujoco_forest_gpu`. Model preparation uses MuJoCo,

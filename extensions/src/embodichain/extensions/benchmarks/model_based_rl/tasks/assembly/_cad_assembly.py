@@ -161,26 +161,7 @@ class CADAssemblyEnv(DifferentiableEnv):
             raise ValueError(
                 "CAD assembly needs ten 1 ms physics intervals per control."
             )
-        with np.load(self._model_dir / "reference.npz", allow_pickle=False) as ref:
-            joints = tuple(ref["joints"].tolist())
-            if joints != tuple(view.controlled_joints):
-                raise ValueError(
-                    "The assembly controller requires arm joints followed by the two fingers."
-                )
-            self._knots, self._targets, self._correction = (
-                torch.as_tensor(ref[k], device=self.device, dtype=torch.float32)
-                for k in ("knots", "targets", "correction")
-            )
-        self._arm_q = view.joint_qpos_indices(joints)
-        self._arm_v = view.joint_dof_indices(joints)
-        self._lo, self._hi = view.joint_limits(joints)
-        self._q, self._v, _ = view.free_joint_addresses("carrier")
-        self._slot = view.body_wrench_slot("carrier")
-        self._origins = view.world_origins()
-        self._goal = self._origins + self._origins.new_tensor([0.47, 0.0, 0.068])
-        options = (self.cfg.extensions or {}).get("cad", {})
-        self._evaluation = bool(options.get("evaluation", False))
-        self._budget = int(options.get("curriculum_steps", 0))
+        self._setup_arm()
         root = contact_root("automate" if self._automate else "gear")
         if self._automate:
             from ._automate_surface import AutoMateContact
@@ -205,6 +186,30 @@ class CADAssemblyEnv(DifferentiableEnv):
             ),
             1,
         )
+
+    def _setup_arm(self) -> None:
+        """Bind the arm reference, free carrier and external wrench slot."""
+        view = self.dynamics_view
+        with np.load(self._model_dir / "reference.npz", allow_pickle=False) as ref:
+            joints = tuple(ref["joints"].tolist())
+            if joints != tuple(view.controlled_joints):
+                raise ValueError(
+                    "The assembly controller requires arm joints followed by the two fingers."
+                )
+            self._knots, self._targets, self._correction = (
+                torch.as_tensor(ref[k], device=self.device, dtype=torch.float32)
+                for k in ("knots", "targets", "correction")
+            )
+        self._arm_q = view.joint_qpos_indices(joints)
+        self._arm_v = view.joint_dof_indices(joints)
+        self._lo, self._hi = view.joint_limits(joints)
+        self._q, self._v, _ = view.free_joint_addresses("carrier")
+        self._slot = view.body_wrench_slot("carrier")
+        self._origins = view.world_origins()
+        self._goal = self._origins + self._origins.new_tensor([0.47, 0.0, 0.068])
+        options = (self.cfg.extensions or {}).get("cad", {})
+        self._evaluation = bool(options.get("evaluation", False))
+        self._budget = int(options.get("curriculum_steps", 0))
 
     @contextmanager
     def evaluation_mode(self) -> Iterator[None]:
