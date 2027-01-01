@@ -67,7 +67,9 @@ def _prepare(
         raise ValueError("Choose either collections or updates")
     if num_envs is not None:
         trainer["num_envs"] = num_envs
-        flow["learning_batch"] = min(num_envs, flow["learning_batch"])
+        for key in ("learning_batch", "late_batch"):
+            if flow.get(key):
+                flow[key] = min(num_envs, flow[key])
     if wm_checkpoint is not None:
         flow["wm_checkpoint"] = str(Path(wm_checkpoint).expanduser().resolve())
     if flow.get("learning_mode") == "fixed_world_model" and not (
@@ -161,7 +163,7 @@ def train(
                     weights_only=True,
                 )
                 learner = state["learner"] if "learner" in state else state["model"]
-                session.model.load_state_dict(learner["model"])
+                session.learning.import_world_model(session.model, learner["model"])
                 session.wm_source_digests = wm_source_digests(state, importing=True)
             return session.run(cap=eval_cap, target=target)
         finally:

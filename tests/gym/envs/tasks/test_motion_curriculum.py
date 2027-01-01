@@ -22,7 +22,9 @@ from embodichain.extensions.tasks.locomotion.tracking._curriculum import (
 )
 
 
-def _course(n: int, *, failure_fraction: float = 0, **options) -> MotionCurriculum:
+def _course(
+    n: int, *, failure_fraction: float = 0, adaptive_sampling: bool = False, **options
+) -> MotionCurriculum:
     qpos = torch.zeros(31, 8)
     qpos[:, 6] = 1
     motion = MotionLibrary(
@@ -37,6 +39,7 @@ def _course(n: int, *, failure_fraction: float = 0, **options) -> MotionCurricul
         n,
         torch.Generator().manual_seed(97),
         profile="arm",
+        adaptive_sampling=adaptive_sampling,
     )
 
 
@@ -81,14 +84,14 @@ def test_exam_roles_reset_only_live_changed_rows_and_track_actual_outcomes():
 
     env = SimpleNamespace(curriculum=c, reset=reset)
     assert not c.exam_mask.any()
-    assert c.timeout(frames + 1, torch.ones_like(ids)).all()
+    assert c.timeout(torch.ones_like(ids)).all()
     assert torch.equal(MotionTrackingEnv.reset_exam_roles(env, 2), ids[3:])
     assert not len(MotionTrackingEnv.reset_exam_roles(env, 2))
     assert torch.equal(frames[:3], practice)
     assert torch.equal(c.exam_mask, ids >= 3)
     clips = c.motion.clip_ids(frames)
     assert torch.equal(frames[3:], c.motion.starts[clips[3:]])
-    assert torch.equal(c.timeout(frames + 1, torch.ones_like(ids)), ids < 3)
+    assert torch.equal(c.timeout(torch.ones_like(ids)), ids < 3)
     # Fall, simulator-invalid and completed exam. Explicit starts stay out.
     c.exclude(ids[2:3])
     after = frames + 1
@@ -223,6 +226,72 @@ def test_practice_failure_resets_exclude_invalid_and_exam_episodes():
     assert (frames[:4] < 2).all()
 
 
+@pytest.mark.parametrize("adaptive", [False, True])
+@pytest.mark.parametrize("failure_fraction", [0.0, 0.3])
+def test_practice_returns_and_failure_locations_bias_distinct_bins(
+    monkeypatch, adaptive, failure_fraction
+):
+    from embodichain.extensions.tasks.locomotion.tracking.motion_tracking import (
+        EmbodiedEnv,
+        MotionTrackingEnv,
+    )
+
+    rows = torch.arange(2048)
+    c = _course(
+        len(rows),
+        kind="exam",
+        exam_start=100,
+        train_steps=4,
+        refresh_steps=1,
+        adaptive_sampling=adaptive,
+        failure_fraction=failure_fraction,
+    )
+    starts = c.sample(rows)
+    # Fail after one step from bin [4, 6). Other rows receive full credit
+    # for four planned steps, or for the shorter remaining clip suffix.
+    fall = c.sampler.bins(starts) == 2
+    duration = torch.where(fall, 1, c.motion.remaining(starts).clamp_max(4))
+    gamma = 0.99
+    rewards = torch.tensor([sum(gamma**t for t in range(n)) for n in range(5)])
+    env = object.__new__(MotionTrackingEnv)
+    env.motion_cfg = SimpleNamespace(
+        adaptive_sampling=adaptive,
+        gamma=gamma,
+        sampler=c.sampler.cfg,
+    )
+    env.curriculum, env.start_sampler, env.motion = c, c.sampler, c.motion
+    env.max_episode_steps = 2**31 - 1
+    env.task = SimpleNamespace(max_step_reward=1.0)
+    env._episode_start, env.motion_frame = starts, starts + duration
+    env._episode_discounted_return = rewards[duration]
+    env._transition_valid = torch.ones_like(fall)
+    env._transition_state = {}
+    env._margin = fall.float()
+    env.position_action = SimpleNamespace(raw_actions=rows, setpoint_actions=rows)
+    env._replay_only = lambda: True
+    monkeypatch.setattr(EmbodiedEnv, "_hook_after_sim_step", lambda *a, **kw: None)
+    info = {}
+    env._hook_after_sim_step(
+        None,
+        None,
+        None,
+        env._transition_valid,
+        info,
+        terminateds=fall,
+        truncateds=~fall,
+    )
+    if adaptive:
+        expected = torch.where(fall, 1 / rewards[4], 1.0)
+        torch.testing.assert_close(info["completed_normalized_return"], expected)
+    else:
+        assert not c.sampler.visits.any()
+    # Each bin has 1/14 of the initial mass. Failure evidence targets the
+    # previous bin, while low return targets the actual start bin.
+    bins = c.sampler.bins(c.sample(rows))
+    assert bool((bins == 1).float().mean() > 0.2) == bool(failure_fraction)
+    assert bool((bins == 2).float().mean() > 0.2) == adaptive
+
+
 def test_screen_and_physics_assign_boundary_failure_to_same_origin():
     c = _course(1, kind="review")
     c.observe_screen(torch.tensor([1.0, 0.0, 0.0]), torch.tensor([2, 13, 26]))
@@ -233,6 +302,32 @@ def test_screen_and_physics_assign_boundary_failure_to_same_origin():
         == c.state_dict()["buffers"]["risk"].nonzero().flatten().tolist()
         == [0]
     )
+
+
+def test_exam_legacy_practice_distribution_is_rebuilt_from_enabled_evidence():
+    rows = torch.arange(1024)
+    for failure_fraction in (0.0, 0.3):
+        settings = dict(
+            kind="exam",
+            exam_start=10,
+            adaptive_sampling=not failure_fraction,
+            failure_fraction=failure_fraction,
+        )
+        c = _course(len(rows), **settings)
+        # All but the first bin have high returns. Older writers applied
+        # them with a failure quota, and omitted the table without a quota.
+        c.sampler.update(c.sampler.lower, (c.sampler.lower != 0).float())
+        c.sample(rows)
+        saved = c.state_dict()
+        if failure_fraction:
+            saved["buffers"]["practice_cdf"].fill_(1)
+        else:
+            del saved["buffers"]["practice_cdf"]
+        restored = _course(len(rows), **settings)
+        restored.sampler.load_state_dict(c.sampler.state_dict())
+        restored.load_state_dict(saved)
+        share = (restored.sample(rows) < 2).float().mean()
+        assert share < 0.15 if failure_fraction else share > 0.4
 
 
 def test_screened_mirrors_need_disjoint_time_aligned_clips():
@@ -265,8 +360,8 @@ def test_practice_and_exam_policies_both_explore_noisy_observations(monkeypatch)
     )
 
     from embodichain.extensions.tasks.locomotion.tracking import _world
-    from embodichain.extensions.tasks.locomotion.tracking._training.practice import (
-        PhysicalCollection,
+    from embodichain.extensions.tasks.locomotion.tracking._training.collector import (
+        role_actions,
     )
 
     c = _course(4, kind="exam", actor="ema", exam_share=0.5, exam_share_max=0.5)
@@ -296,8 +391,8 @@ def test_practice_and_exam_policies_both_explore_noisy_observations(monkeypatch)
     clean = torch.tensor([[1.0, 2.0], [3.0, 3.0], [3.0, 3.0], [1.0, 2.0]])
     noise = (env._history - clean[:, :, None]).abs()
     assert (noise > 0).all() and (noise <= 1).all()
-    collection = PhysicalCollection(env)
-    action = collection.actions(
+    action = role_actions(
+        c,
         env._history,
         torch.zeros(4, 1),
         1,

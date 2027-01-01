@@ -60,14 +60,16 @@ from .._world import (
     exploration_generator,
 )
 from ..motion_model import model_error_weights, replay_motion_starts
-from .collector import TrackingCollector
+from .._curriculum.core import mirror_pairs
+from .collector import TrackingCollector, role_actions
+from .learning.starts import ActorStarts
 from .learning.method import TrackingMethod
 from .learning.online import (
     TrackingUpdates,
     build_algorithm,
     build_fitter,
 )
-from .practice import Practice, actor_for, mirror_pairs
+from .practice import Practice, actor_for
 from .loop import run_loop, save_json
 
 __all__: list[str] = []
@@ -211,25 +213,32 @@ class TrackingSession:
             action_adjoint_rms_clip=flow["method"]["action_adjoint_rms_clip"],
         )
         replay, generator = self.replay, self.paired_generators.get("starts")
-        actor_starts, schedule = self.practice.starts, self.schedule
+        starts = flow["method"]["starts"]
+        self.actor_starts = actor_starts = (
+            ActorStarts(e, starts, flow["seed"])
+            if starts["exam_share"] or starts["deployment_share"]
+            else None
+        )
+        schedule = self.schedule
 
         def sample_starts():
+            batch_size, horizon = self.imagined.rollout_shape
             start = replay_motion_starts(
                 replay,
-                self.imagined.num_envs,
+                batch_size,
                 e.task,
                 e.motion,
                 generator=generator,
-                environment_weights=(
-                    actor_starts.replay_weights(schedule.policy_updates)
+                exam_share=(
+                    actor_starts.exam_share(schedule.policy_updates)
                     if actor_starts is not None
-                    else None
+                    else 0.0
                 ),
             )
             return (
                 start
                 if actor_starts is None
-                else actor_starts.mix(start, schedule.policy_updates)
+                else actor_starts.mix(start, schedule.policy_updates, horizon=horizon)
             )
 
         self.runtime = build_learning_policy_runtime(
@@ -262,7 +271,6 @@ class TrackingSession:
         algorithm = build_algorithm(block, self.policy, e.device)
         self.learning.bind(
             self.env,
-            self.policy.actor,
             algorithm,
             self.fitter.learner,
             self.replay,
@@ -275,7 +283,6 @@ class TrackingSession:
             trainer_config(flow), self.imagined, self.policy, algorithm
         )
         self.policy.train()
-        collection = self.practice.collection
         self.select_actor = select = partial(
             actor_for, self.policy.actor, self.learning.ema
         )
@@ -288,8 +295,8 @@ class TrackingSession:
             flow,
             self.paired_generators.get("exploration"),
             self.learning.tied,
-            actions=lambda obs, action: collection.actions(
-                obs, action, schedule.policy_updates, select
+            actions=lambda obs, action: role_actions(
+                e.curriculum, obs, action, schedule.policy_updates, select
             ),
         )
 
@@ -316,7 +323,11 @@ class TrackingSession:
         flow = self.workflow
         self.compile_mode = flow["execution"]["compile_mode"]
         self.replay = build_replay(
-            e, self.model, capacity=flow["buffer_steps"], seed=flow["seed"]
+            e,
+            self.model,
+            capacity=flow["buffer_steps"],
+            seed=flow["seed"],
+            record_exam=bool(flow["method"]["starts"]["exam_share"]),
         )
         self.fitter = build_fitter(
             self.model,
@@ -389,7 +400,7 @@ class TrackingSession:
             lessons=dict(
                 practice=self.practice,
                 course=self.env.curriculum,
-                starts=self.practice.starts,
+                starts=self.actor_starts,
             ),
             streams=TrackingStreams(
                 device=self.env.device,
@@ -479,10 +490,10 @@ class TrackingSession:
             self.schedule.collect(self.collect, prefill=True)
         return self.replay.capacity
 
-    def collect(self, *, before_publish: Callable[[], None] | None = None) -> int:
-        """Time one collection, waiting for any replay reader before publishing."""
+    def collect(self) -> int:
+        """Time one complete physical collection and replay write."""
         start = time.perf_counter()
-        count = self.collector.collect(before_publish=before_publish)
+        count = self.collector.collect()
         elapsed = time.perf_counter() - start
         self.first_call_seconds.setdefault("collect", elapsed)
         self.phase_times["collect"] += elapsed
@@ -509,7 +520,7 @@ class TrackingSession:
 
     def update(self) -> dict:
         previous = self.schedule.policy_updates
-        self.imagined.actor_cost.failure_weight = self.practice.failure_weight(previous)
+        self.imagined.actor_cost.failure_weight = self.learning.failure_weight(previous)
         self.learning.update_rates(self.schedule)
         with self.model.first_order_updates():
             stats = self.online.step()
@@ -583,7 +594,7 @@ class TrackingSession:
             common = run_loop(
                 self,
                 self.output,
-                self._run_metadata().fields()["config"],
+                self.config,
                 target=target,
                 cap=cap,
                 eval_every=config["eval_every"],

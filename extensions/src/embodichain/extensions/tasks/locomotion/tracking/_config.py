@@ -38,7 +38,7 @@ from ._components import (
     window_counts,
 )
 from .evaluation.protocol import resolve_evaluation
-from ._storage.identity import strip_inactive_experiments
+from ._storage.schema import upgrade_recipe
 
 __all__: list[str] = []
 
@@ -196,8 +196,7 @@ def compose(recipe: dict[str, Any], directory: Path) -> dict[str, Any]:
     preset = workflow.pop("preset", None)
     if preset is None and not {"policy", "algorithm"} <= data.keys():
         raise ValueError("Full recipes require policy and algorithm")
-    if "source_preset" in workflow:
-        strip_inactive_experiments(data)
+    upgrade_recipe(data)
     presets = load_config(f"{_ROOT}/presets.yaml")
     defaults = presets["defaults"]
     defaults["workflow"].update(
@@ -306,7 +305,7 @@ def _validate_components(config: dict, opts: dict) -> None:
     ):
         raise ValueError("Prefix screening and rotation require active exam screening")
     if (
-        curriculum.reset_previous_setpoint or curriculum.physical_setpoint_clip
+        curriculum.reset_previous_setpoint or opts.get("physical_setpoint_clip")
     ) and not opts.get("task", {}).get("setpoint_history"):
         raise ValueError(
             "reset_previous_setpoint or physical_setpoint_clip requires setpoint_history"

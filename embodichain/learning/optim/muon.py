@@ -50,7 +50,7 @@ _Map = tuple[torch.Tensor, torch.Tensor]
 def _normuon(update: torch.Tensor, factor: torch.Tensor | None) -> torch.Tensor:
     """Whiten the columns, orthogonalize, then equalize output-neuron RMS."""
     if factor is not None:
-        update = update @ factor.T
+        update = update.float() @ factor.T
     tall = update.shape[0] > update.shape[1]
     x = (update.T if tall else update).bfloat16()
     x = x / (x.float().norm().clamp_min(1e-7) * 1.02).bfloat16()
@@ -148,7 +148,8 @@ class HiddenMuon(torch.optim.Optimizer):
         normuon: Include input matrices and use three Polar Express steps with
             output-neuron RMS equalization. Output layers still use Adam.
         precondition: Relative damping of the running input second moment.
-            Positive values whiten NorMuon updates of each first layer.
+            Positive values whiten NorMuon updates of each first layer in
+            FP32, independent of the momentum and parameter precision.
         momentum: Momentum for the orthogonalized gradients.
         matrix_weight_decay: Decoupled decay of two-dimensional parameters in
             both groups, using each group's unadjusted learning rate.
@@ -240,6 +241,24 @@ class HiddenMuon(torch.optim.Optimizer):
         super().__setstate__(state)
         muon, adam = self.param_groups
         self._bind(torch.optim.Muon([muon]), torch.optim.Adam([adam]))
+
+    def load_state_dict(self, state_dict: dict[str, Any]) -> None:
+        """Restore FP32 preconditioners without rounding them through model precision."""
+        super().load_state_dict(state_dict)
+        if not self._inputs:
+            return
+        # Optimizer.load_state_dict casts floating slots to the parameter dtype.
+        # Read the original matrices so even BF16 parameters resume exactly.
+        saved = state_dict["param_groups"][0]["params"]
+        for parameter, index in zip(self.param_groups[0]["params"], saved, strict=True):
+            if parameter not in self._inputs or parameter.dtype == torch.float32:
+                continue
+            slots = state_dict["state"].get(index, {})
+            for key in ("input_moment", "input_factor"):
+                if key in slots:
+                    self.state[parameter][key] = slots[key].to(
+                        device=parameter.device, dtype=torch.float32
+                    )
 
     def tie_inputs(self, layers: Sequence[tuple[nn.Linear, _Map, _Map]]) -> None:
         """Pool second moments over the same signed permutations as the weights."""

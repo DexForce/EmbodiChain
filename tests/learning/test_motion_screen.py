@@ -309,21 +309,10 @@ def _starts(env, frames):
     )
 
 
-def test_exam_weights_track_active_worlds_without_caching_old_origins(env):
-    env.curriculum = SimpleNamespace(exam_mask=torch.tensor([False, True, True]))
-    starts = ActorStarts(
-        env, StartCfg(exam_share=0.9, exam_start=2).to_dict(), seed=3, horizon=4
-    )
-    assert starts.replay_weights(1) is None
-    torch.testing.assert_close(
-        starts.replay_weights(2), torch.tensor([0.1, 0.45, 0.45])
-    )
-    env.curriculum.exam_mask[2] = False
-    torch.testing.assert_close(
-        starts.replay_weights(3), torch.tensor([0.05, 0.9, 0.05])
-    )
-    env.curriculum.exam_mask.fill_(True)
-    assert torch.equal(starts.replay_weights(4), torch.ones(3))
+def test_exam_quota_starts_at_the_configured_update(env):
+    starts = ActorStarts(env, StartCfg(exam_share=0.9, exam_start=2).to_dict(), seed=3)
+    assert starts.exam_share(1) == 0
+    assert starts.exam_share(2) == 0.9
 
 
 def test_nominal_stream_burns_once_resets_and_resumes(env):
@@ -336,14 +325,14 @@ def test_nominal_stream_burns_once_resets_and_resumes(env):
     ).to_dict()
 
     def build(seed):
-        starts = ActorStarts(env, cfg, seed=seed, horizon=2)
+        starts = ActorStarts(env, cfg, seed=seed)
         starts.deployment.bind(_LevelRobot(), lambda x: torch.zeros_like(x[:, :1]))
         return starts
 
     starts = build(3)
-    starts.mix(_starts(env, [0] * 32), 2)
+    starts.mix(_starts(env, [0] * 32), 2, horizon=2)
     assert starts.deployment.current is None
-    first = starts.mix(_starts(env, [0] * 32), 3)
+    first = starts.mix(_starts(env, [0] * 32), 3, horizon=2)
     row = starts.deployment.current
     # Only the first clip survives three steps. Others must have reset.
     assert 3 in row.frame and not (set(row.frame.tolist()) & {8, 9, 10, 11, 13})
@@ -353,7 +342,12 @@ def test_nominal_stream_burns_once_resets_and_resumes(env):
     restored = build(9)
     restored.load_state_dict(saved)
     for step in range(4, 9):
-        a, b = [s.mix(_starts(env, [0] * 32), step) for s in (starts, restored)]
+        horizon = 2 if step < 5 else 6
+        a, b = [
+            s.mix(_starts(env, [0] * 32), step, horizon=horizon)
+            for s in (starts, restored)
+        ]
+        assert (env.motion.remaining(a.frame) >= horizon).all()
         for key, value in vars(a).items():
             torch.testing.assert_close(value, getattr(b, key), rtol=0, atol=0)
         if step == 4:
@@ -371,11 +365,11 @@ def test_deployment_short_tails_and_nonfinite_steps_keep_measured_starts(env):
         deployment_burn=0,
         deployment_steps=1,
     ).to_dict()
-    starts = ActorStarts(env, cfg, seed=9, horizon=7)
+    starts = ActorStarts(env, cfg, seed=9)
     starts.deployment.bind(
         _LevelRobot(corrupt_frame=1), lambda x: torch.zeros_like(x[:, :1])
     )
-    sample = starts.mix(_starts(env, [2] * 8), 0)
+    sample = starts.mix(_starts(env, [2] * 8), 0, horizon=7)
     assert sample.frame.tolist() == [2] * 8
     assert torch.isfinite(starts.deployment.current.state).all()
     assert set(starts.deployment.current.frame.tolist()) <= {0, 7, 12}

@@ -23,6 +23,7 @@ from embodichain.extensions.robots.motion import TrackingProfile, load_tracking_
 from embodichain.utils import configclass
 from ._curriculum import CurriculumCfg
 from ._task import MotionTrackingCfg
+from ._storage.schema import upgrade_options
 
 __all__: list[str] = []
 
@@ -34,6 +35,7 @@ class TrackingOptions:
     compact_motion: bool = False
     masked_reset: bool = False
     start_gap: float = 0.0
+    physical_setpoint_clip: float = 0.0
     enable_self_collision: bool = False
     curriculum: CurriculumCfg = CurriculumCfg()
     motion_path: str = ""
@@ -61,6 +63,11 @@ class TrackingOptions:
             raise ValueError("masked_reset requires compile_mode: null")
         if isinstance(self.curriculum, dict):
             self.curriculum = CurriculumCfg(**self.curriculum)
+        if type(self.physical_setpoint_clip) not in (
+            int,
+            float,
+        ) or not 0 <= self.physical_setpoint_clip < float("inf"):
+            raise ValueError("physical_setpoint_clip must be finite and nonnegative")
         if not 0 <= self.start_gap < float("inf"):
             raise ValueError("Start clearance must be finite and nonnegative")
         if isinstance(self.task, dict):
@@ -74,6 +81,7 @@ class TrackingOptions:
 def resolve_options(options: dict) -> tuple[TrackingProfile, TrackingOptions]:
     """Resolve the profile and archive identically for simulation and clip discovery."""
     options = options.copy()
+    upgrade_options(options)
     key = options.pop("profile", None)
     if not key:
         raise ValueError("Motion tracking requires a vendor/model profile")
@@ -92,4 +100,5 @@ def deployment_options(gym: dict) -> dict:
     options = gym["env"]["extensions"]["motion_tracking"]
     if not options.get("profile"):
         raise ValueError("Motion tracking requires a vendor/model profile")
+    upgrade_options(options)
     return options

@@ -784,7 +784,10 @@ CUDA_VISIBLE_DEVICES=0 embodichain train-rl \
 `--wm-checkpoint` initializes dynamics for a new run. Match the robot and
 model architecture. The fixed recipe skips model fitting. Model
 weights and statistics stay fixed while actor gradients pass through predicted
-states and actions. To continue training, pass the full checkpoint to
+states and actions. With `workflow.method.symmetry.tie_world_model: true`,
+an online import projects weights and normalization statistics once. A
+frozen model must already satisfy the symmetry constraint. A mismatch on
+import or restore stops the run. To continue training, pass the full checkpoint to
 `--resume` and omit `--wm-checkpoint`.
 
 Check `generalization.wm_source_digests` when scoring a held-out split.

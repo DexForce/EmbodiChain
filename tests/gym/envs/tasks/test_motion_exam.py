@@ -10,10 +10,12 @@ import torch
 
 from embodichain.data_pipeline.datasets.motion import MotionLibrary, MotionStartSampler
 from embodichain.extensions.tasks.locomotion.tracking._curriculum import CurriculumCfg
-from embodichain.extensions.tasks.locomotion.tracking._exam import ExamSampler
+from embodichain.extensions.tasks.locomotion.tracking._curriculum.exam import (
+    ExamSampler,
+)
 
 
-def _exam(count, length, rows, **settings):
+def _exam(count, length, rows, *, seed=421, **settings):
     positions = torch.zeros(count * length, 8)
     positions[:, 6] = 1
     motions = MotionLibrary(
@@ -26,12 +28,27 @@ def _exam(count, length, rows, **settings):
     )
     sampler = MotionStartSampler(motions)
     exam = ExamSampler(
-        sampler,
+        motions,
+        motions.clip_ids(sampler.lower),
         torch.arange(rows),
         CurriculumCfg(kind="exam", **settings),
-        torch.Generator().manual_seed(421),
+        torch.Generator().manual_seed(seed),
     )
     return exam, torch.zeros_like(sampler.scores)
+
+
+def test_rotation_uses_first_reset_seed_and_survives_restore():
+    first, second, restored = (_exam(128, 2, 8, seed=i)[0] for i in range(3))
+    # The environment creates the named generator before reset(seed=...).
+    for exam in (first, second):
+        exam.generator.manual_seed(93)
+        exam.screen(torch.zeros(128), exam.motion.starts, 0)
+    expected = first.selection(1, 1, 0.3, 8)
+    assert expected.sum() == 16
+    assert torch.equal(second.selection(1, 1, 0.3, 8), expected)
+    for name, target in restored.buffers().items():
+        target.copy_(first.buffers()[name])
+    assert torch.equal(restored.selection(1, 1, 0.3, 8), expected)
 
 
 def test_exam_share_uses_failure_grid_and_resumes_with_the_same_draws():

@@ -5,8 +5,9 @@
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from importlib.util import find_spec
-from typing import Any
+from typing import Any, TypeVar
 
 import torch
 from torch import nn
@@ -32,6 +33,7 @@ from .robot_state import (
 __all__: list[str] = []
 
 _BODY_DEVICES: set[torch.device] = set()
+_Field = TypeVar("_Field")
 
 
 def _supports_body_step(state: torch.Tensor) -> bool:
@@ -113,14 +115,54 @@ class StructuredModel(KinematicWorldModel):
 
     cfg: StructuredCfg
 
+    def network_fields(
+        self,
+        *,
+        scalar: _Field,
+        vector: _Field,
+        angular: _Field,
+        orientation: _Field,
+        joints: _Field,
+        links: Callable[[], tuple[_Field, _Field]],
+        action: _Field,
+        context: _Field,
+    ) -> tuple[tuple[_Field, ...], tuple[_Field, ...]]:
+        """Describe state, optional contact and control fields in prediction order."""
+        attitude = vector if self.body_frame else orientation
+        inputs = (scalar, attitude, vector, angular, joints, joints)
+        if self.cfg.drive_features:
+            # Height, local position and velocity, proximity, velocity near ground, PD.
+            point, xyz = links()
+            inputs += (point, xyz, xyz, point, xyz, joints)
+        inputs += (action,)
+        if self.cfg.context_dim:
+            inputs += (context,)
+        return inputs, (vector, angular, vector, angular, joints, joints)
+
+    def feature_normalizers(
+        self, inputs: _Field, outputs: _Field
+    ) -> tuple[tuple[EmpiricalNormalizer, _Field], ...]:
+        """Both residual and full increment statistics use the output layout."""
+        return (
+            (self.input_normalizer, inputs),
+            (self.output_normalizer, outputs),
+            (self.increment_normalizer, outputs),
+        )
+
     def _input_features(self) -> int:
         joints = len(self.cfg.joint_names)
-        # Height, local position & velocity, proximity, velocity near ground and PD.
-        return (
-            (10 if self.body_frame else 13)
-            + 2 * joints
-            + (12 * joints if self.cfg.drive_features else 0)
+        # The base model accounts for the external action and context widths.
+        inputs, _ = self.network_fields(
+            scalar=1,
+            vector=3,
+            angular=3,
+            orientation=6,
+            joints=joints,
+            links=lambda: (joints, 3 * joints),
+            action=0,
+            context=0,
         )
+        return sum(inputs)
 
     def _integrate(self, state: torch.Tensor, increment: torch.Tensor) -> torch.Tensor:
         if (

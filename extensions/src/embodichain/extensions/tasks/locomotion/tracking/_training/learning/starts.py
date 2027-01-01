@@ -9,8 +9,6 @@ from __future__ import annotations
 import random
 from typing import Any
 
-import torch
-
 from ...motion_model import MotionModelStart
 from .deployment import DeploymentStream
 
@@ -20,42 +18,25 @@ __all__: list[str] = []
 class ActorStarts:
     """Mix measured practice and exam starts with an independent deployment stream."""
 
-    def __init__(
-        self,
-        env: Any,
-        cfg: dict,
-        seed: int,
-        *,
-        horizon: int,
-    ) -> None:
+    def __init__(self, env: Any, cfg: dict, seed: int) -> None:
         self.cfg = cfg
-        self.horizon = horizon
         self.rounding = random.Random(seed + 42)
-        self.course = env.curriculum if cfg["exam_share"] else None
         self.deployment = (
             DeploymentStream(env, cfg, seed) if cfg["deployment_share"] else None
         )
 
-    def replay_weights(self, updates: int) -> torch.Tensor | None:
-        """Allocate the measured draw between the current exam and practice worlds."""
-        if self.course is None or updates < self.cfg["exam_start"]:
-            return None
-        mask = self.course.exam_mask
-        n = mask.sum()
-        p = self.cfg["exam_share"]
-        weights = torch.where(
-            mask, p / n.clamp_min(1), (1 - p) / (len(mask) - n).clamp_min(1)
-        )
-        return torch.where(
-            (n == 0) | (n == len(mask)), torch.ones_like(weights), weights
-        )
+    def exam_share(self, updates: int) -> float:
+        """Apply the configured split to the recorded roles of usable starts."""
+        return self.cfg["exam_share"] if updates >= self.cfg["exam_start"] else 0.0
 
-    def mix(self, start: MotionModelStart, updates: int) -> MotionModelStart:
+    def mix(
+        self, start: MotionModelStart, updates: int, *, horizon: int
+    ) -> MotionModelStart:
         if self.deployment is not None and updates >= self.cfg["deployment_start"]:
             # Stochastic rounding keeps small deployment quotas unbiased.
             n = len(start.frame)
             count = int(self.rounding.random() + n * self.cfg["deployment_share"])
-            self.deployment.replace(start, n - count, self.horizon)
+            self.deployment.replace(start, n - count, horizon)
         return start
 
     def state_dict(self) -> dict:

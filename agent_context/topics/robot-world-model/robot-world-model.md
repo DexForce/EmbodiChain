@@ -234,12 +234,15 @@ Full checkpoints include EMA state when enabled. `evaluate.py` and `screen.py`
 can select `--actor live|ema` from a full checkpoint. Match the reported
 source as well as the file digest.
 
-`_training/practice.py` coordinates collection roles, model screening and
-the export window. `_curriculum.py` stores physical evidence. For XMimic v6,
-`_risk.py` indexes events for `_review.py` to recheck. For BlinkMimic 2,
-`_exam.py` assigns exam worlds. Cut affected replay histories on role changes
-and refill on the first switch. `_training/learning/starts.py` samples actor
-starts. The nominal EMA stream in `deployment.py` supplies actor starts only.
+`_training/collector.py` selects actors by physical role. `practice.py`
+schedules screening and snapshot capture. `_storage/schema.py` translates
+older checkpoints. Save the full execution recipe in `configs/train.json`.
+Under `_curriculum/`, `core.py` binds roles and deadlines on reset,
+`risk.py` indexes events for `review.py` and `exam.py` assigns exam worlds.
+Record the pre-reset role in replay. Cut histories on role changes and
+refill on the first exam switch. `_training/learning/starts.py` mixes
+measured starts with the nominal EMA stream from `deployment.py`, using
+the batch and horizon selected by the model environment.
 Train the world model on measured transitions. Keep the imagined stance
 bonus out of physical scoring and held-out outcomes out of training.
 See the [curriculum guide](../../../examples/learning/motion_tracking/curricula.md).

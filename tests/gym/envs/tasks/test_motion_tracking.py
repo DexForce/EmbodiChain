@@ -608,9 +608,7 @@ def test_control_uses_next_frame_independent_of_goal_offsets(future_offsets):
         task=task,
         motion=motion,
         motion_frame=torch.tensor([0, 7]),
-        motion_cfg=SimpleNamespace(
-            curriculum=SimpleNamespace(physical_setpoint_clip=0.0)
-        ),
+        motion_cfg=SimpleNamespace(physical_setpoint_clip=0.0),
         num_envs=2,
         device=torch.device("cpu"),
         robot=SimpleNamespace(
@@ -631,7 +629,7 @@ def test_control_uses_next_frame_independent_of_goal_offsets(future_offsets):
 
     # Clamp the complete normalized command after adding the reference, then
     # apply the encoder correction. The policy residual is still observable.
-    env.motion_cfg.curriculum.physical_setpoint_clip = 20.0
+    env.motion_cfg.physical_setpoint_clip = 20.0
     action.position_bias.fill_(0.125)
     residual = torch.tensor([[-25.0], [9.0]])
     action.process_actions(residual)

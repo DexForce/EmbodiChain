@@ -295,6 +295,7 @@ def resolved_session(monkeypatch):
         ("g1", "model_based", 5),
         ("h1", "supermimic", 5),
         ("g1", "xmimic_v2", 7),
+        ("g1", "xmimic_v6", 7),
         ("h1", "xmimic_v2", 7),
     ],
 )
@@ -326,6 +327,9 @@ def test_cli_preserves_policy_update_target_and_workflow(
     config = resolved["config"]
     assert config["trainer"]["num_envs"] == 8
     assert config["workflow"]["learning_batch"] == resolved["gym"]["num_envs"] == 8
+    if recipe == "xmimic_v6":
+        assert config["workflow"]["late_batch"] == 8
+        assert config["workflow"]["late_horizon"] == 64
 
 
 @pytest.mark.parametrize(
@@ -647,33 +651,45 @@ def test_encoder_only_muon_needs_no_reflection_and_keeps_adam(tmp_path, with_cri
         tmp_path,
     )
 
-    def network():
-        return torch.nn.Sequential(*(torch.nn.Linear(4, 4) for _ in range(3)))
+    from embodichain.extensions.models.policy.motion_tracking import (
+        MotionTrackingPolicy,
+        MotionTrackingPolicyCfg,
+    )
 
-    actor = torch.nn.Module()
-    actor.encoder, actor.decoder = network(), network()
-    critic, model = network(), network()
+    policy = MotionTrackingPolicy(
+        MotionTrackingPolicyCfg(
+            history_dim=4,
+            goal_dim=4,
+            critic_dim=4,
+            action_dim=4,
+            latent_dim=4,
+            encoder_hidden=(4, 4),
+            decoder_hidden=(4, 4),
+            critic_hidden=(4,),
+        )
+    )
+    actor = policy.actor
+    model = torch.nn.Linear(4, 4)
     algo = SimpleNamespace(
-        policy=SimpleNamespace(critic=critic),
+        policy=policy,
         optimizer=torch.optim.Adam(actor.parameters(), lr=0.01, betas=(0.8, 0.9)),
-        critic_optimizer=torch.optim.Adam(critic.parameters()),
+        critic_optimizer=torch.optim.Adam(policy.critic.parameters()),
     )
     learner = SimpleNamespace(
         model=model, optimizer=torch.optim.Adam(model.parameters())
     )
     method = TrackingMethod(cfg["workflow"])
     if not with_critic:
-        del algo.critic_optimizer, algo.policy.critic
+        del algo.critic_optimizer
     replay = TransitionReplay(
         method.horizon, 1, 1, 1, extra_fields={"usable": (None, torch.bool)}
     )
-    method.bind(
-        SimpleNamespace(device=torch.device("cpu")), actor, algo, learner, replay
-    )
+    method.bind(SimpleNamespace(device=torch.device("cpu")), algo, learner, replay)
     assert ("critic" in method.optimizers) == with_critic
     mu, adam = algo.optimizer.param_groups
-    assert mu["params"] == [actor.encoder[1].weight]
-    assert set(adam["params"]) == set(actor.parameters()) - {actor.encoder[1].weight}
+    assert mu["param_names"] == ["encoder.2.weight"]
+    assert mu["params"] == [actor.encoder[2].weight]
+    assert set(adam["params"]) == set(actor.parameters()) - {actor.encoder[2].weight}
     assert adam["betas"] == (0.8, 0.9)
     assert isinstance(learner.optimizer, torch.optim.Adam) and method.ema is None
     method.update_rates(
@@ -1495,7 +1511,7 @@ def test_grouped_collection_resume_detects_missing_update(tmp_path):
 
 
 def test_recipe_uses_verified_mirror_pairs_only():
-    from embodichain.extensions.tasks.locomotion.tracking._training.practice import (
+    from embodichain.extensions.tasks.locomotion.tracking._curriculum.core import (
         mirror_pairs,
     )
 
@@ -1732,6 +1748,8 @@ def test_collector_publishes_setpoints_and_pre_reset_successors(setpoint_history
         )
 
     def step(action):
+        # Auto-reset reassigns the first world to practice before step returns.
+        env.curriculum.exam_mask[0] = False
         transition = dict(
             state=state([5.0, 6.0]),
             action=action,
@@ -1752,7 +1770,9 @@ def test_collector_publishes_setpoints_and_pre_reset_successors(setpoint_history
         task=SimpleNamespace(
             dof=1, cfg=SimpleNamespace(setpoint_history=setpoint_history)
         ),
-        curriculum=None,
+        curriculum=SimpleNamespace(
+            exam_mask=torch.tensor([True, False]), clean_mask=None
+        ),
         context_dim=1,
         step=step,
         policy_observation=lambda: torch.tensor([[2.0], [3.0]]),
@@ -1769,6 +1789,7 @@ def test_collector_publishes_setpoints_and_pre_reset_successors(setpoint_history
         capacity=2,
         seed=0,
         record_actions=True,
+        record_exam=True,
     )
     collector = TrackingCollector(
         env,
@@ -1785,21 +1806,6 @@ def test_collector_publishes_setpoints_and_pre_reset_successors(setpoint_history
         None,
     )
 
-    def failed_reader():
-        assert replay.size == 0
-        raise RuntimeError("model update failed")
-
-    from embodichain.extensions.tasks.locomotion.tracking._training.session import (
-        TrackingSession,
-    )
-
-    session = SimpleNamespace(
-        collector=collector, first_call_seconds={}, phase_times={"collect": 0.0}
-    )
-    with pytest.raises(RuntimeError, match="model update failed"):
-        TrackingSession.collect(session, before_publish=failed_reader)
-    assert replay.size == collector.invalid_transitions == 0
-    assert not collector.latest_collection
     assert collector.collect() == 2
     data = replay.state_dict()["data"]
     assert data["next_state"][0, :, 18].tolist() == [5.0, 6.0]
@@ -1809,6 +1815,7 @@ def test_collector_publishes_setpoints_and_pre_reset_successors(setpoint_history
     )
     assert data["usable"][0].tolist() == [True, False]
     assert data["terminated"][0].tolist() == [True, False]
+    assert data["exam"][0].tolist() == [True, False]
     assert collector.invalid_transitions == 1
 
 

@@ -85,60 +85,69 @@ def replay_motion_starts(
     motion: MotionLibrary | None = None,
     *,
     generator: torch.Generator | None = None,
-    environment_weights: torch.Tensor | None = None,
+    exam_share: float = 0.0,
 ) -> MotionModelStart:
     """Sample usable starts with episode-padded history and preserved encoder bias.
 
-    Pass a dedicated generator to keep the sampled starts independent of the
-    world-model window sampler. Otherwise the replay instance owns the draws.
-    Optional environment weights bias the measured start distribution only.
+    A dedicated generator keeps actor draws independent of fitting windows.
+    A positive exam share stratifies starts by the role at collection time.
     """
-    for _ in range(4):
-        data = replay.sample_starts(
-            batch_size * 4,
+    fields = ("state", "context", "frame", "previous_action", "usable")
+    if exam_share:
+        selected = replay.sample_stratified_starts(
+            batch_size,
             task.cfg.history_steps,
-            fields=("state", "context", "frame", "previous_action", "usable"),
+            label_field="exam",
+            positive_fraction=exam_share,
+            valid_field="usable",
+            fields=fields,
             generator=generator,
-            environment_weights=environment_weights,
         )
-        mask = (
-            data["history_complete"]
-            & data["start"]["usable"]
-            & data["history"]["usable"].all(-1)
-        )
-        indices = mask.nonzero(as_tuple=False).squeeze(-1)
-        if indices.numel() >= batch_size:
-            indices = indices[:batch_size]
-            start = {
-                name: data["start"][name][indices]
-                for name in ("state", "context", "frame", "previous_action", "usable")
-            }
-            history = {
-                name: data["history"][name][indices]
-                for name in ("state", "previous_action", "context")
-            }
-            reference = None
-            if task.reference_orientation_history or task.xy_feedback:
-                if motion is None:
-                    raise ValueError(
-                        "Replay history requires the original motion library"
-                    )
-                reference = motion.frame(data["history"]["frame"][indices])
-            observations = task.observation(
-                unpack_robot_state(history["state"]),
-                history["previous_action"],
-                history["context"][..., 1 : 1 + task.dof],
-                reference,
+        start, history = selected["start"], selected["history"]
+    else:
+        for _ in range(4):
+            data = replay.sample_starts(
+                batch_size * 4,
+                task.cfg.history_steps,
+                fields=fields,
+                generator=generator,
             )
-            return MotionModelStart(
-                start["state"],
-                start["context"],
-                start["frame"],
-                observations,
-                start["previous_action"],
-                start["usable"],
+            mask = (
+                data["history_complete"]
+                & data["start"]["usable"]
+                & data["history"]["usable"].all(-1)
             )
-    raise RuntimeError("Replay has too few usable starts with complete history.")
+            indices = mask.nonzero(as_tuple=False).squeeze(-1)[:batch_size]
+            if indices.numel() == batch_size:
+                start = {k: data["start"][k][indices] for k in fields}
+                keys = ("state", "previous_action", "context")
+                if task.reference_orientation_history or task.xy_feedback:
+                    keys += ("frame",)
+                history = {k: data["history"][k][indices] for k in keys}
+                break
+        else:
+            raise RuntimeError(
+                "Replay has too few usable starts with complete history."
+            )
+    reference = None
+    if task.reference_orientation_history or task.xy_feedback:
+        if motion is None:
+            raise ValueError("Replay history requires the original motion library")
+        reference = motion.frame(history["frame"])
+    observations = task.observation(
+        unpack_robot_state(history["state"]),
+        history["previous_action"],
+        history["context"][..., 1 : 1 + task.dof],
+        reference,
+    )
+    return MotionModelStart(
+        start["state"],
+        start["context"],
+        start["frame"],
+        observations,
+        start["previous_action"],
+        start["usable"],
+    )
 
 
 @configclass
@@ -338,6 +347,11 @@ class MotionModelEnv:
         self.single_action_space = gym.spaces.Box(
             -float("inf"), float("inf"), (task.dof,)
         )
+
+    @property
+    def rollout_shape(self) -> tuple[int, int]:
+        """Return the active batch size and horizon selected for this rollout."""
+        return self.num_envs, self._horizon
 
     def set_starts(self, starts: MotionModelStart) -> None:
         """Copy a batch so replay replacement cannot change an outstanding rollout."""

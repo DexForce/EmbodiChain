@@ -29,9 +29,9 @@ from embodichain.extensions.tasks.locomotion.tracking._curriculum import (
     CurriculumCfg,
     MotionCurriculum,
 )
-from embodichain.extensions.tasks.locomotion.tracking._risk import _classes
-from embodichain.extensions.tasks.locomotion.tracking._training.practice import (
-    PhysicalCollection,
+from embodichain.extensions.tasks.locomotion.tracking._curriculum.risk import _classes
+from embodichain.extensions.tasks.locomotion.tracking._training.collector import (
+    role_actions,
 )
 
 
@@ -122,7 +122,7 @@ def test_run_up_and_delayed_physical_recheck_resume():
     assert c.statistics()["recheck_starts"] == 0
     c.set_progress(2)
     assert c.sample(ids[:1]).item() == 71
-    assert not c.timeout(torch.full_like(ids, 77), torch.full_like(ids, 6))[0]
+    assert not c.timeout(torch.full_like(ids, 6))[0]
     snap = c.state_dict()
     twin = _course(m, 128, **options)
     twin.load_state_dict(snap)
@@ -185,7 +185,6 @@ def test_ema_selection_only_changes_recheck_rows():
     qvel[30, 5] = 4
     m = MotionLibrary(qpos, qvel, [40, 40], ["turn", "still"], ["knee"], 10)
     c = _course(m, 3, actor="ema", review_start=3, risk_share=1, review_share=0)
-    collect = PhysicalCollection(SimpleNamespace(curriculum=c))
     measured = []
 
     def select(source):
@@ -194,15 +193,15 @@ def test_ema_selection_only_changes_recheck_rows():
 
     action = torch.zeros(3, 1)
     obs = torch.arange(1.0, 4.0)[:, None]
-    assert collect.actions(obs, action, 2, select) is action
-    assert collect.actions(obs, action, 3, select) is action
+    assert role_actions(c, obs, action, 2, select) is action
+    assert role_actions(c, obs, action, 3, select) is action
     c.sample(torch.tensor([1, 2]))
-    output = collect.actions(obs, action, 3, select)
+    output = role_actions(c, obs, action, 3, select)
     assert measured == ["ema"]
     assert torch.equal(output.flatten(), torch.tensor([0.0, 2.0, 0.0]))
     assert action.count_nonzero() == 0
     c.exclude(torch.tensor([1]))
-    assert collect.actions(obs, action, 4, select) is action
+    assert role_actions(c, obs, action, 4, select) is action
 
 
 @pytest.mark.parametrize("kind", ["review", "exam"])

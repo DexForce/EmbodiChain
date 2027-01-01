@@ -152,6 +152,7 @@ methods:
         <<: *residual_task
         masked_reset: true
         randomize_friction_once: true
+        physical_setpoint_clip: 20.0
         enable_self_collision: true
         start_gap: 0.01
         task:
@@ -164,16 +165,15 @@ methods:
         curriculum:
           kind: exam
           actor: ema
-          exam_start: 2000
+          exam_start: &exam_start 2000
           exam_risk_ramp: true
           exam_repeat_share: 1.0
-          physical_setpoint_clip: 20.0
           reset_previous_setpoint: true
           refill_on_exam: true
       method:
         bound_critic: true
         screen:
-          first: 2000
+          first: *exam_start
           every: 500
           segment: 0
           prefix_steps: 300
@@ -181,13 +181,15 @@ methods:
           rotation: 8
           actor: ema
         starts:
+          exam_start: *exam_start
           exam_share: 0.9
+          deployment_start: &deployment_start 3000
           deployment_share: 0.25
           deployment_worlds: 8192
           deployment_steps: 2
           deployment_burn: 300
         snapshots: {count: 5, interval: 500, source: ema}
-        actor_cost: {failure_weight: 3.0, failure_start: 2000}
+        actor_cost: {failure_weight: 3.0, failure_start: *exam_start}
         world_model:
           <<: *structured
           hidden_norm: layer
@@ -200,8 +202,8 @@ methods:
         lr_schedule:
           counter: policy_updates
           phases:
-            - {start: 2000, decay_steps: 5757, final_fraction: 0.3}
-            - {start: 3000, decay_steps: 6200, final_fraction: 0.3, critic_epochs: 1}
+            - {start: *exam_start, decay_steps: 5757, final_fraction: 0.3}
+            - {start: *deployment_start, decay_steps: 6200, final_fraction: 0.3, critic_epochs: 1}
 
   xmimic_v6:
     policy:

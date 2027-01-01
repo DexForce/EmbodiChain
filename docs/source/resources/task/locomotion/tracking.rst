@@ -281,14 +281,19 @@ updates and refills replay once. Every 500 updates it predicts up to 300
 steps on selected training clips. The first screen covers the full training
 split. Later screens revisit risky clips and rotate through the remainder.
 From 3,000 updates a separate noise-free model stream supplies up to a
-quarter of policy starts. Only physical transitions train the world model.
+quarter of policy starts. Measured starts use the role recorded at collection,
+even after the world changes roles. When both roles have usable histories,
+``workflow.method.starts.exam_share`` targets 90% exam starts by default
+in this preset. Set it to zero to remove the preference. Only physical
+transitions train the world model.
 The export averages up to five EMA snapshots taken 500 policy updates apart
 with the latest normalization.
 
 **XMimic v6** uses body-frame dynamics, contact features and a 32-bin
 critic. The actor adds local link errors and passes the first three targets
 directly to its decoder. The large-library recipe samples risk events
-and rare postures. It doubles the imagined horizon at 650 updates and
+and rare postures. The training flag ``--num-envs`` caps both the initial
+and late imagination batches. The preset doubles the imagined horizon at 650 updates and
 starts physical rechecks at 850. The short LAFAN1 recipe switches at 200
 and omits event sampling and rechecks. Change ``trainer.gym_config`` in a
 copy of the short recipe to use H1 or RP1.
@@ -357,6 +362,19 @@ identifies the starting preset. Reuse the file to resume with the same
 settings. Use ``workflow.preset`` in a new recipe to apply defaults. See
 :ref:`the component settings <motion-recipe-components>` for the individual
 options and checkpoint requirements.
+
+For ordinary random starts and BlinkMimic 2 practice, change one setting
+under ``workflow.task_options`` per trial. ``adaptive_sampling: false``
+removes return weighting. ``sampler: {failure_fraction: 0.0}`` removes the
+failure quota independently. Practice scores use the planned duration at
+reset, including any unplayed steps after an early fall. The
+``physical_setpoint_clip`` limit applies during training and evaluation
+and requires setpoint history when positive.
+
+When tying world-model weights, a new online run projects imported weights
+and statistics once. A frozen run requires symmetric weights and statistics
+on import and resume. The saved screen rotation survives a restart. A fresh
+run derives that rotation from the seed supplied on the first reset.
 
 Adding a robot
 --------------

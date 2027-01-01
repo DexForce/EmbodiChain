@@ -6,7 +6,6 @@
 
 from __future__ import annotations
 
-from collections.abc import Callable
 from typing import TYPE_CHECKING
 
 import torch
@@ -94,8 +93,9 @@ def build_replay(
     capacity: int,
     seed: int,
     record_actions: bool = False,
+    record_exam: bool = False,
 ) -> TransitionReplay:
-    """Allocate measured rows, with optional actions for reward diagnostics."""
+    """Allocate measured rows with optional policy actions and collection roles."""
     extras = dict(
         frame=(None, torch.int64),
         previous_action=(env.task.dof, torch.float32),
@@ -103,6 +103,8 @@ def build_replay(
     )
     if record_actions:
         extras["policy_action"] = (env.task.dof, torch.float32)
+    if record_exam:
+        extras["exam"] = (None, torch.bool)
     return TransitionReplay(
         capacity,
         env.num_envs,
@@ -158,13 +160,13 @@ def measure(
     action: torch.Tensor,
     flow: dict,
     generator: torch.Generator | None,
-    *,
-    before_publish: Callable[[], None] | None = None,
 ) -> MeasuredStep:
-    """Record one pre-reset successor after readers of the old ring finish."""
+    """Record one pre-reset successor with its original physical role."""
+    # A terminal step can reset the same world into a different role.
+    exam = env.curriculum.exam_mask.clone() if "exam" in replay.extra_fields else None
     step = sample_transition(env, before, action, flow, generator)
-    if before_publish is not None:
-        before_publish()
+    if exam is not None:
+        step.extras["exam"] = exam
     publish(replay, before, step)
     return step
 

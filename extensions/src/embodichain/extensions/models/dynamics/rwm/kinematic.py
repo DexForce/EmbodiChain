@@ -196,7 +196,8 @@ class KinematicWorldModel(nn.Module):
         self.feature_dim = (
             13 + 2 * len(cfg.joint_names) + 6 * (len(tree.moving_link_names) - 1)
         )
-        self.input_dim = self._input_features() + cfg.action_dim + cfg.context_dim
+        self._network_feature_dim = self._input_features()
+        self.input_dim = self._network_feature_dim + cfg.action_dim + cfg.context_dim
         self.register_buffer(
             "resting_position", torch.tensor(cfg.resting_position, dtype=torch.float32)
         )
@@ -208,6 +209,10 @@ class KinematicWorldModel(nn.Module):
         )
         self._build_network()
         self._statistics_frozen = False
+
+    def optimization_networks(self) -> tuple[nn.Module, ...]:
+        """Expose the ordered prediction networks for matrix updates and weight tying."""
+        return (self.net,)
 
     def _input_features(self) -> int:
         return self.feature_dim
@@ -274,7 +279,7 @@ class KinematicWorldModel(nn.Module):
                 raise ValueError(f"{name} must be aligned FP32 data with width {width}")
         features = self._network_features(state, features, action, context)
         if (
-            features.shape != state.shape[:-1] + (self._input_features(),)
+            features.shape != state.shape[:-1] + (self._network_feature_dim,)
             or features.dtype != torch.float32
             or features.device != state.device
         ):

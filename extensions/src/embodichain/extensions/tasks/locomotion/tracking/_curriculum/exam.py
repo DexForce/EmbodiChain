@@ -6,13 +6,14 @@
 
 from __future__ import annotations
 
+from functools import cached_property
 from typing import TYPE_CHECKING
 
 import torch
 
 if TYPE_CHECKING:
-    from embodichain.data_pipeline.datasets.motion import MotionStartSampler
-    from ._curriculum import CurriculumCfg
+    from embodichain.data_pipeline.datasets.motion import MotionLibrary
+    from .core import CurriculumCfg
 
 __all__: list[str] = []
 
@@ -27,14 +28,15 @@ class ExamSampler:
 
     def __init__(
         self,
-        sampler: MotionStartSampler,
+        motion: MotionLibrary,
+        clips: torch.Tensor,
         rows: torch.Tensor,
         cfg: CurriculumCfg,
         generator: torch.Generator,
     ) -> None:
-        self.motion = m = sampler.motion
+        self.motion = m = motion
         self.cfg, self.generator = cfg, generator
-        self._clips = m.clip_ids(sampler.lower)
+        self._clips = clips
         self._running = torch.zeros_like(rows, dtype=torch.float32)
         self._assigned = torch.full_like(rows, m.num_clips)
         # A single discard slot permits fixed-size reductions, including when
@@ -44,15 +46,21 @@ class ExamSampler:
         self._failure = torch.full_like(self._measured_at, m.num_frames)
         self._prediction = torch.zeros_like(m.starts, dtype=torch.float32)
         self._predicted_at = torch.full_like(m.starts, -1)
-        # Rotation consumes neither reset randomness nor the learner's RNG.
-        rng = torch.Generator().manual_seed((generator.initial_seed() + 7919) % 2**64)
-        self._rotation = torch.randperm(m.num_clips, device="cpu", generator=rng).to(
-            m.device
-        )
         self._predicted_failure = torch.full_like(m.starts, m.num_frames)
         self._limit = rows.new_tensor(round(len(rows) * cfg.exam_share))
         self._lower = m.starts.clone()
         self._frontier = torch.zeros_like(m.starts)
+
+    @cached_property
+    def _rotation(self) -> torch.Tensor:
+        # The first reset seeds named generators after environment construction.
+        # Use an independent stream and retain any restored permutation.
+        seed = (self.generator.initial_seed() + 7919) % 2**64
+        return torch.randperm(
+            self.motion.num_clips,
+            device="cpu",
+            generator=torch.Generator().manual_seed(seed),
+        ).to(self.motion.device)
 
     def buffers(self) -> dict[str, torch.Tensor]:
         """Keep the last completed outcomes and the table in force until refresh."""

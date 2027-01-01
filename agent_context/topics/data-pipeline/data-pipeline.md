@@ -119,8 +119,10 @@ paired FK errors. Keep learning and reset logic independent of the source rig.
 
 `datasets/motion/sampling.py` owns reference-start curriculum statistics. It mixes
 uniform bins, capped low-return softmax and historical low-return weights. Repeated
-bins in one completed-episode batch are averaged before EMA updates. The sampler
-checkpoints motion layout and statistics; the task owns its named sampling RNG.
+bins in one completed-episode batch are averaged before EMA updates.
+`include_returns=False` preserves the uniform or cluster-balanced base
+and any configured failure quota. The sampler checkpoints motion layout
+and statistics. The task owns its named sampling RNG.
 
 ## Online worker contract
 

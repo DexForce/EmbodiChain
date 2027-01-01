@@ -18,6 +18,8 @@
 
 from __future__ import annotations
 
+from copy import deepcopy
+import json
 from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import Mock
@@ -38,6 +40,7 @@ from embodichain.extensions.tasks.locomotion.tracking._storage.checkpoint import
 )
 from embodichain.extensions.tasks.locomotion.tracking._storage.identity import (
     canonical_recipe,
+    resume_identity,
 )
 from embodichain.extensions.tasks.locomotion.tracking._training.practice import Practice
 from embodichain.learning.dynamics import (
@@ -126,6 +129,35 @@ def test_fixed_exports_preserve_original_schema_and_expand_losslessly(preset, tm
         load_evaluation_state(path)
 
 
+def test_fixed_run_records_execution_switches_only_in_full_recipe(tmp_path):
+    from embodichain.extensions.tasks.locomotion.tracking._training.session import (
+        TrackingSession,
+    )
+
+    run = _run(
+        "xmimic_v2",
+        execution=dict(
+            compile_mode=None, actor_geometry="batched", policy_cuda_graph=True
+        ),
+        eval_every=0,
+    )
+    session = Mock(
+        output=tmp_path, config=run.config, workflow=run.config["workflow"], index=0
+    )
+    session._run_metadata.return_value = run
+    # Read the actual durable recipe, stopping before physical collection.
+    session.update.side_effect = RuntimeError("stop before collection")
+    with pytest.raises(RuntimeError, match="stop before collection"):
+        TrackingSession.run(session, target=1)
+    saved = json.loads((tmp_path / "configs/train.json").read_text())
+    assert compose(saved, tmp_path) == run.config
+    state = run.snapshot({}, skipped=0, snapshots=[])
+    assert state["schema"] == 8
+    assert {"actor_geometry", "policy_cuda_graph"}.isdisjoint(
+        state["config"]["workflow"]["execution"]
+    )
+
+
 @pytest.mark.parametrize(
     ("preset", "options"),
     [
@@ -140,6 +172,52 @@ def test_schema_follows_components_even_for_a_modified_fixed_preset(preset, opti
     state = run.snapshot({}, skipped=0, snapshots=[])
     assert state["schema"] == 9
     assert state["identity"] == run.identity and state["config"] == run.config
+
+
+def test_schema9_migrates_legacy_actuator_limit_before_evaluation_and_resume(tmp_path):
+    from embodichain.extensions.tasks.locomotion.tracking.evaluation.physical import (
+        prepare_evaluation,
+    )
+
+    run = _run("blinkmimic")
+    actor = torch.nn.Linear(1, 1, bias=False)
+    state = deepcopy(run.fields())
+    # Schema 9 stored the same limit in the bound recipe, both deployments,
+    # the effective task and the sampler's private configuration.
+    state["identity"]["gym"] = deepcopy(state["gym_config"])
+    for options in (
+        state["config"]["workflow"]["task_options"],
+        deployment_options(state["gym_config"]),
+        deployment_options(state["identity"]["gym"]),
+        state["identity"]["task"],
+    ):
+        options["curriculum"]["physical_setpoint_clip"] = options.pop(
+            "physical_setpoint_clip"
+        )
+    course = dict(kind="exam", physical_setpoint_clip=20.0)
+    state.update(
+        purpose="training",
+        policy={"actor.weight": actor.weight.detach()},
+        ema=torch.optim.swa_utils.AveragedModel(actor).state_dict(),
+        trainer=dict(num_skipped_updates=0),
+        practice=dict(snapshots=[]),
+        course=dict(identity=(course, "unitree/g1")),
+    )
+    assert compose(state["config"], tmp_path) == run.config
+    assert resume_identity(state["identity"]) == resume_identity(run.identity)
+    path = tmp_path / "latest.pt"
+    torch.save(state, path)
+    loaded = load_evaluation_state(path)
+    assert loaded["course"]["identity"] == (dict(kind="exam"), "unitree/g1")
+    assert loaded["config"] == run.config
+    assert loaded["identity"]["physical_setpoint_clip"] == 20.0
+    options = prepare_evaluation(loaded["gym_config"])
+    _, task = resolve_options(options)
+    assert task.curriculum.kind == "none" and task.physical_setpoint_clip == 20.0
+    course["physical_setpoint_clip"] = 21.0
+    torch.save(state, path)
+    with pytest.raises(ValueError, match="physical_setpoint_clip"):
+        load_evaluation_state(path)
 
 
 def test_curriculum_resume_checks_participants_before_modifying_learner(tmp_path):

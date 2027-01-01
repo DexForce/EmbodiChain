@@ -44,7 +44,8 @@ class TransitionReplay:
         action_dim: Flat control width.
         context_dim: Optional recorded physical-context width.
         device: Storage and sampling device.
-        max_bytes: Optional allocation ceiling, checked before allocating.
+        max_bytes: Optional storage ceiling, including the lazy stratified
+            index when requested. Checked before allocating either buffer.
         seed: Replay-owned sampling RNG seed.
         extra_fields: Named scalar/vector fields as ``(width, dtype)`` pairs.
             ``width=None`` denotes a scalar. Values travel with their transition.
@@ -133,6 +134,8 @@ class TransitionReplay:
         self._episode_step = torch.zeros_like(self._episode_id)
         self.generator = torch.Generator(device=self.device).manual_seed(seed)
         self.size, self.cursor = 0, 0
+        self._max_bytes = max_bytes
+        self._start_index: _StartIndex | None = None
 
     def _check(self, name: str, value: torch.Tensor) -> None:
         width, dtype = self._fields[name]
@@ -202,6 +205,8 @@ class TransitionReplay:
         self._episode_step.copy_(torch.where(done, 0, self._episode_step + 1))
         self.cursor = (self.cursor + 1) % self.capacity
         self.size = min(self.size + 1, self.capacity)
+        if self._start_index is not None:
+            self._start_index.pending += 1
 
     @torch.no_grad()
     def truncate_episodes(self, env_ids: torch.Tensor) -> None:
@@ -225,6 +230,9 @@ class TransitionReplay:
         self._data["truncated"][(self.cursor - 1) % self.capacity, ids] = True
         self._episode_id[ids] += 1
         self._episode_step[ids] = 0
+        if self._start_index is not None:
+            # The truncated flag itself can be the requested label.
+            self._start_index.pending = max(1, self._start_index.pending)
 
     def _row(self, ages: torch.Tensor) -> torch.Tensor:
         return (self.cursor - self.size + ages) % self.capacity
@@ -301,15 +309,12 @@ class TransitionReplay:
         *,
         generator: torch.Generator | None = None,
         fields: Sequence[str] | None = None,
-        environment_weights: torch.Tensor | None = None,
     ) -> dict[str, Any]:
         """Gather sampled starts and oldest-first boundary-padded history.
 
         Args:
             batch_size: Number of starts.
             history_length: Number of states including the selected current one.
-            environment_weights: Optional nonnegative sampling weights per environment
-                with positive total mass. Ages remain uniform within each environment.
             generator: Optional sampling RNG on the replay device.
             fields: Optional field names for both start and history. Names are
                 deduplicated and returned in declared schema order. None includes
@@ -332,23 +337,83 @@ class TransitionReplay:
             raise ValueError("Need nonempty replay and positive start/history sizes")
         selected = self._select_fields(fields)
         ages = self._draw(batch_size, self.size, generator)
-        if environment_weights is None:
-            envs = self._draw(batch_size, self.num_envs, generator)
-        else:
-            if (
-                environment_weights.shape != (self.num_envs,)
-                or environment_weights.device != self._episode_id.device
-                or not environment_weights.is_floating_point()
-            ):
-                raise ValueError(
-                    "Expected one floating-point weight per environment on the replay device"
-                )
-            envs = torch.multinomial(
-                environment_weights,
-                batch_size,
-                replacement=True,
-                generator=self.generator if generator is None else generator,
+        envs = self._draw(batch_size, self.num_envs, generator)
+        return self._gather_starts(ages, envs, history_length, selected)
+
+    def sample_stratified_starts(
+        self,
+        batch_size: int,
+        history_length: int,
+        *,
+        label_field: str,
+        positive_fraction: float,
+        valid_field: str,
+        generator: torch.Generator | None = None,
+        fields: Sequence[str] | None = None,
+    ) -> dict[str, Any]:
+        """Draw complete histories with replacement from two recorded classes.
+
+        Args:
+            batch_size: Number of starts.
+            history_length: Number of states including the selected current one.
+            label_field: Scalar boolean field on the selected transition.
+            positive_fraction: Probability of choosing the true class. When
+                either class has no eligible history, draw from the other.
+            valid_field: Scalar boolean required throughout each history.
+            generator: Optional sampling RNG on the replay device.
+            fields: Optional projection as in :meth:`sample_starts`.
+
+        Returns:
+            The same fields as :meth:`sample_starts`. Each eligible start has
+            equal probability within its class. Real reset padding is allowed,
+            but missing history from overwritten transitions is excluded.
+
+        Raises:
+            RuntimeError: Neither class has a usable start.
+        """
+        if (
+            type(batch_size) is not int
+            or batch_size < 1
+            or type(history_length) is not int
+            or history_length < 1
+            or not self.size
+            or not 0 <= positive_fraction <= 1
+        ):
+            raise ValueError(
+                "Need nonempty replay, positive sizes and a valid fraction"
             )
+        if any(
+            self._fields.get(key) != (None, torch.bool)
+            for key in (label_field, valid_field)
+        ):
+            raise ValueError("Start labels and validity must be scalar boolean fields")
+        selected = self._select_fields(fields)
+        if self._start_index is None:
+            size = self.capacity * (4 * self.num_envs + 16)
+            if (
+                self._max_bytes is not None
+                and self.allocated_bytes + size > self._max_bytes
+            ):
+                raise ValueError("Stratified replay index would exceed max_bytes")
+            self._start_index = _StartIndex(self)
+            self.allocated_bytes += size
+        index = self._start_index
+        index.refresh(self, history_length, label_field, valid_field)
+        rows, envs = index.draw(
+            batch_size,
+            positive_fraction,
+            self.generator if generator is None else generator,
+        )
+        ages = (rows - self.cursor + self.size) % self.capacity
+        return self._gather_starts(ages, envs, history_length, selected)
+
+    def _gather_starts(
+        self,
+        ages: torch.Tensor,
+        envs: torch.Tensor,
+        history_length: int,
+        selected: dict[str, torch.Tensor],
+    ) -> dict[str, Any]:
         rows = self._row(ages)
         steps = self._data["episode_step"][rows, envs]
         back = torch.arange(history_length - 1, -1, -1, device=self.device)
@@ -442,6 +507,89 @@ class TransitionReplay:
             current.copy_(saved)
         self.generator.set_state(candidate_rng.get_state())
         self.size, self.cursor = size, cursor
+        if self._start_index is not None:
+            self._start_index.key = None
+
+
+class _StartIndex:
+    """Index only usable starts. Each row groups false, invalid and true columns.
+
+    Appends affect new rows and up to history_length - 1 oldest rows.
+    Draws search two row-count prefixes, independent of class rarity. The
+    index is derived entirely from retained metadata, never checkpointed.
+    """
+
+    def __init__(self, replay: TransitionReplay) -> None:
+        self.columns = torch.empty(
+            (replay.capacity, replay.num_envs), dtype=torch.int32, device=replay.device
+        )
+        self.counts = torch.empty(
+            (2, replay.capacity), dtype=torch.long, device=replay.device
+        )
+        self.key = None
+        self.pending = 0
+
+    def refresh(
+        self, replay: TransitionReplay, history: int, label: str, valid: str
+    ) -> None:
+        key = (history, label, valid)
+        if self.key != key:
+            self.counts.zero_()
+            self.pending = replay.size
+            self.key = key
+        if not self.pending:
+            return
+        # Existing histories can lose a predecessor only at the oldest edge.
+        # Recompute that prefix and the new suffix using validity prefix sums.
+        first_new = max(0, replay.size - self.pending)
+        if first_new and replay.size == replay.capacity and history > 1:
+            self._update(replay, 0, min(history - 1, first_new))
+        self._update(replay, first_new, replay.size)
+        self.pending = 0
+
+    def _update(self, replay: TransitionReplay, start: int, stop: int) -> None:
+        history, label, valid = self.key
+        begin = max(0, start - history + 1)
+        rows = replay._row(torch.arange(begin, stop, device=replay.device))
+        # Prefix i counts invalid samples strictly before row i.
+        invalid = (~replay._data[valid][rows]).cumsum(0, dtype=torch.int32)
+        prefix = torch.nn.functional.pad(invalid, (0, 0, 1, 0))
+        rows = rows[start - begin :]
+        back = replay._data["episode_step"][rows].clamp_max(history - 1)
+        first = (
+            torch.arange(start - begin, stop - begin, device=replay.device)[:, None]
+            - back
+        )
+        good = (first >= 0) & (
+            invalid[start - begin :] == prefix.gather(0, first.clamp_min(0))
+        )
+        labels = replay._data[label][rows]
+        group = torch.where(good, labels.to(torch.int8) * 2 - 1, 0)
+        self.columns[rows] = group.argsort(dim=1, stable=True).int()
+        self.counts[0, rows] = (group < 0).sum(1)
+        self.counts[1, rows] = (group > 0).sum(1)
+
+    def draw(
+        self, size: int, fraction: float, generator: torch.Generator
+    ) -> tuple[torch.Tensor, torch.Tensor]:
+        capacity = self.columns.shape[0]
+        cdf = self.counts.flatten().cumsum(0)
+        if not bool(cdf[-1]):
+            raise RuntimeError("Replay has no usable starts with complete history")
+        negatives = cdf[capacity - 1]
+        positives = cdf[-1] - negatives
+        choose, offset = torch.rand(
+            (2, size), device=cdf.device, generator=generator, dtype=torch.float64
+        )
+        positive = (negatives == 0) | ((positives > 0) & (choose < fraction))
+        rank = (offset * torch.where(positive, positives, negatives)).long()
+        rank += torch.where(positive, negatives, 0)
+        index = torch.searchsorted(cdf, rank, right=True)
+        rows = index % capacity
+        # Negative columns occupy the left edge and positive ones the right.
+        distance = cdf[index] - rank
+        columns = self.columns[rows, torch.where(positive, -distance, distance - 1)]
+        return rows, columns.long()
 
 
 class ReplayWindowSampler:

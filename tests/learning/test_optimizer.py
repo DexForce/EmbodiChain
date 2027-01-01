@@ -110,7 +110,10 @@ def test_build_lr_scheduler_cosine_requires_t_max() -> None:
 
 
 @pytest.mark.skipif(not hasattr(torch.optim, "Muon"), reason="Requires Muon")
-def test_normuon_whitens_only_live_inputs_and_restores_the_refresh_schedule() -> None:
+@pytest.mark.parametrize("dtype", [torch.float32, torch.bfloat16, torch.float64])
+def test_normuon_whitens_only_live_inputs_and_restores_the_refresh_schedule(
+    dtype: torch.dtype,
+) -> None:
     from copy import deepcopy
     from embodichain.learning.optim import (
         HiddenMuon,
@@ -122,7 +125,7 @@ def test_normuon_whitens_only_live_inputs_and_restores_the_refresh_schedule() ->
     def setup():
         model = nn.Sequential(
             nn.Linear(3, 6), nn.SiLU(), nn.Linear(6, 4), nn.Linear(4, 2)
-        )
+        ).to(dtype)
         optimizer = HiddenMuon(
             [model],
             torch.optim.Adam(model.parameters(), lr=0.02),
@@ -136,7 +139,7 @@ def test_normuon_whitens_only_live_inputs_and_restores_the_refresh_schedule() ->
         torch.random.default_generator.manual_seed(24)
         model, optimizer = setup()
     ema = build_ema(model, decay=0.8, use_buffers=True)
-    inputs = torch.randn(8, 3, generator=torch.Generator().manual_seed(32))
+    inputs = torch.randn(8, 3, generator=torch.Generator().manual_seed(32)).to(dtype)
     weight = model[0].weight
     before = weight.detach().clone()
     optimizer.zero_grad()
@@ -147,14 +150,16 @@ def test_normuon_whitens_only_live_inputs_and_restores_the_refresh_schedule() ->
     optimizer.step()
 
     state = optimizer.state[weight]
-    gram = inputs[::4].T @ inputs[::4] / 2
+    sample = inputs[::4].float()
+    gram = sample.T @ sample / 2
     torch.testing.assert_close(state["input_moment"], gram)
     inverse = state["input_factor"]
     expected = gram + (0.2 * gram.diagonal().mean() + 1e-8) * torch.eye(3)
     torch.testing.assert_close(inverse.T @ inverse, torch.linalg.inv(expected))
     lengths = (weight.detach() - before).norm(dim=1)
     assert lengths.min() > 0
-    torch.testing.assert_close(lengths, lengths.mean().expand_as(lengths))
+    if dtype == torch.float32:
+        torch.testing.assert_close(lengths, lengths.mean().expand_as(lengths))
     assert "momentum_buffer" in optimizer.state[model[2].weight]
     assert "exp_avg" in optimizer.state[model[-1].weight]
     assert "exp_avg" in optimizer.state[model[0].bias]
@@ -177,6 +182,10 @@ def test_normuon_whitens_only_live_inputs_and_restores_the_refresh_schedule() ->
         validate_parameter_groups(resumed, bad)
     validate_parameter_groups(resumed, saved)
     resumed.load_state_dict(saved)
+    for key in ("input_moment", "input_factor"):
+        torch.testing.assert_close(
+            resumed.state[other[0].weight][key], state[key], atol=0, rtol=0
+        )
     for _ in range(9):
         advance(model, optimizer)
         advance(other, resumed)

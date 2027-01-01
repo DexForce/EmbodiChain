@@ -225,6 +225,9 @@ def test_scene_rejects_changed_joint_targets_under_same_profile() -> None:
     from types import SimpleNamespace
     import torch
     from embodichain.extensions.robots.motion import load_tracking_profile
+    from embodichain.extensions.tasks.locomotion.tracking._deployment import (
+        TrackingOptions,
+    )
     from embodichain.extensions.tasks.locomotion.tracking._storage.identity import (
         identity,
     )
@@ -247,6 +250,7 @@ def test_scene_rejects_changed_joint_targets_under_same_profile() -> None:
         step_dt=0.02,
         solver_steps=4,
         task=task,
+        motion_cfg=TrackingOptions(),
         urdf="<robot/>",
     )
     saved = {"identity": identity(env)}
@@ -259,6 +263,11 @@ def test_scene_rejects_changed_joint_targets_under_same_profile() -> None:
         del saved["identity"]["observation"][key]
     env.motion.content_digest = "walk"
     verify_deployment(saved, identity(env))
+    env.motion_cfg.physical_setpoint_clip = 20.0
+    clipped = identity(env)
+    env.motion_cfg.physical_setpoint_clip = 0.0
+    with pytest.raises(ValueError, match="controls differ"):
+        verify_deployment({"identity": clipped}, identity(env))
     task.cfg.reference_heading_preview = True
     with pytest.raises(ValueError, match="controls differ"):
         verify_deployment(saved, identity(env))
@@ -937,6 +946,7 @@ def test_imported_world_model_sources_survive_policy_export(
     class Session(session.TrackingSession):
         def __init__(self, config, resolved, directory, *, resume):
             self.model = torch.nn.Linear(1, 1)
+            self.learning = session.TrackingMethod(config["workflow"])
             self.env = SimpleNamespace(device="cpu")
             self.config, self.gym_config = config, resolved.gym
             self.identity = dict(

@@ -18,9 +18,39 @@ if TYPE_CHECKING:
     from embodichain.extensions.models.policy.motion_tracking import (
         MotionTrackingPolicy,
     )
+    from .._curriculum import MotionCurriculum
     from ..motion_tracking import MotionTrackingEnv
 
 __all__: list[str] = []
+
+
+def role_actions(
+    course: MotionCurriculum | None,
+    obs: torch.Tensor,
+    action: torch.Tensor,
+    updates: int,
+    select: Callable[[str], torch.nn.Module],
+) -> torch.Tensor:
+    """Apply the configured actor only to rows assigned a physical role."""
+    if course is None:
+        return action
+    course.set_progress(updates)
+    cfg = course.cfg
+    if cfg.kind == "review":
+        if cfg.actor == "ema" and cfg.risk_share and 0 < cfg.review_start <= updates:
+            # Recheck only the training rows assigned to risky clips.
+            clean = course.clean_mask
+            if clean is None:
+                return action
+            rows = clean.nonzero().flatten()
+            if len(rows):
+                return action.index_copy(0, rows, select(cfg.actor)(obs[rows]))
+        return action
+    if updates < cfg.exam_start:
+        return action
+    if cfg.actor == "live" or not updates:
+        return action
+    return torch.where(course.exam_mask[:, None], select(cfg.actor)(obs), action)
 
 
 class TrackingCollector:
@@ -51,7 +81,7 @@ class TrackingCollector:
         self.latest_collection: dict[str, torch.Tensor | int] = {}
 
     @torch.no_grad()
-    def collect(self, *, before_publish: Callable[[], None] | None = None) -> int:
+    def collect(self) -> int:
         """Append one vector step and return its physical transition count."""
         # Physical data are copied into replay before the next learning phase.
         if self.compile_mode is not None:
@@ -71,7 +101,6 @@ class TrackingCollector:
             action,
             self.exploration,
             self.generator,
-            before_publish=before_publish,
         )
         self.invalid_transitions += int((~step.extras["usable"]).sum())
         self.latest_collection = {

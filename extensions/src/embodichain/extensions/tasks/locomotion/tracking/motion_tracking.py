@@ -242,6 +242,7 @@ class MotionTrackingEnv(EmbodiedEnv):
                 self.num_envs,
                 self.get_generator("motion_curriculum"),
                 profile=self.profile_key,
+                adaptive_sampling=c.adaptive_sampling,
                 kinematics=self.kin,
                 clearance=self.profile.clearance,
             )
@@ -458,11 +459,17 @@ class MotionTrackingEnv(EmbodiedEnv):
             frames = self.motion.starts[ids]
         if (
             frames is None
-            and self.motion_cfg.adaptive_sampling
             and self.motion_cfg.random_start
+            and (
+                self.motion_cfg.adaptive_sampling
+                or self.motion_cfg.sampler.failure_fraction
+                or self.motion_cfg.sampler.clusters
+            )
         ):
             frames = self.start_sampler.sample(
-                len(ids), self.get_generator("motion_reset")
+                len(ids),
+                self.get_generator("motion_reset"),
+                include_returns=self.motion_cfg.adaptive_sampling,
             )
         if frames is None:
             generator = self.get_generator("motion_reset")
@@ -843,7 +850,7 @@ class MotionTrackingEnv(EmbodiedEnv):
     def check_truncated(self, obs: TensorDict, info: dict[str, Any]) -> torch.Tensor:
         ended = self.motion.remaining(self.motion_frame) == 0
         if self.curriculum is not None:
-            ended |= self.curriculum.timeout(self.motion_frame, self._episode_steps)
+            ended |= self.curriculum.timeout(self._episode_steps)
         return ended
 
     def get_reward(
@@ -861,21 +868,28 @@ class MotionTrackingEnv(EmbodiedEnv):
         **kwargs: Any,
     ) -> None:
         kwargs["truncateds"].logical_and_(~kwargs["terminateds"])
-        adaptive_ends = dones if self.motion_cfg.adaptive_sampling else None
+        adaptive = self.motion_cfg.adaptive_sampling
+        eligible = None
         if self.curriculum is not None:
-            adaptive_ends = self.curriculum.observe(
+            eligible = self.curriculum.observe(
                 self.motion_frame,
                 kwargs["terminateds"],
                 kwargs["truncateds"],
                 self._transition_valid,
                 self._margin,
             )
-        if adaptive_ends is not None:
-            ids = torch.nonzero(adaptive_ends, as_tuple=False).flatten()
-            if len(ids):
-                horizon = self.motion.remaining(self._episode_start[ids]).clamp_max(
-                    self.max_episode_steps
-                )
+        elif adaptive or (
+            self.motion_cfg.sampler.failure_fraction and self.motion_cfg.random_start
+        ):
+            eligible = dones
+        if eligible is not None:
+            ids = torch.nonzero(eligible, as_tuple=False).flatten()
+            if len(ids) and adaptive:
+                horizon = (
+                    self.motion.remaining(self._episode_start[ids])
+                    if self.curriculum is None
+                    else self.curriculum.planned_steps[ids]
+                ).clamp_max(self.max_episode_steps)
                 maximum = (
                     self.task.max_step_reward
                     * (1 - self.motion_cfg.gamma**horizon)
@@ -883,13 +897,13 @@ class MotionTrackingEnv(EmbodiedEnv):
                 )
                 ratio = self._episode_discounted_return[ids] / maximum
                 self.start_sampler.update(self._episode_start[ids], ratio)
-                if self.motion_cfg.sampler.failure_fraction:
-                    # The curriculum bins transitions by the departing frame.
-                    frame = self.motion_frame[ids]
-                    if self.curriculum is not None:
-                        frame = frame - 1
-                    self.start_sampler.record_ends(frame, kwargs["terminateds"][ids])
                 info["completed_normalized_return"] = ratio.clone()
+            if len(ids) and self.motion_cfg.sampler.failure_fraction:
+                # The curriculum bins transitions by the departing frame.
+                frame = self.motion_frame[ids]
+                if self.curriculum is not None:
+                    frame = frame - 1
+                self.start_sampler.record_ends(frame, kwargs["terminateds"][ids])
         transition = info["transition"] = {
             "state": {k: v.clone() for k, v in self._transition_state.items()},
             "usable": self._transition_valid.clone(),

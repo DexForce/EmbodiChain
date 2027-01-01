@@ -13,8 +13,9 @@ from typing import Any, TYPE_CHECKING
 import torch
 
 from embodichain.data_pipeline.datasets.motion import MotionStartSampler
-from ._exam import ExamSampler
-from ._review import ReviewSampler
+from .exam import ExamSampler
+from .review import ReviewSampler
+from .._storage.schema import curriculum_identity
 from embodichain.utils import configclass
 
 if TYPE_CHECKING:
@@ -44,7 +45,6 @@ class CurriculumCfg:
     exam_risk_ramp: bool = False
     refill_on_exam: bool = False
     reset_previous_setpoint: bool = False
-    physical_setpoint_clip: float = 0.0
     exam_ramp: int = 1500
     exam_repeat_share: float = 0.5
 
@@ -64,9 +64,6 @@ class CurriculumCfg:
             type(self.exam_risk_ramp) is not bool
             or type(self.refill_on_exam) is not bool
             or type(self.reset_previous_setpoint) is not bool
-            or type(self.physical_setpoint_clip) not in (int, float)
-            or not math.isfinite(self.physical_setpoint_clip)
-            or self.physical_setpoint_clip < 0
             or (
                 (self.refill_on_exam or self.reset_previous_setpoint)
                 and self.kind != "exam"
@@ -103,27 +100,26 @@ class CurriculumCfg:
                 )
 
 
-def curriculum_identity(options: Mapping[str, Any]) -> dict[str, Any]:
-    """Compare curriculum settings across schema 9's opt-in reset additions."""
-    optional = (
-        "risk_share",
-        "rare_share",
-        "velocity_share",
-        "review_start",
-        "refill_on_exam",
-        "reset_previous_setpoint",
-        "physical_setpoint_clip",
-    )
-    result = {k: v for k, v in options.items() if k not in optional or v != 0}
-    # Legacy schema 9 exams recorded review settings even though exams never used them.
-    for key in ("reverse_share", "carry_slots", "carry_max_age"):
+def mirror_pairs(split: Any) -> torch.Tensor:
+    """Use only matching original and mirror IDs in the same source and recording."""
+    keys = {
+        key: i
+        for i, key in enumerate(
+            zip(split.sources, split.groups, split.names, strict=True)
+        )
+    }
+    pairs = []
+    for (source, group, name), i in keys.items():
+        if not name.endswith("_M"):
+            continue
+        j = keys.get((source, group, name[:-2]))
         if (
-            result.get("kind") != "review"
-            or not result.get(key)
-            or key == "carry_max_age"
+            j is not None
+            and not name[:-2].endswith("_M")
+            and split.frames[j] == split.frames[i]
         ):
-            result.pop(key, None)
-    return result
+            pairs.append((j, i))
+    return torch.tensor(pairs, dtype=torch.long).reshape(-1, 2)
 
 
 class MotionCurriculum:
@@ -142,6 +138,7 @@ class MotionCurriculum:
         generator: torch.Generator,
         *,
         profile: str,
+        adaptive_sampling: bool = False,
         kinematics: TreeKinematics | None = None,
         clearance: dict | None = None,
     ) -> None:
@@ -164,6 +161,7 @@ class MotionCurriculum:
         self._review = (
             ReviewSampler(
                 sampler,
+                self._clips,
                 self._rows,
                 cfg,
                 generator,
@@ -174,14 +172,15 @@ class MotionCurriculum:
             else None
         )
         self._exam = (
-            ExamSampler(sampler, self._rows, cfg, generator)
+            ExamSampler(m, self._clips, self._rows, cfg, generator)
             if cfg.kind == "exam"
             else None
         )
-        self._adaptive_practice = self._exam is not None and bool(
-            sampler.cfg.failure_fraction
+        self._adaptive_sampling = adaptive_sampling
+        self._practice_feedback = self._exam is not None and (
+            adaptive_sampling or bool(sampler.cfg.failure_fraction)
         )
-        if self._adaptive_practice:
+        if self._practice_feedback:
             self._base_cdf = torch.zeros_like(sampler.scores, dtype=torch.float64)
         self._next_refresh = 0
         self.falls = torch.zeros_like(sampler.scores)
@@ -202,9 +201,10 @@ class MotionCurriculum:
             )
         }
         self._collecting = False
-        self._active = torch.zeros(num_envs, device=m.device, dtype=torch.bool)
-        self.exam_mask = torch.zeros_like(self._active)
-        self._head = torch.zeros_like(self._active)
+        self.exam_mask = torch.zeros(num_envs, device=m.device, dtype=torch.bool)
+        # Zero denotes explicit, non-training starts.
+        self.planned_steps = torch.zeros_like(self._rows)
+        self._head = torch.zeros_like(self.exam_mask)
         self._target = torch.full_like(self._rows, -1)
 
     def set_mirror_pairs(self, pairs: torch.Tensor) -> None:
@@ -237,7 +237,9 @@ class MotionCurriculum:
         if self._exam is None:
             return self._rows[:0]
         desired = self._exam.roles(self._rows, updates)
-        return (self._active & (desired != self.exam_mask)).nonzero().flatten()
+        return (
+            ((self.planned_steps > 0) & (desired != self.exam_mask)).nonzero().flatten()
+        )
 
     def statistics(self) -> dict[str, torch.Tensor]:
         """Return cumulative physical outcomes independently of decayed evidence."""
@@ -318,20 +320,21 @@ class MotionCurriculum:
             self._exam.exclude(ids)
         if self._review is not None and self._review.recheck_until is not None:
             self._review.recheck_until[ids] = -1
-        self._active[ids] = False
         self.exam_mask[ids] = False
+        self.planned_steps[ids] = 0
 
     @torch.no_grad()
     def sample(self, ids: torch.Tensor) -> torch.Tensor:
         """Assign practice or exam roles for newly reset environments."""
         if self.steps >= self._next_refresh:
             if self._exam is not None:
-                if self._adaptive_practice:
+                if self._practice_feedback:
                     # Reuse the dataset's clip-local failure and return mixture.
                     # Build once per table refresh, outside the per-reset draws.
-                    self._base_cdf.copy_(
-                        self.sampler.probabilities().double().cumsum(0)
+                    mixture = self.sampler.probabilities(
+                        include_returns=self._adaptive_sampling
                     )
+                    self._base_cdf.copy_(mixture.double().cumsum(0))
                 self._exam.refresh()
             elif self.updates >= self.cfg.review_start:
                 self._review.refresh(
@@ -348,11 +351,10 @@ class MotionCurriculum:
             s.lower[bins] + (self._uniform(n) * (s.upper[bins] - s.lower[bins])).long()
         )
         self._collecting = True
-        self._active[ids] = True
         if self._exam is not None:
             failure_rate = (
                 s.failures
-                if self._adaptive_practice
+                if s.cfg.failure_fraction
                 else self.falls / (1 + self.falls + self.passes)
             )
             frames, exam, review = self._exam.sample(
@@ -363,20 +365,28 @@ class MotionCurriculum:
             frames, target, review = self._review.sample(ids, frames, self.updates)
             self._target[ids] = target
         self._counts["review"] += review.sum()
-        self._head[ids] = frames == m.starts[m.clip_ids(frames)]
+        clips = m.clip_ids(frames)
+        self._head[ids] = frames == m.starts[clips]
+        remaining = m.ends[clips] - 1 - frames
+        # Bind the deadline to the same reset as the role. Early failures
+        # still owe the unplayed part of the assigned practice interval.
+        planned = remaining.clamp_max(self.cfg.train_steps)
+        if self._exam is not None:
+            planned = torch.where(exam, remaining, planned)
+        else:
+            if self._review.recheck_until is not None:
+                stop = self._review.recheck_until[ids]
+                planned = torch.where(stop >= 0, stop - frames, planned)
+            local = s.upper[target] + s.width - frames
+            planned = torch.where(target >= 0, planned.minimum(local), planned)
+        self.planned_steps[ids] = planned
         return frames
 
-    def timeout(self, frames: torch.Tensor, steps: torch.Tensor) -> torch.Tensor:
+    def timeout(self, steps: torch.Tensor) -> torch.Tensor:
         """Limit ordinary runs and local practice without truncating exams."""
-        target = self._target
-        due = (target >= 0) & (
-            frames >= self.sampler.upper[target] + self.sampler.width
+        return (
+            (self.planned_steps > 0) & ~self.exam_mask & (steps >= self.planned_steps)
         )
-        limit = steps >= self.cfg.train_steps
-        if self._review is not None and self._review.recheck_until is not None:
-            stop = self._review.recheck_until
-            limit = torch.where(stop >= 0, frames >= stop, limit)
-        return self._active & ~self.exam_mask & (limit | due)
 
     @property
     def clean_mask(self) -> torch.Tensor | None:
@@ -431,7 +441,8 @@ class MotionCurriculum:
         previous = (frame - 1).clamp_min(0)
         bins = s.bins(previous)
         clips = self._clips[bins]
-        usable = self._active & valid
+        active = self.planned_steps > 0
+        usable = active & valid
         fall = usable & terminated
         alive = usable & ~terminated
         end = frame == self.motion.ends[clips] - 1
@@ -458,7 +469,7 @@ class MotionCurriculum:
         reached = crossed & (bins == self._target)
         for name, mask in (
             ("falls", fall),
-            ("invalid", self._active & ~valid),
+            ("invalid", active & ~valid),
             ("timeouts", alive & truncated & ~end),
             ("complete", complete),
             ("local_pass", reached),
@@ -471,7 +482,7 @@ class MotionCurriculum:
             self._exam.observe(
                 clips, self.exam_mask, margin, fall, complete, previous, self.updates
             )
-            if self._adaptive_practice:
+            if self._practice_feedback:
                 return practice & usable & (terminated | truncated | end)
             return None
         self._review.observe(
@@ -493,7 +504,7 @@ class MotionCurriculum:
             **(self._exam if self._exam is not None else self._review).buffers(),
             **{"count_" + k: v for k, v in self._counts.items()},
         )
-        if self._adaptive_practice:
+        if self._practice_feedback:
             values["practice_cdf"] = self._base_cdf
         return values
 
@@ -554,6 +565,13 @@ class MotionCurriculum:
             raise ValueError("Inconsistent practice pools")
         saved = state.get("buffers", {})
         for name, current in self._buffers().items():
+            # Early schema 9 only cached this distribution with a failure quota.
+            if (
+                name == "practice_cdf"
+                and not self.sampler.cfg.failure_fraction
+                and name not in saved
+            ):
+                continue
             value = saved.get(name)
             if (
                 not isinstance(value, torch.Tensor)
@@ -584,5 +602,15 @@ class MotionCurriculum:
             self._review.pool = state["pools"][0].to(self.motion.device, copy=True)
         self.generator.set_state(state["rng"].cpu())
         for name, target in self._buffers().items():
-            target.copy_(state["buffers"][name])
+            if name in state["buffers"]:
+                target.copy_(state["buffers"][name])
+            else:
+                self._next_refresh = self.steps
+        if (
+            self._practice_feedback
+            and not self._adaptive_sampling
+            and self.sampler.visits.any()
+        ):
+            # Legacy writers mixed returns even when they were disabled.
+            self._next_refresh = self.steps
         self.exclude(self._rows)

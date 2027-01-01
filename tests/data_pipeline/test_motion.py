@@ -296,6 +296,12 @@ def test_cluster_balancing_and_failure_replay_remain_clip_local():
     restored = MotionStartSampler(library, cfg)
     restored.load_state_dict(sampler.state_dict())
     torch.testing.assert_close(restored.probabilities(), expected)
+    # Skipping returns still applies the same cluster and failure mixture.
+    restored.past.zero_()
+    restored.scores[0] = 1
+    torch.testing.assert_close(restored.probabilities(include_returns=False), expected)
+    restored.sample(12, torch.Generator().manual_seed(2), include_returns=False)
+    assert not restored.past.any()
     with pytest.raises(ValueError, match="statistics"):
         restored.load_state_dict(
             {**sampler.state_dict(), "failures": torch.tensor([float("nan")] * 4)}

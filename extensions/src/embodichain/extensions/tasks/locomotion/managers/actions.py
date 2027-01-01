@@ -60,7 +60,7 @@ class ReferenceJointPositionAction(DefaultJointPositionAction):
             reference["q"][:, 0],
             self.position_bias,
             reference["qd"][:, 0],
-            setpoint_clip=env.motion_cfg.curriculum.physical_setpoint_clip,
+            setpoint_clip=env.motion_cfg.physical_setpoint_clip,
         )
         if env.task.cfg.setpoint_history:
             self.previous_history_actions.copy_(self.setpoint_actions)

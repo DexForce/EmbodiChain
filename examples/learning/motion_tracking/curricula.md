@@ -42,7 +42,15 @@ predicts up to 300 steps on each training clip. Every 500 policy updates it
 revisits clips with risk at least 0.3 and rotates through one eighth of the
 rest. Depending on predicted failures, exams occupy 50–90% of worlds.
 Practice targets failures using measured evidence first. Measured actor
-starts target a 90:10 exam-to-practice ratio.
+starts target a 90:10 exam-to-practice ratio. Each transition keeps the role
+it had before reset. Only starts with complete usable history qualify. If
+one role has no candidates, the other supplies the entire batch. Set
+`workflow.method.starts.exam_share: 0` to sample without a role preference
+while keeping physical exams enabled.
+
+A practice return is normalized by the discounted reward available at
+reset. A scheduled cutoff shortens that interval. An early fall still
+loses the remaining reward. Full exams feed their own evidence table.
 
 The noise-free stream uses 8,192 persistent model worlds. Its states feed
 only policy learning. The stance bonus also applies only in imagination.
@@ -60,7 +68,9 @@ python "$ex/train.py" --env "$env" --agent xmimic_v6 --corpus "$bank" \
 The large-library recipe reserves 30% of starts for risk events and 15%
 for rare postures. Missing categories fall back to the corpus sampler.
 At update 650 the imagined rollout changes from 2,048 starts × 32 steps
-to 1,024 × 64. From update 850 the EMA actor rechecks risky clips as
+to 1,024 × 64. The training override `--num-envs` caps both batches.
+Any deployment stream checks the remaining frames against the horizon
+in force for that update. From update 850 the EMA actor rechecks risky clips as
 worlds reset. Measured failures and near misses receive a share of the
 risk budget. These rolling checks can be incomplete at the final update.
 Use full physical evaluation for the final score.
@@ -156,6 +166,20 @@ python "$ex/train.py" --config recipe.yaml --corpus "$bank" --seed 0 \
   --no-evaluate-final --output outputs/g1-no-stream
 ```
 
+For a BlinkMimic 2 reset ablation, replace the `method` block with **one**
+of these overrides. Keep the same corpus and all other settings.
+
+| Trial | Change under `workflow.task_options` | Still active |
+| --- | --- | --- |
+| No return weighting | `adaptive_sampling: false` | Failure positions and the uniform or cluster-balanced base |
+| No failure quota | `sampler: {failure_fraction: 0.0}` | Current and historical return weighting |
+| No actuator clipping | `physical_setpoint_clip: 0.0` | Setpoint history and exam roles |
+
+The actuator limit belongs to the physical deployment and also applies
+during evaluation. Use the same limit in any direct comparison.
+The two reset switches apply to ordinary random starts and exam practice.
+XMimic v6 review uses its own risk, rare-pose and recheck shares.
+
 For XMimic v6, set `workflow.preset: xmimic_v6` and remove the `method`
 block. To disable rechecks only, set `review_start` and `review_share` to
 zero under `workflow.task_options.curriculum`. Compare the effective
@@ -172,7 +196,9 @@ python "$ex/train.py" --config "$out/configs/train.json" --resume "$out/latest.p
 ```
 
 Schema 9 persists curriculum evidence, deployment stream state and actor
-history when enabled. The simulator resets and refills measured replay
+history when enabled. The initial seed determines the screen rotation.
+A resumed run keeps its saved rotation, including checkpoints written with
+an earlier seed convention. The simulator resets and refills measured replay
 without earning update credit. See [resume requirements](README.md#resume-training).
 
 ### Increase the constraint buffer

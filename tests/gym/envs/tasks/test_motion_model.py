@@ -1347,10 +1347,7 @@ def test_replay_motion_starts_preserves_order_history_and_draw_budget(
     requests = []
     supplied = []
 
-    def sample_starts(
-        count, length, *, fields=None, generator=None, environment_weights=None
-    ):
-        assert environment_weights is None
+    def sample_starts(count, length, *, fields=None, generator=None):
         requests.append((count, length))
         history = {
             name: value.clone()
@@ -1537,11 +1534,13 @@ def test_resuming_before_and_after_horizon_switch_counts_imagined_transitions(
         trainer.update_once()
         assert trainer.global_step == 6
         trainer.update_once()
+        assert env.rollout_shape == (late_batch, 6)
         assert trainer.global_step == 6 + 6 * late_batch
         assert env.state.shape[0] == late_batch
         late = deepcopy(trainer.state_dict())
         trainer.load_state_dict(initial)
         trainer.update_once()
+        assert env.rollout_shape == (2, 3)
         assert trainer.global_step == 6 and env.state.shape[0] == 2
         trainer.load_state_dict(late)
         trainer.update_once()

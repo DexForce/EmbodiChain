@@ -10,10 +10,10 @@ from typing import TYPE_CHECKING
 import torch
 
 from embodichain.data_pipeline.datasets.motion import MotionStartSampler
-from ._risk import RiskStarts, _lead
+from .risk import RiskStarts, _lead
 
 if TYPE_CHECKING:
-    from ._curriculum import CurriculumCfg
+    from .core import CurriculumCfg
     from embodichain.compute.kinematics.tree import TreeKinematics
 
 __all__: list[str] = []
@@ -29,6 +29,7 @@ class ReviewSampler:
     def __init__(
         self,
         sampler: MotionStartSampler,
+        clips: torch.Tensor,
         rows: torch.Tensor,
         cfg: CurriculumCfg,
         generator: torch.Generator,
@@ -37,7 +38,7 @@ class ReviewSampler:
         clearance: dict | None = None,
     ) -> None:
         self.sampler, self.cfg, self.generator = sampler, cfg, generator
-        self._clips = sampler.motion.clip_ids(sampler.lower)
+        self._clips = clips
         self._first = sampler.base[self._clips]
         self.pool = rows.new_empty(0)
         self._last_fall = torch.zeros_like(self._clips)

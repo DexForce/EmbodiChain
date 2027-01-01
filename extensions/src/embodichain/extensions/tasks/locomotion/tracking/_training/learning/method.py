@@ -48,6 +48,8 @@ class TrackingMethod:
     def __init__(self, config: dict) -> None:
         self.cfg = config["method"]
         self.execution = config["execution"]
+        self.fixed_world = config.get("learning_mode") == "fixed_world_model"
+        self.tied_world: TiedWorldModel | None = None
         self.batch = config["wm_batch"]
         self.horizon = config["wm_horizon"]
         self.hard, self.flip = window_counts(self.cfg, self.batch)
@@ -55,18 +57,14 @@ class TrackingMethod:
     def bind(
         self,
         env: Any,
-        actor: torch.nn.Module,
         algorithm: Any,
         learner: SupervisedLearner,
         replay: TransitionReplay,
     ) -> None:
         """Install projection on the final optimizer before averaging its actor."""
-        self._bind_optimizers(actor, algorithm, learner)
-        self._bind_symmetry(env, actor, algorithm)
-        self.tied_world = None
-        if self.cfg["symmetry"]["tie_world_model"]:
-            self.tied_world = TiedWorldModel(learner.model, self.mirror, env.task)
-            self.tied_world.bind(learner.optimizer)
+        actor, critic = algorithm.policy.optimization_modules()
+        self._bind_optimizers(actor, critic, algorithm, learner)
+        self._bind_symmetry(env, actor, algorithm, learner)
         ema = self.cfg["ema"]
         self.ema = (
             build_ema(actor, decay=ema["decay"], use_buffers=ema["use_buffers"])
@@ -81,21 +79,23 @@ class TrackingMethod:
                 enable_muon_graph(algorithm.critic_optimizer)
 
     def _bind_optimizers(
-        self, actor: torch.nn.Module, algorithm: Any, learner: SupervisedLearner
+        self,
+        actor: torch.nn.Module,
+        critic_net: torch.nn.Module,
+        algorithm: Any,
+        learner: SupervisedLearner,
     ) -> None:
         muon = self.cfg["muon"]
         if muon["world_model"]:
             learner.optimizer = HiddenMuon(
-                [learner.model.net],
+                learner.model.optimization_networks(),
                 learner.optimizer,
                 normuon=muon["normuon"],
                 momentum=muon["world_momentum"],
             )
-        networks = [
-            getattr(actor, name)
-            for name in ("encoder", "decoder")
-            if muon["actor_" + name]
-        ]
+        networks = actor.optimization_networks(
+            encoder=muon["actor_encoder"], decoder=muon["actor_decoder"]
+        )
         if networks:
             algorithm.optimizer = HiddenMuon(
                 networks,
@@ -115,12 +115,12 @@ class TrackingMethod:
         if critic is not None:
             if muon["critic"]:
                 critic = algorithm.critic_optimizer = HiddenMuon(
-                    [algorithm.policy.critic],
+                    [critic_net],
                     critic,
                     normuon=muon["normuon"],
                     include_input=False,
                 )
-            bind_parameters(algorithm.policy.critic, critic)
+            bind_parameters(critic_net, critic)
             self.optimizers["critic"] = critic
         if any("critic_epochs" in phase for phase in self.cfg["lr_schedule"]["phases"]):
             if critic is None or not hasattr(algorithm.cfg, "critic_epochs"):
@@ -133,21 +133,42 @@ class TrackingMethod:
             for name, opt in self.optimizers.items()
         }
 
-    def _bind_symmetry(self, env: Any, actor: torch.nn.Module, algorithm: Any) -> None:
-        self.reflection = self.mirror = self.tied = None
-        tie = self.cfg["symmetry"]["tie_actor"]
-        if self.flip or any(self.cfg["symmetry"].values()):
+    def _bind_symmetry(
+        self,
+        env: Any,
+        actor: torch.nn.Module,
+        algorithm: Any,
+        learner: SupervisedLearner,
+    ) -> None:
+        self.reflection = self.mirror = self.tied = self.tied_world = None
+        symmetry = self.cfg["symmetry"]
+        if self.flip or any(symmetry.values()):
             self.reflection = env.profile.reflection()
             self.mirror = Mirror(self.reflection, env.device)
-        if tie:
+        if symmetry["tie_actor"]:
             self.tied = TiedActor(actor, self.mirror, env.task)
             self.tied.bind(algorithm.optimizer)
             if self.cfg["muon"]["precondition"]:
                 algorithm.optimizer.tie_inputs(self.tied.layers)
-        if self.cfg["symmetry"]["tie_critic"]:
+        if symmetry["tie_critic"]:
             critic = TiedCritic(algorithm.policy, self.mirror, env.task)
             critic.bind(algorithm.critic_optimizer)
             algorithm.policy.critic_normalization_hook = critic.normalize
+        if symmetry["tie_world_model"]:
+            self.tied_world = TiedWorldModel(learner.model, self.mirror, env.task)
+            if self.fixed_world:
+                learner.model.register_load_state_dict_post_hook(
+                    self.tied_world.validate_frozen
+                )
+            else:
+                self.tied_world.bind(learner.optimizer)
+
+    def import_world_model(self, model: torch.nn.Module, weights: dict) -> None:
+        """Apply online symmetry once to imported weights, leaving exact resume alone."""
+        model.load_state_dict(weights)
+        if self.tied_world is not None and not self.fixed_world:
+            self.tied_world.project()
+            self.tied_world.normalize(model)
 
     def _bind_sampling(self, env: Any, replay: TransitionReplay) -> None:
         sampling = self.cfg["sampling"]
@@ -175,6 +196,11 @@ class TrackingMethod:
     def windows(self) -> dict[str, torch.Tensor]:
         """Select intact rows before augmentation and measured-data statistics."""
         return self._windows()
+
+    def failure_weight(self, updates: int) -> float:
+        """Schedule the imagined failure cost independently of the physical curriculum."""
+        cost = self.cfg["actor_cost"]
+        return cost["failure_weight"] if updates >= cost["failure_start"] else 0.0
 
     def update_rates(self, schedule: OnlineModelBasedSchedule) -> None:
         """Use one explicit time base for the cosine and optional actor multiplier."""

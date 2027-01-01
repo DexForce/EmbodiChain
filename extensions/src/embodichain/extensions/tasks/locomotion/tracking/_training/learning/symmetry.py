@@ -4,6 +4,7 @@
 """Sagittal augmentation and weight tying for the tracking networks."""
 
 from __future__ import annotations
+from collections.abc import Callable
 from typing import Any
 import torch
 from torch import nn
@@ -116,9 +117,13 @@ def moving_link_map(task: Any, mirror: Mirror) -> Map:
     return xyz.flatten(), mirror.vector.repeat(link.numel())
 
 
-def _body_map(mirror: Mirror, task: Any) -> Map:
+def _link_maps(mirror: Mirror, task: Any) -> tuple[Map, Map]:
     vectors = moving_link_map(task, mirror)
-    points = vectors[0][::3] // 3, vectors[1][::3]
+    return (vectors[0][::3] // 3, vectors[1][::3]), vectors
+
+
+def _body_map(mirror: Mirror, task: Any) -> Map:
+    points, vectors = _link_maps(mirror, task)
     frame = _join(vectors, vectors, points, points)
     return _join(frame, frame)
 
@@ -164,9 +169,12 @@ class TiedNetwork:
         optimizer.register_step_pre_hook(lambda *_: self.project(gradients=True))
         optimizer.register_step_post_hook(lambda *_: self.project())
 
-    @torch.no_grad()
-    def project(self, *, gradients: bool = False) -> None:
-        """Tie the two hidden halves without a second forward pass."""
+    def _linear_pairs(
+        self,
+        apply: Callable[[torch.Tensor, torch.Tensor], None],
+        *,
+        gradients: bool = False,
+    ) -> None:
         for layer, (i, s), (j, t) in self.layers:
             weight = layer.weight.grad if gradients else layer.weight
             bias = (
@@ -174,10 +182,16 @@ class TiedNetwork:
             )
             if weight is not None:
                 twin = weight.index_select(0, j).index_select(1, i)
-                weight.lerp_(twin.mul_(s).mul_(t[:, None]), 0.5)
+                apply(weight, twin.mul_(s).mul_(t[:, None]))
             if bias is not None:
-                bias.lerp_(bias.index_select(0, j) * t, 0.5)
+                apply(bias, bias.index_select(0, j) * t)
 
+    @torch.no_grad()
+    def project(self, *, gradients: bool = False) -> None:
+        """Tie the two hidden halves without a second forward pass."""
+        self._linear_pairs(
+            lambda value, twin: value.lerp_(twin, 0.5), gradients=gradients
+        )
         for parameter in self.norm_parameters:
             value = parameter.grad if gradients else parameter
             if value is not None:
@@ -206,21 +220,21 @@ class TiedActor(TiedNetwork):
         super().__init__()
         self.history, self.goal, joint = _actor_maps(mirror, task)
         latent = _halves(actor.cfg.latent_dim, mirror.sign)
-        decoder = (latent, self.history)
-        if actor.near_dim:
-            decoder += (
-                (self.goal[0][: actor.near_dim], self.goal[1][: actor.near_dim]),
-            )
-        if actor.cfg.body_dim:
-            decoder += (_body_map(mirror, task),)
-        self.add_layers(actor.encoder, self.goal, latent)
-        self.add_layers(actor.decoder, _join(*decoder), joint)
+        fields = actor.decoder_fields(
+            latent=latent,
+            history=self.history,
+            near=(self.goal[0][: actor.near_dim], self.goal[1][: actor.near_dim]),
+            body=_body_map(mirror, task) if actor.cfg.body_dim else None,
+        )
+        encoder, decoder = actor.optimization_networks()
+        self.add_layers(encoder, self.goal, latent)
+        self.add_layers(decoder, _join(*fields), joint)
         self.project()
 
     def normalize(self, actor: nn.Module) -> None:
         """Tie the two running normalizers after a measured update."""
-        self.normalize_stats(actor.obs_norm, self.history)
-        self.normalize_stats(actor.goal_norm, self.goal)
+        for stats, mapping in actor.feature_normalizers(self.history, self.goal):
+            self.normalize_stats(stats, mapping)
 
 
 class TiedWorldModel(TiedNetwork):
@@ -231,25 +245,50 @@ class TiedWorldModel(TiedNetwork):
         v = mirror.vector
         scalar, vector, angular = _diagonal(v.new_ones(1)), _diagonal(v), _diagonal(-v)
         joint = mirror.index, mirror.sign
-        orientation = vector if model.body_frame else _diagonal(torch.cat((v, -v)))
-        fields = [scalar, orientation, vector, angular, joint, joint]
-        if model.cfg.drive_features:
-            vectors = moving_link_map(task, mirror)
-            heights = vectors[0][::3] // 3, vectors[1][::3]
-            fields.extend((heights, vectors, vectors, heights, vectors, joint))
-        fields.append(joint)
-        if model.cfg.context_dim:
-            fields.extend((scalar, joint, vector))
-        self.inputs = _join(*fields)
-        self.outputs = _join(vector, angular, vector, angular, joint, joint)
-        self.add_layers(model.net, self.inputs, self.outputs)
+        inputs, outputs = model.network_fields(
+            scalar=scalar,
+            vector=vector,
+            angular=angular,
+            orientation=_diagonal(torch.cat((v, -v))),
+            joints=joint,
+            links=lambda: _link_maps(mirror, task),
+            action=joint,
+            context=_join(scalar, joint, vector),
+        )
+        self.inputs, self.outputs = _join(*inputs), _join(*outputs)
+        (network,) = model.optimization_networks()
+        self.add_layers(network, self.inputs, self.outputs)
         self.project()
 
     def normalize(self, model: nn.Module) -> None:
         """Pool all running moments immediately before fitting on measured windows."""
-        self.normalize_stats(model.input_normalizer, self.inputs)
-        self.normalize_stats(model.output_normalizer, self.outputs)
-        self.normalize_stats(model.increment_normalizer, self.outputs)
+        for stats, mapping in model.feature_normalizers(self.inputs, self.outputs):
+            self.normalize_stats(stats, mapping)
+
+    @torch.no_grad()
+    def validate_frozen(self, model: nn.Module, incompatible_keys: Any) -> None:
+        """Reject asymmetric fixed imports and restores without changing their values."""
+        checks = []
+
+        def check(value: torch.Tensor, twin: torch.Tensor) -> None:
+            checks.append(
+                torch.isfinite(value).all()
+                & torch.isclose(value, twin, atol=1e-7).all()
+            )
+
+        self._linear_pairs(check)
+        for parameter in self.norm_parameters:
+            check(*parameter.chunk(2))
+        for stats, (index, sign) in model.feature_normalizers(
+            self.inputs, self.outputs
+        ):
+            check(stats.mean, stats.mean.index_select(1, index) * sign)
+            check(stats.variance, stats.variance.index_select(1, index))
+            check(stats.standard_deviation, stats.variance.sqrt())
+        if not torch.stack(checks).all():
+            raise ValueError(
+                "Fixed world model weights and normalization must satisfy tie_world_model"
+            )
 
 
 class TiedCritic(TiedNetwork):
@@ -281,7 +320,8 @@ class TiedCritic(TiedNetwork):
         fields.extend((scalar, joints, vector, scalar))
         self.inputs = _join(*fields)
         outputs = _diagonal(v.new_ones(policy.cfg.critic_bins or 1))
-        self.add_layers(policy.critic, self.inputs, outputs)
+        _, critic = policy.optimization_modules()
+        self.add_layers(critic, self.inputs, outputs)
         self.project()
 
     def normalize(self, stats: nn.Module) -> None:

@@ -21,7 +21,7 @@ from __future__ import annotations
 from collections.abc import Mapping
 from contextlib import nullcontext
 from dataclasses import MISSING
-from typing import Any
+from typing import Any, TypeVar
 
 from gymnasium import spaces
 import torch
@@ -34,6 +34,8 @@ from embodichain.learning.rl.policies import Policy, register_policy
 from embodichain.utils import configclass
 
 __all__ = ["MotionTrackingPolicyCfg", "MotionTrackingPolicy"]
+
+_Field = TypeVar("_Field")
 
 
 @configclass
@@ -100,12 +102,46 @@ class _GoalActor(nn.Module):
         )
         self.encoder = MLP(cfg.goal_dim, cfg.latent_dim, cfg.encoder_hidden)
         self.decoder = MLP(
-            cfg.latent_dim + cfg.history_dim + self.near_dim + cfg.body_dim,
+            sum(
+                self.decoder_fields(
+                    latent=cfg.latent_dim,
+                    history=cfg.history_dim,
+                    near=self.near_dim,
+                    body=cfg.body_dim,
+                )
+            ),
             cfg.action_dim,
             cfg.decoder_hidden,
         )
         nn.init.orthogonal_(self.decoder[-1].weight, gain=0.01)
         nn.init.zeros_(self.decoder[-1].bias)
+
+    def optimization_networks(
+        self, *, encoder: bool = True, decoder: bool = True
+    ) -> tuple[nn.Module, ...]:
+        """Select ordered matrix groups without changing checkpoint parameter names."""
+        return tuple(
+            net
+            for net, enabled in ((self.encoder, encoder), (self.decoder, decoder))
+            if enabled
+        )
+
+    def feature_normalizers(
+        self, history: _Field, goal: _Field
+    ) -> tuple[tuple[EmpiricalNormalizer, _Field], ...]:
+        """Pair each measured feature block with its own running statistics."""
+        return (self.obs_norm, history), (self.goal_norm, goal)
+
+    def decoder_fields(
+        self, *, latent: _Field, history: _Field, near: _Field, body: _Field
+    ) -> tuple[_Field, ...]:
+        """Keep decoder inputs and their transformations in the same order."""
+        fields = (latent, history)
+        if self.near_dim:
+            fields += (near,)
+        if self.cfg.body_dim:
+            fields += (body,)
+        return fields
 
     def forward(self, observation: torch.Tensor) -> torch.Tensor:
         history, goal, body = observation.split(
@@ -118,11 +154,12 @@ class _GoalActor(nn.Module):
             else nullcontext()
         ):
             latent = self.encoder(goal).float().tanh()
-            fields = (latent, history)
-            if self.near_dim:
-                fields += (goal[..., : self.near_dim],)
-            if self.cfg.body_dim:
-                fields += (body,)
+            fields = self.decoder_fields(
+                latent=latent,
+                history=history,
+                near=goal[..., : self.near_dim] if self.near_dim else goal,
+                body=body,
+            )
             return self.decoder(torch.cat(fields, -1)).float()
 
 
@@ -250,11 +287,16 @@ class MotionTrackingPolicy(Policy):
             )
         return cls(cfg, device)
 
+    def optimization_modules(self) -> tuple[_GoalActor, nn.Module]:
+        """Return the owners of the separate actor and critic optimization groups."""
+        return self.actor, self.critic
+
     def optimization_parameter_groups(
         self,
     ) -> tuple[tuple[nn.Parameter, ...], tuple[nn.Parameter, ...]]:
         """Return disjoint actor and critic weights."""
-        return tuple(self.actor.parameters()), tuple(self.critic.parameters())
+        actor, critic = self.optimization_modules()
+        return tuple(actor.parameters()), tuple(critic.parameters())
 
     def forward(
         self, tensordict: TensorDict, deterministic: bool = False
@@ -297,8 +339,8 @@ class MotionTrackingPolicy(Policy):
         history, goal, _ = observation.reshape(-1, self.obs_dim).split(
             (self.cfg.history_dim, self.cfg.goal_dim, self.cfg.body_dim), -1
         )
-        self.actor.obs_norm.update(history)
-        self.actor.goal_norm.update(goal)
+        for stats, values in self.actor.feature_normalizers(history, goal):
+            stats.update(values)
 
     @torch.no_grad()
     def update_critic_normalization(self, observation: torch.Tensor) -> None:

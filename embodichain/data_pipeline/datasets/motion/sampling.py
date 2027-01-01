@@ -132,9 +132,8 @@ class MotionStartSampler:
         starts = torch.minimum(frames, self.motion.ends[clips] - 2)
         return self.base[clips] + (starts - self.motion.starts[clips]) // self.width
 
-    @torch.no_grad()
-    def probabilities(self) -> torch.Tensor:
-        """Advance the past-softmax envelope and return the sampling mixture."""
+    def _return_distribution(self) -> torch.Tensor:
+        """Advance the past-softmax envelope for return-adaptive sampling."""
         c = self.cfg
         n = self.scores.numel()
         soft = (-c.temperature * self.scores).softmax(0)
@@ -144,11 +143,28 @@ class MotionStartSampler:
             free = torch.where(soft > cap, 0.0, soft)
             soft = soft.clamp_max(cap) + excess * free / free.sum().clamp_min(1e-30)
         self.past.copy_(torch.maximum(self.past * c.past_decay, soft))
-        distribution = (
+        return (
             self.floor
             + c.current_weight * soft
             + c.past_weight * self.past / self.past.sum()
         )
+
+    @torch.no_grad()
+    def probabilities(self, *, include_returns: bool = True) -> torch.Tensor:
+        """Mix the base distribution with the configured failure quota.
+
+        Args:
+            include_returns: Adapt the base using current and past returns.
+                Disable to use only uniform or cluster-balanced mass, without
+                reading or advancing the return statistics.
+        """
+        c = self.cfg
+        if include_returns:
+            distribution = self._return_distribution()
+        elif isinstance(self.floor, torch.Tensor) and c.uniform_weight:
+            distribution = self.floor / c.uniform_weight
+        else:
+            distribution = torch.full_like(self.scores, 1 / self.scores.numel())
         if c.failure_fraction:
             mass = torch.zeros_like(self.failures).index_add_(
                 0, self._previous, self.failures
@@ -176,10 +192,15 @@ class MotionStartSampler:
         )
 
     @torch.no_grad()
-    def sample(self, count: int, generator: torch.Generator) -> torch.Tensor:
-        """Draw frames leaving at least one transition before the clip ends."""
+    def sample(
+        self, count: int, generator: torch.Generator, *, include_returns: bool = True
+    ) -> torch.Tensor:
+        """Draw nonterminal frames, optionally omitting the return-based weighting."""
         bins = torch.multinomial(
-            self.probabilities(), count, replacement=True, generator=generator
+            self.probabilities(include_returns=include_returns),
+            count,
+            replacement=True,
+            generator=generator,
         )
         lower = self.lower[bins]
         offset = torch.rand(count, device=self.motion.device, generator=generator)

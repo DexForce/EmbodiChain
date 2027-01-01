@@ -163,6 +163,13 @@ def test_memory_budget_and_invalid_sampling_fail_without_waits():
     replay = TransitionReplay(4, 2, 3, 1)
     with pytest.raises(ValueError, match="max_bytes"):
         TransitionReplay(4, 2, 3, 1, max_bytes=replay.allocated_bytes - 1)
+    bounded = TransitionReplay(4, 2, 3, 1, max_bytes=replay.allocated_bytes)
+    _append(bounded, 3)
+    with pytest.raises(ValueError, match="max_bytes"):
+        bounded.sample_stratified_starts(
+            1, 1, label_field="truncated", positive_fraction=1, valid_field="terminated"
+        )
+    assert bounded.allocated_bytes == replay.allocated_bytes
     with pytest.raises(ValueError, match="retained"):
         replay.sample_windows(1, 1)
     with pytest.raises(ValueError, match="nonempty"):
@@ -330,20 +337,111 @@ def test_sdk_windows_apply_only_declared_selection_fields() -> None:
     torch.testing.assert_close(sample["tick"], torch.tensor([[6, 7]]))
 
 
-def test_external_resets_cut_only_open_episodes_and_allow_weighted_starts():
+def test_external_resets_cut_only_open_episodes():
     replay = TransitionReplay(4, 2, 3, 1, seed=9)
     for step in range(4):
         _append(replay, step)
     replay.truncate_episodes(torch.tensor([0, 1]))
     _append(replay, 4)
-    for i in range(2):
-        batch = replay.sample_starts(128, 3, environment_weights=torch.eye(2)[i])
-        data = batch["start"]
-        last = data["state"][:, 0] == 3
-        reset = data["state"][:, 0] == 4
-        assert last.any() and reset.any()
-        assert (data["truncated"][last] == bool(i)).all()
-        assert (data["episode_id"][reset] == 1).all()
-        assert not batch["history_valid"][reset, :-1].any()
-    with pytest.raises(ValueError, match="weight"):
-        replay.sample_starts(2, 2, environment_weights=torch.ones(1))
+    batch = replay.sample_starts(128, 3)
+    data = batch["start"]
+    last = data["state"][:, 0] == 3
+    reset = data["state"][:, 0] == 4
+    assert last.any() and reset.any()
+    assert data["terminated"][last].any() and data["truncated"][last].any()
+    assert torch.equal(data["truncated"][last], ~data["terminated"][last])
+    assert (data["episode_id"][reset] == 1).all()
+    assert not batch["history_valid"][reset, :-1].any()
+
+
+def test_stratified_starts_follow_recorded_roles_through_wrap_and_restore():
+    replay = TransitionReplay(
+        8,
+        2,
+        1,
+        1,
+        seed=7,
+        extra_fields={"exam": (None, torch.bool), "usable": (None, torch.bool)},
+    )
+
+    def append(step: int) -> None:
+        # Both worlds switch at step 8. The new exam has one invalid transition.
+        state = torch.tensor([[float(step)], [100.0 + step]])
+        role = torch.tensor([step >= 8, step < 8])
+        replay.append(
+            state,
+            state,
+            state,
+            extras={
+                "exam": role,
+                "usable": torch.tensor([step != 9, True]),
+            },
+        )
+
+    def draw():
+        return replay.sample_stratified_starts(
+            4096,
+            3,
+            label_field="exam",
+            positive_fraction=0.9,
+            valid_field="usable",
+            fields=("state", "exam", "usable"),
+        )
+
+    for step in range(8):
+        append(step)
+    draw()
+    replay.truncate_episodes(torch.arange(2))
+    for step in range(8, 11):
+        append(step)
+    snapshot = replay.state_dict()
+    batch = draw()
+    assert batch["history_complete"].all() and batch["history"]["usable"].all()
+    actual = batch["start"]["state"].flatten()
+    exam = batch["start"]["exam"]
+    # Steps 3 and 4 lost their predecessors. Step 8 is a true, padded reset.
+    # Step 10 in the new exam still depends on unusable step 9.
+    assert set(actual[exam].tolist()) == {105, 106, 107, 8}
+    assert set(actual[~exam].tolist()) == {5, 6, 7, 108, 109, 110}
+    assert exam.float().mean().item() == pytest.approx(0.9, abs=0.025)
+    assert not batch["history_valid"][actual == 8, :-1].any()
+    for step in range(11, 15):
+        append(step)
+    draw()
+    replay.load_state_dict(snapshot)
+    torch.testing.assert_close(draw(), batch)
+
+
+def test_stratified_starts_fall_back_only_when_a_class_has_no_intact_history():
+    replay = TransitionReplay(
+        5,
+        1,
+        1,
+        1,
+        seed=8,
+        extra_fields={"label": (None, torch.bool), "ok": (None, torch.bool)},
+    )
+
+    def draw():
+        return replay.sample_stratified_starts(
+            64, 3, label_field="label", positive_fraction=1, valid_field="ok"
+        )["start"]["state"]
+
+    for step in range(7):
+        state = torch.tensor([[float(step)]])
+        replay.append(
+            state,
+            state,
+            state,
+            extras={
+                "label": torch.tensor([step != 4]),
+                "ok": torch.tensor([step not in (0, 5)]),
+            },
+        )
+        if step == 0:
+            with pytest.raises(RuntimeError, match="no usable"):
+                draw()
+        if step in (3, 5):
+            assert (draw() == 3).all()
+    # The only positive history has now lost its first predecessor.
+    assert (draw() == 4).all()

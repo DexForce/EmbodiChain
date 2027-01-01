@@ -35,23 +35,53 @@ from embodichain.learning.checkpoint import (
     validate_rng,
 )
 
-from .identity import (
-    canonical_recipe,
+from .identity import canonical_recipe, wm_source_digests
+from .schema import (
+    LESSON_SCHEMA,
+    LESSONS,
+    SCHEMA,
+    check_schema,
     fixed_identity,
     fixed_metadata,
     resume_identity,
-    wm_source_digests,
 )
 
 __all__: list[str] = []
 
-SCHEMA = 8
-LESSON_SCHEMA = 9
-_LESSONS = {"course", "practice", "starts"}
-
 
 def save_weights(path: Path, state: dict) -> None:
     atomic_write(path, lambda stream: torch.save(state, stream))
+
+
+ActorSelector = Callable[[str], torch.nn.Module]
+
+
+class ActorSnapshots:
+    """Keep a bounded trailing window of successful actor updates."""
+
+    def __init__(self, cfg: dict, device: torch.device) -> None:
+        self.cfg = cfg
+        self.device = device
+        self._window: list[dict[str, torch.Tensor]] = []
+
+    def update(self, updates: int, select: ActorSelector, *, skipped: bool) -> None:
+        count = self.cfg["count"]
+        if not count or skipped or updates % self.cfg["interval"]:
+            return
+        actor = select(self.cfg["source"])
+        self._window.append({k: v.clone() for k, v in actor.state_dict().items()})
+        del self._window[:-count]
+
+    def state_dict(self) -> list[dict[str, torch.Tensor]]:
+        return self._window
+
+    def validate_state_dict(self, state: list[dict[str, torch.Tensor]]) -> None:
+        if not isinstance(state, list) or len(state) > self.cfg["count"]:
+            raise ValueError("Invalid actor snapshot window")
+
+    def load_state_dict(self, state: list[dict[str, torch.Tensor]]) -> None:
+        self.validate_state_dict(state)
+        self._window = [{k: v.to(self.device) for k, v in s.items()} for s in state]
 
 
 def _ema_weights(
@@ -86,56 +116,6 @@ def _ema_weights(
         if successful and cfg["evaluation"] == "ema":
             weights[live] = ema[key]
     return weights
-
-
-def check_schema(state: dict) -> None:
-    """Reject implicit learning settings before attempting to load any weights."""
-    schema = state.get("schema")
-    if type(schema) is not int or schema not in (SCHEMA, LESSON_SCHEMA):
-        raise ValueError(
-            f"Expected a self-contained schema {SCHEMA} or {LESSON_SCHEMA} motion checkpoint. "
-            "Use the original training revision to evaluate or resume older artifacts."
-        )
-    if schema == SCHEMA and state.keys() & _LESSONS:
-        raise ValueError("Schema 8 cannot restore curriculum state")
-
-    saved = state.get("identity", {})
-    if schema == SCHEMA and "corpus_digest" not in saved and "task" in saved:
-        try:
-            _upgrade_pre_corpus(state, saved)
-        except (KeyError, TypeError, AttributeError) as exc:
-            raise ValueError("Incomplete pre-corpus schema 8 checkpoint") from exc
-
-
-def _upgrade_pre_corpus(state: dict, saved: dict) -> None:
-    """Recover the original standalone archive settings from the saved task."""
-    task = saved["task"]
-    path = task["motion_path"]
-    samplers = [task["sampler"]]
-    if "sampler" in state:
-        samplers.append(state["sampler"]["config"])
-    if (
-        not isinstance(path, str)
-        or not path
-        or state["config"]["workflow"].get("corpus")
-        or any("clusters" in cfg or "failure_fraction" in cfg for cfg in samplers)
-    ):
-        raise ValueError("Missing schema 8 motion path or corpus identity")
-
-    # The original resolver filled only a copy of the deployment. An explicit
-    # path must agree with the task that actually loaded the motion.
-    for gym in (saved["gym"], state["gym_config"]):
-        options = gym["env"]["extensions"]["motion_tracking"]
-        if options.setdefault("motion_path", path) != path:
-            raise ValueError("Saved motion path differs from the task identity")
-        # Only this historical asset moved. Keep the saved physics digest.
-        robot = gym["robot"]
-        if robot.get("fpath") == "LAFAN1G1/robot/g1_29dof_rev_1_0.urdf":
-            robot["fpath"] = "UnitreeG1Motion/g1_29dof_rev_1_0.urdf"
-
-    saved["corpus_digest"] = None
-    for sampler in samplers:
-        sampler.update(clusters=0, failure_fraction=0.0)
 
 
 def _check_recipe(state: dict) -> None:
@@ -325,7 +305,7 @@ class RunMetadata:
     execution: dict
 
     def fields(self) -> dict:
-        """Select the oldest lossless format from the components, independent of preset names."""
+        """Project checkpoint fields only. The invocation recipe keeps all execution switches."""
         fixed = fixed_metadata(self.config, self.gym_config, self.identity)
         if fixed is not None:
             return dict(vars(self), schema=SCHEMA, **fixed)
@@ -375,7 +355,7 @@ class TrackingCheckpoints:
             components.pop("practice", None)
             if components:
                 raise ValueError("Schema 8 cannot restore curriculum state")
-        elif "practice" not in components or components.keys() - _LESSONS:
+        elif "practice" not in components or components.keys() - LESSONS:
             raise ValueError("Incompatible curriculum components")
         return components
 
@@ -416,9 +396,9 @@ class TrackingCheckpoints:
         """Validate the complete experiment and return the unpacked RL component."""
         check_schema(state)
         expected = fixed_identity(identity) if state["schema"] == SCHEMA else identity
-        if expected is None or resume_identity(
-            state.get("identity", {})
-        ) != resume_identity(expected):
+        if expected is not None:
+            expected = resume_identity(expected)
+        if expected != resume_identity(state.get("identity", {})):
             raise ValueError(
                 "Training checkpoint recipe, corpus or task identity differs."
             )
@@ -465,19 +445,12 @@ class TrackingCheckpoints:
         ):
             raise ValueError("Incompatible tracking checkpoint or update count")
         _check_recipe(state)
-        if "_extra_state" in state["policy"]:
-            # The policy serializes only enabled optional heads.
-            policy = expected["policy"].copy()
-            for key in (
-                "near_frames",
-                "critic_bins",
-                "body_dim",
-                "critic_limit",
-            ):
-                if not policy.get(key):
-                    policy.pop(key, None)
-            if state["policy"]["_extra_state"] != policy:
-                raise ValueError("Tracking policy checkpoint configuration differs.")
+        # The normalized policy identity contains only enabled optional heads.
+        if (
+            "_extra_state" in state["policy"]
+            and state["policy"]["_extra_state"] != expected["policy"]
+        ):
+            raise ValueError("Tracking policy checkpoint configuration differs.")
         self.schedule.validate_state_dict(state["schedule"])
         self.sampler.validate_state_dict(state["sampler"])
         if {"policy", "algorithm"} & state["trainer"].keys():
@@ -499,7 +472,7 @@ class TrackingCheckpoints:
         validate_rng(state["rng"], self.streams.device)
         self.streams.validate_state_dict(state["simulation"])
         components = self._participants(state["schema"])
-        if state.keys() & _LESSONS != components.keys():
+        if state.keys() & LESSONS != components.keys():
             raise ValueError("Checkpoint curriculum components differ")
         for key, component in components.items():
             component.validate_state_dict(state[key])

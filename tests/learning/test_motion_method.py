@@ -14,7 +14,7 @@
 # limitations under the License.
 # ----------------------------------------------------------------------------
 
-"""Rate schedules bind to final named optimizers regardless of the preset."""
+"""Tracking method assembly, weight imports and learning-rate schedules."""
 
 from __future__ import annotations
 
@@ -25,7 +25,11 @@ from types import SimpleNamespace
 import pytest
 import torch
 
-from embodichain.extensions.models.dynamics.rwm import TransitionReplay
+from embodichain.extensions.models.dynamics.rwm import (
+    KinematicWorldModelCfg,
+    TransitionReplay,
+    build_transition_model,
+)
 from embodichain.extensions.models.policy.motion_tracking import (
     MotionTrackingPolicy,
     MotionTrackingPolicyCfg,
@@ -39,8 +43,7 @@ from embodichain.extensions.tasks.locomotion.tracking._training.learning.online 
 )
 
 
-def test_blink_phases_apply_to_all_optimizers_after_resume() -> None:
-    """The second Blink phase changes critic epochs and all three rates after resume."""
+def _bind(model: torch.nn.Module, *, task=None, fixed: bool = False):
     config = compose(
         dict(
             trainer=dict(
@@ -53,45 +56,52 @@ def test_blink_phases_apply_to_all_optimizers_after_resume() -> None:
                         actor_encoder=False, actor_decoder=False, world_model=False
                     ),
                     augmentation=dict(mirror_fraction=0.0),
+                    symmetry=dict(tie_world_model=task is not None),
                 ),
             ),
         ),
         Path.cwd(),
     )
     flow = config["workflow"]
+    if fixed:
+        flow.update(learning_mode="fixed_world_model", wm_batches=0)
 
-    def bind():
-        policy = MotionTrackingPolicy(
-            MotionTrackingPolicyCfg(
-                history_dim=2,
-                goal_dim=2,
-                critic_dim=2,
-                action_dim=1,
-                latent_dim=2,
-                encoder_hidden=(4,),
-                decoder_hidden=(4,),
-                critic_hidden=(4,),
-            )
+    policy = MotionTrackingPolicy(
+        MotionTrackingPolicyCfg(
+            history_dim=2,
+            goal_dim=2,
+            critic_dim=2,
+            action_dim=1,
+            latent_dim=2,
+            encoder_hidden=(4,),
+            decoder_hidden=(4,),
+            critic_hidden=(4,),
         )
-        algorithm = build_algorithm(config["algorithm"], policy, policy.device)
-        model = torch.nn.Linear(1, 1)
-        learner = SimpleNamespace(
-            model=model, optimizer=torch.optim.Adam(model.parameters(), lr=0.01)
-        )
-        replay = TransitionReplay(
-            flow["wm_horizon"], 1, 2, 1, extra_fields={"usable": (None, torch.bool)}
-        )
-        method = TrackingMethod(flow)
-        method.bind(
-            SimpleNamespace(device=policy.device),
-            policy.actor,
-            algorithm,
-            learner,
-            replay,
-        )
-        return method, algorithm
+    )
+    algorithm = build_algorithm(config["algorithm"], policy, policy.device)
+    learner = SimpleNamespace(
+        model=model, optimizer=torch.optim.Adam(model.parameters(), lr=0.01)
+    )
+    replay = TransitionReplay(
+        flow["wm_horizon"], 1, 2, 1, extra_fields={"usable": (None, torch.bool)}
+    )
+    method = TrackingMethod(flow)
+    method.bind(
+        SimpleNamespace(
+            device=policy.device,
+            task=task,
+            profile=SimpleNamespace(reflection=lambda: ([0], [-1.0])),
+        ),
+        algorithm,
+        learner,
+        replay,
+    )
+    return method, algorithm
 
-    method, algorithm = bind()
+
+def test_blink_phases_apply_to_all_optimizers_after_resume() -> None:
+    """The second Blink phase changes critic epochs and all three rates after resume."""
+    method, algorithm = _bind(torch.nn.Linear(1, 1))
     for parameter in algorithm.policy.actor.parameters():
         parameter.grad = torch.ones_like(parameter)
     algorithm.optimizer.step()
@@ -100,7 +110,7 @@ def test_blink_phases_apply_to_all_optimizers_after_resume() -> None:
         method.update_rates(clock)
         assert algorithm.cfg.critic_epochs == 5
     saved = deepcopy(algorithm.state_dict())
-    restored, resumed = bind()
+    restored, resumed = _bind(torch.nn.Linear(1, 1))
     resumed.load_state_dict(saved)
     torch.testing.assert_close(
         resumed.optimizer.state_dict()["state"],
@@ -118,6 +128,61 @@ def test_blink_phases_apply_to_all_optimizers_after_resume() -> None:
     assert restored.optimizers["world_model"].param_groups[0]["lr"] == pytest.approx(
         0.01 * 0.3
     )
+
+
+def test_tied_world_import_projects_online_and_verifies_fixed_weights() -> None:
+    """Only initial online weights may be changed, even with zero fitting steps."""
+    urdf = """<robot name="one"><link name="base"/><link name="arm"/>
+    <joint name="joint" type="revolute"><parent link="base"/><child link="arm"/>
+    <axis xyz="0 0 1"/><limit lower="-3" upper="3"/></joint></robot>"""
+    task = SimpleNamespace()
+
+    def world():
+        return build_transition_model(
+            urdf,
+            KinematicWorldModelCfg(
+                joint_names=("joint",),
+                resting_position=(0.0,),
+                action_dim=1,
+                context_dim=0,
+                hidden_dims=(8,),
+            ),
+            device=torch.device("cpu"),
+            kind="structured",
+            hidden_norm="layer",
+            substeps=2,
+        )
+
+    online, frozen = world(), world()
+    train, _ = _bind(online, task=task)
+    fixed, _ = _bind(frozen, task=task, fixed=True)
+    weights = deepcopy(online.state_dict())
+    # Lateral displacement changes sign, including the residual and loss scales.
+    weights["net.3.bias"][1] = 1
+    with pytest.raises(ValueError, match="tie_world_model"):
+        fixed.import_world_model(frozen, weights)
+    weights["net.3.bias"][1] = 0
+    weights["increment_normalizer.mean"][0, 1] = 2
+    with pytest.raises(ValueError, match="tie_world_model"):
+        frozen.load_state_dict(weights)
+
+    weights["net.3.bias"][1] = 1
+    weights["output_normalizer.mean"][0, 1] = 3
+    weights["input_normalizer.mean"][0, -1] = 4
+    train.import_world_model(online, weights)
+    assert online.net[-1].bias[1] == 0
+    for stats, channel, offset in (
+        (online.input_normalizer, -1, 4),
+        (online.output_normalizer, 1, 3),
+        (online.increment_normalizer, 1, 2),
+    ):
+        assert stats.mean[0, channel] == 0
+        assert stats.variance[0, channel] == 1 + offset**2
+    fixed.import_world_model(frozen, online.state_dict())
+    saved = frozen.state_dict()
+    for name, tensor in online.state_dict().items():
+        if isinstance(tensor, torch.Tensor):
+            assert torch.equal(saved[name], tensor)
 
 
 def test_actor_schedule_and_ema_use_successful_updates() -> None:
