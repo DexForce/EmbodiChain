@@ -29,6 +29,7 @@ synchronized. Addresses every audited Spec v1.1 report defect:
 from __future__ import annotations
 
 import argparse
+import base64
 from collections import defaultdict
 import html
 import json
@@ -307,7 +308,9 @@ def render_markdown_report(report: dict[str, Any]) -> str:
     return "\n".join(lines)
 
 
-def _collect_video_entries(report_dir: Path) -> list[dict[str, Any]]:
+def _collect_video_entries(
+    report_dir: Path, *, inline_videos: bool = False
+) -> list[dict[str, Any]]:
     """Discover rendered showcase videos under ``report_dir/{videos,posters,video_meta}``."""
     meta_dir = report_dir / "video_meta"
     vid_dir = report_dir / "videos"
@@ -320,9 +323,24 @@ def _collect_video_entries(report_dir: Path) -> list[dict[str, Any]]:
         except Exception:
             continue
         vfile = str(item.get("video_file", ""))
-        if not vfile or not (vid_dir / vfile).is_file():
+        vpath = vid_dir / vfile
+        if not vfile or not vpath.is_file():
             continue
         pfile = str(item.get("poster_file", ""))
+        ppath = report_dir / "posters" / pfile if pfile else None
+        poster_ref = ""
+        if ppath is not None and ppath.is_file():
+            if inline_videos:
+                mime = (
+                    "image/jpeg"
+                    if ppath.suffix.lower() in (".jpg", ".jpeg")
+                    else "image/png"
+                )
+                poster_ref = f"data:{mime};base64," + base64.b64encode(
+                    ppath.read_bytes()
+                ).decode("ascii")
+            else:
+                poster_ref = f"posters/{pfile}"
         entries.append(
             {
                 "name": str(item.get("name", mp.stem)),
@@ -331,11 +349,12 @@ def _collect_video_entries(report_dir: Path) -> list[dict[str, Any]]:
                 "label": str(item.get("label", mp.stem)),
                 "seed": item.get("seed"),
                 "video_rel": f"videos/{vfile}",
-                "poster_rel": (
-                    f"posters/{pfile}"
-                    if pfile and (report_dir / "posters" / pfile).is_file()
-                    else ""
+                "video_b64": (
+                    base64.b64encode(vpath.read_bytes()).decode("ascii")
+                    if inline_videos
+                    else None
                 ),
+                "poster_rel": poster_ref,
                 "falls": item.get("falls"),
                 "eval_success": item.get("eval_success"),
                 "mean_err_xy": item.get("mean_err_xy"),
@@ -513,8 +532,12 @@ def render_html_report(
                     f"<span class='muted'><code>{esc(v['method'])}</code> · s{esc(v.get('seed', 11))}</span></div>"
                     f"<video id='{esc(vid_id)}' class='eval-video' data-task='{esc(task)}' "
                     f"controls playsinline muted loop preload='metadata'{poster_attr}>"
-                    f"<source src='{esc(v['video_rel'])}' type='video/mp4' /></video>"
-                    f"<div class='vmeta'>{''.join(pills)}</div>"
+                    + (
+                        f"<source data-inline-src='{esc(v['video_rel'])}' type='video/mp4' /></video>"
+                        if v.get("video_b64")
+                        else f"<source src='{esc(v['video_rel'])}' type='video/mp4' /></video>"
+                    )
+                    + f"<div class='vmeta'>{''.join(pills)}</div>"
                     "</div>"
                 )
             task_blocks.append(
@@ -647,6 +670,7 @@ def render_html_report(
   </main>
   <script>
     const INLINE_CURVES = {json.dumps(inline_curves, separators=(",", ":"), ensure_ascii=False).replace("</", "<\\/") if inline_curves is not None else "null"};
+    const INLINE_VIDEOS = {json.dumps({v["video_rel"]: v["video_b64"] for v in (video_entries or []) if v.get("video_b64")}, separators=(",", ":"))};
     const COLORS = {{ ppo: "#8b949e", cg_shac: "#58a6ff", shac_bng: "#3fb950", hybrid_apg: "#d2a8ff" }};
     async function boot() {{
       const svg = document.getElementById("learning-curve-svg");
@@ -737,6 +761,24 @@ def render_html_report(
         vids.forEach(v => {{ v.currentTime = 0; v.play().catch(() => {{}}); }});
       }}
     }});
+    function hydrateInlineVideos() {{
+      document.querySelectorAll("video.eval-video").forEach(v => {{
+        const srcEl = v.querySelector("source[data-inline-src]");
+        if (!srcEl) return;
+        const key = srcEl.getAttribute("data-inline-src");
+        const b64 = INLINE_VIDEOS[key];
+        if (!b64) return;
+        const bin = atob(b64);
+        const bytes = new Uint8Array(bin.length);
+        for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+        const blob = new Blob([bytes], {{ type: "video/mp4" }});
+        const url = URL.createObjectURL(blob);
+        srcEl.setAttribute("src", url);
+        v.src = url;
+        v.load();
+      }});
+    }}
+    hydrateInlineVideos();
     boot();
   </script>
 </body>
@@ -745,7 +787,7 @@ def render_html_report(
 
 
 def build_v2_report(
-    report_dir: Path, *, inline_curves: bool = False
+    report_dir: Path, *, inline_curves: bool = False, inline_videos: bool = False
 ) -> tuple[Path, Path]:
     """Read ``results.json`` in ``report_dir`` and emit synchronized HTML and Markdown."""
     results_path = report_dir / "results.json"
@@ -755,7 +797,7 @@ def build_v2_report(
         curves_path = report_dir / "curves.json"
         if curves_path.is_file():
             curves_payload = json.loads(curves_path.read_text(encoding="utf-8"))
-    video_entries = _collect_video_entries(report_dir)
+    video_entries = _collect_video_entries(report_dir, inline_videos=inline_videos)
     md_path = report_dir / "REPORT-v2.0-differentiable-locomotion-benchmark.md"
     html_path = report_dir / "index.html"
     md_path.write_text(render_markdown_report(report), encoding="utf-8")
@@ -777,9 +819,17 @@ def main() -> None:
         default=False,
         help="Embed curves.json fallback inline so index.html works directly via file://.",
     )
+    parser.add_argument(
+        "--inline-videos",
+        action="store_true",
+        default=False,
+        help="Embed showcase MP4 videos and poster frames inline as a single self-contained HTML.",
+    )
     args = parser.parse_args()
     html_path, md_path = build_v2_report(
-        args.report_dir, inline_curves=bool(args.inline_curves)
+        args.report_dir,
+        inline_curves=bool(args.inline_curves),
+        inline_videos=bool(args.inline_videos),
     )
     print(f"Wrote HTML report: {html_path}\nWrote Markdown report: {md_path}")
 
