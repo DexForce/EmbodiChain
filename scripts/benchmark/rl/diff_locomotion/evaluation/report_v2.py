@@ -307,8 +307,52 @@ def render_markdown_report(report: dict[str, Any]) -> str:
     return "\n".join(lines)
 
 
+def _collect_video_entries(report_dir: Path) -> list[dict[str, Any]]:
+    """Discover rendered showcase videos under ``report_dir/{videos,posters,video_meta}``."""
+    meta_dir = report_dir / "video_meta"
+    vid_dir = report_dir / "videos"
+    if not meta_dir.is_dir() or not vid_dir.is_dir():
+        return []
+    entries: list[dict[str, Any]] = []
+    for mp in sorted(meta_dir.glob("*.json")):
+        try:
+            item = json.loads(mp.read_text(encoding="utf-8"))
+        except Exception:
+            continue
+        vfile = str(item.get("video_file", ""))
+        if not vfile or not (vid_dir / vfile).is_file():
+            continue
+        pfile = str(item.get("poster_file", ""))
+        entries.append(
+            {
+                "name": str(item.get("name", mp.stem)),
+                "task": str(item.get("task", "")),
+                "method": str(item.get("method", "")),
+                "label": str(item.get("label", mp.stem)),
+                "seed": item.get("seed"),
+                "video_rel": f"videos/{vfile}",
+                "poster_rel": (
+                    f"posters/{pfile}"
+                    if pfile and (report_dir / "posters" / pfile).is_file()
+                    else ""
+                ),
+                "falls": item.get("falls"),
+                "eval_success": item.get("eval_success"),
+                "mean_err_xy": item.get("mean_err_xy"),
+                "mean_err_yaw": item.get("mean_err_yaw"),
+                "eval_contact_slip_mps": item.get("eval_contact_slip_mps"),
+                "eval_mech_work_jpm": item.get("eval_mech_work_jpm"),
+                "video_kb": item.get("video_kb"),
+            }
+        )
+    return entries
+
+
 def render_html_report(
-    report: dict[str, Any], *, inline_curves: dict[str, Any] | None = None
+    report: dict[str, Any],
+    *,
+    inline_curves: dict[str, Any] | None = None,
+    video_entries: list[dict[str, Any]] | None = None,
 ) -> str:
     """Render lightweight Spec v2.0 interactive HTML referencing external JSON payloads."""
     meta = report.get("metadata", {})
@@ -415,6 +459,83 @@ def render_html_report(
             + "</tbody></table></div></section>"
         )
 
+    video_section_html = ""
+    if video_entries:
+        by_task: dict[str, list[dict[str, Any]]] = defaultdict(list)
+        for v in video_entries:
+            by_task[v["task"]].append(v)
+        arm_rank = {a: i for i, a in enumerate(arms)}
+        task_order = [t for t in meta.get("tasks", []) if t in by_task] + [
+            t for t in sorted(by_task) if t not in set(meta.get("tasks", []))
+        ]
+        task_blocks = []
+        for task in task_order:
+            items = sorted(
+                by_task[task],
+                key=lambda x: (arm_rank.get(x["method"], 99), x["name"]),
+            )
+            cards = []
+            for v in items:
+                vid_id = f"vid-{v['name']}"
+                poster_attr = (
+                    f" poster='{esc(v['poster_rel'])}'" if v.get("poster_rel") else ""
+                )
+                falls = v.get("falls")
+                fall_cls = "ok" if falls == 0 else "warn"
+                pills = []
+                if falls is not None:
+                    pills.append(
+                        f"<span class='badge {fall_cls}'>falls {esc(falls)}</span>"
+                    )
+                if v.get("eval_success") is not None:
+                    pills.append(
+                        f"<span class='vpill'>Eval {float(v['eval_success']) * 100:.1f}%</span>"
+                    )
+                if v.get("mean_err_xy") is not None:
+                    pills.append(
+                        f"<span class='vpill'>vXY {float(v['mean_err_xy']):.3f}</span>"
+                    )
+                if v.get("mean_err_yaw") is not None:
+                    pills.append(
+                        f"<span class='vpill'>wZ {float(v['mean_err_yaw']):.3f}</span>"
+                    )
+                if v.get("eval_contact_slip_mps") is not None:
+                    pills.append(
+                        f"<span class='vpill'>cSlip {float(v['eval_contact_slip_mps']):.3f}</span>"
+                    )
+                if v.get("eval_mech_work_jpm") is not None:
+                    pills.append(
+                        f"<span class='vpill'>{float(v['eval_mech_work_jpm']):.0f} J/m</span>"
+                    )
+                cards.append(
+                    f"<div class='vcard' id='vcard-{esc(v['name'])}'>"
+                    f"<div class='vcard-head'><strong>{esc(v['label'])}</strong>"
+                    f"<span class='muted'><code>{esc(v['method'])}</code> · s{esc(v.get('seed', 11))}</span></div>"
+                    f"<video id='{esc(vid_id)}' class='eval-video' data-task='{esc(task)}' "
+                    f"controls playsinline muted loop preload='metadata'{poster_attr}>"
+                    f"<source src='{esc(v['video_rel'])}' type='video/mp4' /></video>"
+                    f"<div class='vmeta'>{''.join(pills)}</div>"
+                    "</div>"
+                )
+            task_blocks.append(
+                f"<div class='vtask' id='vtask-{esc(task)}'>"
+                f"<div class='vtask-bar'><h3><code>{esc(task)}</code></h3>"
+                f"<div class='vtask-btns'>"
+                f"<button type='button' class='vbtn' data-sync-toggle='{esc(task)}'>Play / Pause Both</button>"
+                f"<button type='button' class='vbtn' data-sync-restart='{esc(task)}'>Restart Sync</button>"
+                "</div></div>"
+                f"<div class='vgrid'>{''.join(cards)}</div></div>"
+            )
+        video_section_html = (
+            "<section class='panel' id='section-videos'>"
+            "<h2>Evaluation Videos (20s FastRT 3D Showcase · Matched 4-Phase Velocity Commands)</h2>"
+            "<p class='muted' style='margin:0 0 14px;font-size:13px;'>"
+            "Blue arrow = commanded velocity, orange arrow = actual velocity. "
+            "Use <em>Play / Pause Both</em> to compare policies side-by-side in sync.</p>"
+            + "".join(task_blocks)
+            + "</section>"
+        )
+
     return f"""<!DOCTYPE html>
 <html lang="zh-CN">
 <head>
@@ -458,6 +579,19 @@ def render_html_report(
     a {{ color:var(--accent); text-decoration:none; }}
     a:hover {{ text-decoration:underline; }}
     code {{ background:#0d1117; padding:1px 5px; border-radius:4px; font-size:12px; }}
+    .vtask {{ border-top:1px solid var(--border); padding-top:16px; margin-top:16px; }}
+    .vtask:first-of-type {{ border-top:none; padding-top:0; margin-top:0; }}
+    .vtask-bar {{ display:flex; justify-content:space-between; align-items:center; gap:12px; margin-bottom:10px; flex-wrap:wrap; }}
+    .vtask-bar h3 {{ margin:0; font-size:15px; }}
+    .vtask-btns {{ display:flex; gap:8px; }}
+    .vbtn {{ background:#21262d; color:var(--text); border:1px solid var(--border); border-radius:6px; padding:4px 10px; font-size:12px; cursor:pointer; }}
+    .vbtn:hover {{ border-color:var(--accent); color:var(--accent); }}
+    .vgrid {{ display:grid; grid-template-columns:repeat(auto-fit, minmax(360px, 1fr)); gap:14px; }}
+    .vcard {{ background:#0d1117; border:1px solid var(--border); border-radius:10px; padding:10px 12px; }}
+    .vcard-head {{ display:flex; justify-content:space-between; align-items:center; gap:8px; font-size:13px; margin-bottom:8px; }}
+    .eval-video {{ width:100%; border-radius:6px; background:#000; display:block; aspect-ratio:16/9; }}
+    .vmeta {{ display:flex; flex-wrap:wrap; gap:6px; margin-top:8px; align-items:center; }}
+    .vpill {{ background:#161b22; border:1px solid var(--border); border-radius:999px; padding:1px 8px; font-size:11px; color:var(--muted); font-variant-numeric:tabular-nums; }}
   </style>
 </head>
 <body>
@@ -509,6 +643,7 @@ def render_html_report(
       <div id="curve-legend" class="meta" style="margin-top:8px;"></div>
     </section>
     {"".join(batch_sections)}
+    {video_section_html}
   </main>
   <script>
     const INLINE_CURVES = {json.dumps(inline_curves, separators=(",", ":"), ensure_ascii=False).replace("</", "<\\/") if inline_curves is not None else "null"};
@@ -587,6 +722,21 @@ def render_html_report(
       taskSel.onchange = metricSel.onchange = xSel.onchange = draw;
       draw();
     }}
+    document.addEventListener("click", ev => {{
+      const tBtn = ev.target.closest("[data-sync-toggle]");
+      if (tBtn) {{
+        const task = tBtn.getAttribute("data-sync-toggle");
+        const vids = [...document.querySelectorAll(`video.eval-video[data-task="${{task}}"]`)];
+        const anyPaused = vids.some(v => v.paused);
+        vids.forEach(v => {{ if (anyPaused) v.play().catch(() => {{}}); else v.pause(); }});
+      }}
+      const rBtn = ev.target.closest("[data-sync-restart]");
+      if (rBtn) {{
+        const task = rBtn.getAttribute("data-sync-restart");
+        const vids = [...document.querySelectorAll(`video.eval-video[data-task="${{task}}"]`)];
+        vids.forEach(v => {{ v.currentTime = 0; v.play().catch(() => {{}}); }});
+      }}
+    }});
     boot();
   </script>
 </body>
@@ -605,11 +755,15 @@ def build_v2_report(
         curves_path = report_dir / "curves.json"
         if curves_path.is_file():
             curves_payload = json.loads(curves_path.read_text(encoding="utf-8"))
+    video_entries = _collect_video_entries(report_dir)
     md_path = report_dir / "REPORT-v2.0-differentiable-locomotion-benchmark.md"
     html_path = report_dir / "index.html"
     md_path.write_text(render_markdown_report(report), encoding="utf-8")
     html_path.write_text(
-        render_html_report(report, inline_curves=curves_payload), encoding="utf-8"
+        render_html_report(
+            report, inline_curves=curves_payload, video_entries=video_entries
+        ),
+        encoding="utf-8",
     )
     return html_path, md_path
 
