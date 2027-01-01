@@ -1135,3 +1135,157 @@ def test_base_apg_fo_kl_hard_limit_cuda_graph_gpu():
         assert m["cuda_graph_replayed"] == 1.0
         assert m["fo_kl"] <= 0.01 + 1e-6
         assert 0.0 <= m["fo_kl_backtrack_scale"] <= 1.0
+
+
+@pytest.mark.skipif(
+    not hasattr(torch.optim, "Muon"), reason="Requires PyTorch >= 2.10 Muon"
+)
+def test_apg_muon_fo_kl_preserves_group_ratios_and_anneals_kl_target() -> None:
+    from copy import deepcopy
+    from embodichain.learning.optim import HiddenMuon
+    from embodichain.learning.rl.algo.apg import APG, APGCfg
+    from embodichain.learning.rl.algo.apg_actor_critic import (
+        APGActorCritic,
+        APGActorCriticCfg,
+    )
+    from embodichain.learning.rl.algo.hybrid_apg import (
+        HybridAPGActorCritic,
+        HybridAPGActorCriticCfg,
+    )
+    from embodichain.learning.rl.policies import ActorCritic
+
+    with pytest.raises(ValueError, match="fo_desired_kl_final requires fo_desired_kl"):
+        APG(
+            APGCfg(device="cpu", fo_desired_kl_final=0.025),
+            ActorCritic(
+                obs_dim=4,
+                action_dim=2,
+                device=torch.device("cpu"),
+                actor=torch.nn.Sequential(
+                    torch.nn.Linear(4, 8),
+                    torch.nn.ELU(),
+                    torch.nn.Linear(8, 8),
+                    torch.nn.ELU(),
+                    torch.nn.Linear(8, 2),
+                ),
+                critic=torch.nn.Sequential(
+                    torch.nn.Linear(4, 8),
+                    torch.nn.ELU(),
+                    torch.nn.Linear(8, 1),
+                ),
+            ),
+        )
+
+    def _make_ac() -> ActorCritic:
+        return ActorCritic(
+            obs_dim=4,
+            action_dim=2,
+            device=torch.device("cpu"),
+            actor=torch.nn.Sequential(
+                torch.nn.Linear(4, 8),
+                torch.nn.ELU(),
+                torch.nn.Linear(8, 8),
+                torch.nn.ELU(),
+                torch.nn.Linear(8, 2),
+            ),
+            critic=torch.nn.Sequential(
+                torch.nn.Linear(4, 8),
+                torch.nn.ELU(),
+                torch.nn.Linear(8, 8),
+                torch.nn.ELU(),
+                torch.nn.Linear(8, 1),
+            ),
+        )
+
+    policy = _make_ac()
+    algo = APGActorCritic(
+        APGActorCriticCfg(
+            device="cpu",
+            optimizer=OptimizerCfg(
+                name="muon",
+                learning_rate=0.01,
+                kwargs={"adam_lr": 0.002, "include_input_layer": True},
+            ),
+            critic_optimizer=OptimizerCfg(
+                name="muon",
+                learning_rate=0.005,
+                kwargs={"adam_lr": 0.001, "include_input_layer": True},
+            ),
+            fo_desired_kl=0.25,
+            fo_desired_kl_final=0.025,
+            fo_kl_hard_limit=0.60,
+            schedule_critic_learning_rate=True,
+        ),
+        policy,
+    )
+    assert isinstance(algo.optimizer, HiddenMuon)
+    assert isinstance(algo.critic_optimizer, HiddenMuon)
+    assert [g["lr"] for g in algo.optimizer.param_groups] == pytest.approx(
+        [0.01, 0.002]
+    )
+
+    # Bind cosine FO KL annealing over 10 updates and check endpoints + checkpoint restore.
+    algo.bind_schedule(total_updates=10)
+    assert algo.current_fo_desired_kl() == pytest.approx(0.25)
+    algo._fo_kl_updates_completed = 5
+    assert algo.current_fo_desired_kl() == pytest.approx(0.1375)
+    algo._fo_kl_updates_completed = 10
+    assert algo.current_fo_desired_kl() == pytest.approx(0.025)
+
+    saved = deepcopy(algo.state_dict())
+    algo2 = APGActorCritic(deepcopy(algo.cfg), _make_ac())
+    algo2.load_state_dict(saved)
+    assert algo2.current_fo_desired_kl() == pytest.approx(0.025)
+    algo2.load_state_dict(saved, resume_scheduler="restart")
+    algo2.bind_schedule(total_updates=4)
+    assert algo2.current_fo_desired_kl() == pytest.approx(0.25)
+
+    # FO KL LR adaptation preserves the 5x muon/adam ratio on both actor and synced critic.
+    algo._adapt_fo_learning_rate_from_kl(kl_val=1.0)
+    assert [g["lr"] for g in algo.optimizer.param_groups] == pytest.approx(
+        [0.01 / 1.5, 0.002 / 1.5]
+    )
+    algo.sync_critic_learning_rate()
+    assert [g["lr"] for g in algo.critic_optimizer.param_groups] == pytest.approx(
+        [0.005 / 1.5, 0.001 / 1.5]
+    )
+
+    # HybridAPGActorCritic also constructs its PPO actor optimizer with modules= for muon.
+    hybrid = HybridAPGActorCritic(
+        HybridAPGActorCriticCfg(
+            device="cpu",
+            optimizer=OptimizerCfg(
+                name="muon",
+                learning_rate=0.01,
+                kwargs={"adam_lr": 0.002, "include_input_layer": True},
+            ),
+            ppo_actor_coef=1.0,
+            ppo_actor_lr=0.005,
+        ),
+        _make_ac(),
+    )
+    assert isinstance(hybrid.ppo_actor_optimizer, HiddenMuon)
+    assert [g["lr"] for g in hybrid.ppo_actor_optimizer.param_groups] == pytest.approx(
+        [0.005, 0.002]
+    )
+
+
+def test_action_adjoint_dropped_rows_and_preserve_rng_keys_validation() -> None:
+    from embodichain.learning.rl.bptt import TruncatedBPTTStrategy
+    from embodichain.learning.rl.gradients import BatchedGradientNormStats
+
+    stats = BatchedGradientNormStats(device="cpu")
+    stats.rows.fill_(8.0)
+    stats.finite_rows.fill_(6.0)
+    stats.nonfinite_rows.fill_(2.0)
+    stats.dropped_rows.fill_(2.0)
+    stats.clipped_rows.fill_(1.0)
+    stats.norm_sum.fill_(12.0)
+    stats.norm_max.fill_(4.0)
+    m = stats.metrics()
+    assert m["action_adjoint_dropped_rows"] == 2.0
+
+    with pytest.raises(ValueError, match="preserve_rng_keys"):
+        TruncatedBPTTStrategy(use_cuda_graph=False, preserve_rng_keys=("rng",))
+    strat = TruncatedBPTTStrategy(use_cuda_graph=True, preserve_rng_keys=("rng_a",))
+    assert strat.preserve_rng_keys == frozenset({"rng_a"})

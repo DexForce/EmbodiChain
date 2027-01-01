@@ -120,12 +120,18 @@ class HybridAPGActorCritic(APGActorCritic):
             )
         super().__init__(cfg, policy)
         self.ppo_actor_optimizer: torch.optim.Optimizer | None = None
+        self._ppo_actor_initial_lrs: tuple[float, ...] = ()
         if cfg.ppo_actor_coef > 0.0:
             ppo_opt_cfg = deepcopy(coerce_optimizer_cfg(cfg.optimizer))
             if cfg.ppo_actor_lr is not None:
                 ppo_opt_cfg.learning_rate = float(cfg.ppo_actor_lr)
             self.ppo_actor_optimizer = build_optimizer(
-                self._actor_parameters, ppo_opt_cfg
+                self._actor_parameters,
+                ppo_opt_cfg,
+                modules=self._optimization_modules(),
+            )
+            self._ppo_actor_initial_lrs = tuple(
+                float(group["lr"]) for group in self.ppo_actor_optimizer.param_groups
             )
         self._hybrid_update_count: int = 0
 
@@ -386,8 +392,27 @@ class HybridAPGActorCritic(APGActorCritic):
                                 min_lr=float(self.cfg.ppo_min_lr),
                                 max_lr=float(self.cfg.ppo_max_lr),
                             )
-                            for group in self.ppo_actor_optimizer.param_groups:
-                                group["lr"] = new_lr
+                            base_lrs = self._ppo_actor_initial_lrs
+                            if (
+                                len(base_lrs)
+                                == len(self.ppo_actor_optimizer.param_groups)
+                                and len(base_lrs) > 1
+                                and base_lrs[0] > 0.0
+                            ):
+                                base0 = base_lrs[0]
+                                for group, base_lr in zip(
+                                    self.ppo_actor_optimizer.param_groups,
+                                    base_lrs,
+                                    strict=True,
+                                ):
+                                    group["lr"] = (
+                                        new_lr
+                                        if base_lr == base0
+                                        else new_lr * (base_lr / base0)
+                                    )
+                            else:
+                                for group in self.ppo_actor_optimizer.param_groups:
+                                    group["lr"] = new_lr
 
                     self.ppo_actor_optimizer.zero_grad(set_to_none=True)
                     total_loss.backward()

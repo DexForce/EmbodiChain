@@ -344,7 +344,7 @@ Pass strategy-specific keyword arguments under `trainer.bptt_options`:
 
 Choose the strategy by rollout memory and dynamics stiffness:
 
-- Start with `segmented` (SHAC with `apg_actor_critic`) for continuous `same_step` tasks with smooth gradients; enable `trainer.use_cuda_graph: true` on CUDA checkpointed tasks to remove per-step Python/autograd dispatch overhead (optional `bptt_options`: `warmup_steps`, `capture_critic_update`, `track_episode_stats`, and `graph_chunk_steps` to split long horizons into forward/backward chunk graphs sharing a single graph pool for lower peak VRAM).
+- Start with `segmented` (SHAC with `apg_actor_critic`) for continuous `same_step` tasks with smooth gradients; enable `trainer.use_cuda_graph: true` on CUDA checkpointed tasks to remove per-step Python/autograd dispatch overhead (optional `bptt_options`: `warmup_steps`, `capture_critic_update`, `track_episode_stats`, and `graph_chunk_steps` to split long horizons into forward/backward chunk graphs sharing a single graph pool for lower peak VRAM, plus optional `preserve_rng_keys` to preserve device RNG state across post-replay handoffs).
 - Combine analytic gradients with on-policy PPO updates on the same rollout using `HybridAPGActorCritic` (`algorithm.name: hybrid_apg`, with `ppo_actor_coef`, `fo_actor_coef`, `ppo_before_fo`, `fo_stop_update`) for update-level hybrid FO+ZO training in both eager and CUDA Graph modes while keeping `APGActorCritic` strictly pure first-order; `target_critic_alpha` and `schedule_critic_learning_rate` are supported across both classes in eager and CUDA Graph modes.
 - Use `complete` for short fixed horizons or scheduled variable-horizon tasks where the full graph fits in memory.
 - Use `checkpointed_bptt` when you need exact full-horizon gradients with `O(segment_length)` peak graph memory on a replay-capable environment.
@@ -413,7 +413,7 @@ trainer:
   Graph, checkpointed, and AHAC modes, so a task-calibrated threshold transfers
   unchanged across batch sizes and horizons. Start around `1.0`–`10.0`
   depending on per-step reward scale and check `action_adjoint_preclip_mean_norm`
-  and `action_adjoint_clipped_fraction`. You can also set
+  , `action_adjoint_clipped_fraction`, and `action_adjoint_dropped_rows`. You can also set
   `trainer.action_adjoint_clip_quantile` (in `[0, 1)`) to bound each row by a
   batch-relative quantile of nonzero finite row norms in both eager and CUDA
   Graph modes (taking the tighter bound when paired with
@@ -421,7 +421,7 @@ trainer:
   actor gradient remains, both APG variants skip the optimizer and scheduler
   step so Adam momentum does not drift.
 - **Reproducible initialization and seed decoupling.** For differentiable
-  algorithms (`apg`, `apg_actor_critic`), plain `mlp` networks with omitted
+  algorithms (`apg`, `apg_actor_critic`, `hybrid_apg`), plain `mlp` networks with omitted
   `orthogonal_init` default to `orthogonal_init: true` (`sqrt(2)` hidden gain,
   `0.01` output gain, zero bias; set `orthogonal_init: false` to opt out).
   `trainer.model_seed` and `trainer.rollout_seed` decouple initial policy weight

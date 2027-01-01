@@ -124,6 +124,7 @@ class APGCfg(AlgorithmCfg):
     skip_nonfinite_updates: bool = True
     max_grad_norm_before_clip: float = 0.0
     fo_desired_kl: float | None = None
+    fo_desired_kl_final: float | None = None
     fo_kl_hard_limit: float | None = None
     fo_kl_backtrack_attempts: int = 8
     fo_min_lr: float = 1e-6
@@ -143,6 +144,11 @@ class APG(BaseAlgorithm[DifferentiableRollout]):
             raise ValueError("max_grad_norm_before_clip cannot be negative.")
         if cfg.fo_desired_kl is not None and cfg.fo_desired_kl <= 0.0:
             raise ValueError("fo_desired_kl must be positive.")
+        if cfg.fo_desired_kl_final is not None:
+            if cfg.fo_desired_kl_final <= 0.0:
+                raise ValueError("fo_desired_kl_final must be positive.")
+            if cfg.fo_desired_kl is None:
+                raise ValueError("fo_desired_kl_final requires fo_desired_kl.")
         if cfg.fo_kl_hard_limit is not None and cfg.fo_kl_hard_limit <= 0.0:
             raise ValueError("fo_kl_hard_limit must be positive.")
         if (
@@ -175,6 +181,8 @@ class APG(BaseAlgorithm[DifferentiableRollout]):
         self._num_accumulated_steps = 0
         self._action_gradient_stats: list[BatchedGradientNormStats] = []
         self._fo_kl_obs_samples: list[torch.Tensor] = []
+        self._fo_kl_total_updates: int = 0
+        self._fo_kl_updates_completed: int = 0
 
     def rollout_context(self) -> AbstractContextManager[None]:
         """Return the model-state context used during graph-preserving collection."""
@@ -677,10 +685,64 @@ class APG(BaseAlgorithm[DifferentiableRollout]):
                             v.clone() if isinstance(v, torch.Tensor) else deepcopy(v)
                         )
 
+    def bind_schedule(self, *, total_updates: int) -> None:
+        """Bind LR and optional FO KL annealing schedules from the update budget."""
+        super().bind_schedule(total_updates=total_updates)
+        if self._restart_schedule or self._fo_kl_total_updates <= 0:
+            self._fo_kl_total_updates = int(total_updates)
+            if self._restart_schedule:
+                self._fo_kl_updates_completed = 0
+
+    def current_fo_desired_kl(self) -> float | None:
+        """Return the active FO KL target, applying cosine annealing when configured."""
+        start = self.cfg.fo_desired_kl
+        if start is None:
+            return None
+        end = self.cfg.fo_desired_kl_final
+        if end is None or self._fo_kl_total_updates <= 0:
+            return float(start)
+        frac = min(
+            1.0,
+            float(self._fo_kl_updates_completed) / float(self._fo_kl_total_updates),
+        )
+        return float(end) + 0.5 * (float(start) - float(end)) * (
+            1.0 + math.cos(math.pi * frac)
+        )
+
+    def state_dict(self) -> dict[str, Any]:
+        state = super().state_dict()
+        state["fo_kl_total_updates"] = int(self._fo_kl_total_updates)
+        state["fo_kl_updates_completed"] = int(self._fo_kl_updates_completed)
+        return state
+
+    def load_state_dict(
+        self, state: dict[str, Any], *, resume_scheduler: str = "restore"
+    ) -> None:
+        super().load_state_dict(state, resume_scheduler=resume_scheduler)
+        if resume_scheduler == "restart":
+            self._fo_kl_total_updates = 0
+            self._fo_kl_updates_completed = 0
+        else:
+            self._fo_kl_total_updates = int(state.get("fo_kl_total_updates", 0))
+            self._fo_kl_updates_completed = int(state.get("fo_kl_updates_completed", 0))
+
     @torch.no_grad()
     def _set_fo_learning_rate(self, lr: float) -> None:
-        for group in self.optimizer.param_groups:
-            group["lr"] = lr
+        """Update primary FO LR while preserving configured multi-group LR ratios."""
+        base_lrs = self._actor_initial_lrs
+        if (
+            len(base_lrs) == len(self.optimizer.param_groups)
+            and len(base_lrs) > 1
+            and base_lrs[0] > 0.0
+        ):
+            base0 = base_lrs[0]
+            for group, base_lr in zip(
+                self.optimizer.param_groups, base_lrs, strict=True
+            ):
+                group["lr"] = lr if base_lr == base0 else lr * (base_lr / base0)
+        else:
+            for group in self.optimizer.param_groups:
+                group["lr"] = lr
 
     @torch.no_grad()
     def _adapt_fo_learning_rate_from_kl(
@@ -695,13 +757,13 @@ class APG(BaseAlgorithm[DifferentiableRollout]):
         if rejected:
             self._set_fo_learning_rate(max(min_lr, lr * 0.5))
             return
-        if self.cfg.fo_desired_kl is None:
+        desired_kl = self.current_fo_desired_kl()
+        if desired_kl is None:
             if backtracked:
                 self._set_fo_learning_rate(max(min_lr, lr / 1.5))
             return
         if kl_val is None:
             return
-        desired_kl = float(self.cfg.fo_desired_kl)
         max_lr = (
             float(self.cfg.fo_max_lr)
             if self.cfg.fo_max_lr is not None
@@ -760,11 +822,13 @@ class APG(BaseAlgorithm[DifferentiableRollout]):
             out["fo_kl"] = float(kl_val if kl_val is not None else 0.0)
             out["fo_kl_backtrack_scale"] = float(accepted_scale)
             out["fo_kl_rejected"] = 1.0 if rejected else 0.0
+            self._fo_kl_updates_completed += 1
             return out
 
         if self.cfg.fo_desired_kl is not None:
             self._adapt_fo_learning_rate_from_kl(kl_val)
             out["fo_kl"] = float(kl_val if kl_val is not None else 0.0)
+        self._fo_kl_updates_completed += 1
         return out
 
     @torch.no_grad()
@@ -836,6 +900,7 @@ class APG(BaseAlgorithm[DifferentiableRollout]):
                     stats.norm_max,
                     stats.clipped_rows,
                     stats.nonfinite_rows,
+                    stats.dropped_rows,
                 )
                 for stats in self._action_gradient_stats
             ]
@@ -847,7 +912,7 @@ class APG(BaseAlgorithm[DifferentiableRollout]):
                 # Python sum/max order and precision across rollout segments.
                 values = torch.stack(scalars).cpu().tolist()
                 snapshots = [
-                    values[index : index + 6] for index in range(0, len(values), 6)
+                    values[index : index + 7] for index in range(0, len(values), 7)
                 ]
             else:
                 snapshots = [list(map(float, values)) for values in fields]
@@ -867,6 +932,9 @@ class APG(BaseAlgorithm[DifferentiableRollout]):
                         sum(values[4] for values in snapshots) / rows
                         if rows > 0.0
                         else 0.0
+                    ),
+                    "action_adjoint_dropped_rows": sum(
+                        values[6] for values in snapshots
                     ),
                     "action_adjoint_nonfinite_fraction": (
                         sum(values[5] for values in snapshots) / rows

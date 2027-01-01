@@ -184,6 +184,9 @@ class APGActorCritic(APG):
         )
         self._critic_batches: list[_CriticBatch] = []
         self._critic_initial_lr = float(cfg.critic_optimizer.learning_rate)
+        self._critic_initial_lrs = tuple(
+            float(group["lr"]) for group in self.critic_optimizer.param_groups
+        )
         self._target_critic: torch.nn.Module | None = None
         # Policy weights may be loaded after construction; copy them lazily.
         self._target_critic_stale = True
@@ -345,8 +348,10 @@ class APGActorCritic(APG):
         group = self.optimizer.param_groups[0]
         initial = float(group.get("initial_lr", self._actor_initial_lrs[0]))
         factor = float(group["lr"]) / initial if initial > 0.0 else 1.0
-        value = self._critic_initial_lr * factor
-        for critic_group in self.critic_optimizer.param_groups:
+        base_lrs = self._critic_initial_lrs
+        use_ratios = len(base_lrs) == len(self.critic_optimizer.param_groups)
+        for idx, critic_group in enumerate(self.critic_optimizer.param_groups):
+            value = (base_lrs[idx] if use_ratios else self._critic_initial_lr) * factor
             current = critic_group["lr"]
             if isinstance(current, torch.Tensor):
                 # Captured critic graphs read this tensor at every replay.
@@ -634,9 +639,7 @@ class APGActorCritic(APG):
                     part = parts[0]
                     next_values = self._bootstrap_value(part.successors)
                     if old_value_parts is not None:
-                        old_value_parts.append(
-                            self._bootstrap_value(part.inputs).flatten()
-                        )
+                        old_value_parts.append(self._value(part.inputs).flatten())
                     part.successors = None  # type: ignore[assignment]
                     seq_rewards = part.rewards
                     seq_continuation = part.continuation
@@ -646,9 +649,7 @@ class APGActorCritic(APG):
                     for part in parts:
                         value_chunks.append(self._bootstrap_value(part.successors))
                         if old_value_parts is not None:
-                            old_value_parts.append(
-                                self._bootstrap_value(part.inputs).flatten()
-                            )
+                            old_value_parts.append(self._value(part.inputs).flatten())
                         part.successors = None  # type: ignore[assignment]
                     next_values = torch.cat(value_chunks, dim=0)
                     del value_chunks

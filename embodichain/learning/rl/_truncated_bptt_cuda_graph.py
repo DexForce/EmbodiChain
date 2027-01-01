@@ -25,7 +25,7 @@ stateful rollout + backward + critic TD(lambda) Adam capture logic used by
 
 from __future__ import annotations
 
-from collections.abc import Mapping
+from collections.abc import Collection, Mapping
 from contextlib import nullcontext
 import gc
 import math
@@ -283,6 +283,7 @@ class _TruncatedBPTTCUDAGraphRunner:
         capture_critic_update: bool = True,
         track_episode_stats: bool = False,
         graph_chunk_steps: int | None = None,
+        preserve_rng_keys: Collection[str] | None = None,
     ) -> None:
         if warmup_steps < 1:
             raise ValueError("warmup_steps must be at least 1.")
@@ -298,6 +299,11 @@ class _TruncatedBPTTCUDAGraphRunner:
         self.graph_chunk_steps = (
             None if graph_chunk_steps is None else int(graph_chunk_steps)
         )
+        self._preserve_rng_keys: frozenset[str] = (
+            frozenset()
+            if preserve_rng_keys is None
+            else frozenset(str(k) for k in preserve_rng_keys)
+        )
 
         self._captured_key: tuple[Any, ...] | None = None
         self._stream: torch.cuda.Stream | None = None
@@ -307,6 +313,7 @@ class _TruncatedBPTTCUDAGraphRunner:
         self._bwd_graphs: tuple[torch.cuda.CUDAGraph, ...] = ()
         self._const_tensor_cache: dict[tuple[Any, ...], torch.Tensor] = {}
         self._warp_scratch_pool: dict[tuple[Any, ...], list[Any]] = {}
+        self._warp_scratch_pool_env_id: int | None = None
 
         # Static boundary buffers for chunked split-graph capture
         self._chunk_in_state: list[tuple[torch.Tensor, ...]] = []
@@ -417,13 +424,22 @@ class _TruncatedBPTTCUDAGraphRunner:
 
     def reset_graph(self) -> None:
         """Release any captured CUDA graphs and static buffers."""
+        if (
+            self._graph is not None
+            or self._fwd_graphs
+            or self._bwd_graphs
+            or self._critic_graph is not None
+        ):
+            torch.cuda.synchronize()
         self._captured_key = None
         self._graph = None
         self._fwd_graphs = ()
         self._bwd_graphs = ()
         self._critic_graph = None
         self._const_tensor_cache.clear()
-        self._warp_scratch_pool.clear()
+        # Keep _warp_scratch_pool alive across same-env recaptures because
+        # env-owned cached graphs can still reference Warp scratch buffers
+        # allocated on the first warmup pass. Clear only on env change.
         self._chunk_in_state = []
         self._chunk_in_meta = []
         self._chunk_in_meta_tensors = []
@@ -453,6 +469,7 @@ class _TruncatedBPTTCUDAGraphRunner:
         self._g_ppo_mean_buf = None
         self._g_ppo_std_buf = None
         self._has_weighted_critic = False
+        gc.collect()
 
     def _resolve_stream(self, env: Any, device: torch.device) -> torch.cuda.Stream:
         stream, warp_stream = resolve_capture_stream(
@@ -567,7 +584,32 @@ class _TruncatedBPTTCUDAGraphRunner:
                 with torch.no_grad():
                     env._obs = env._observe(env._state, env._task_state)
         else:
-            env.restore_checkpoint_state(self._in_state, self._in_meta)
+            meta = self._in_meta
+            if (
+                obs is not None
+                and self._preserve_rng_keys
+                and isinstance(meta, Mapping)
+            ):
+                # Graph replay has already advanced these device RNG streams;
+                # skip rewinding them on post-replay handoff while keeping
+                # full state restoration during capture and warmup.
+                meta = {
+                    k: v for k, v in meta.items() if k not in self._preserve_rng_keys
+                }
+            env.restore_checkpoint_state(self._in_state, meta)
+
+    def _observe_action(
+        self,
+        index: int,
+        obs: torch.Tensor,
+        sample: torch.Tensor,
+        action: torch.Tensor,
+    ) -> None:
+        """Let a strategy observe actions and register post-clip gradient hooks."""
+
+    def _on_replay_gradients_ready(self, trainer: DifferentiableTrainer) -> None:
+        """Hook invoked after CUDA Graph replay before actor gradient clipping."""
+        del trainer
 
     def _allocate_static_buffers(
         self,
@@ -815,6 +857,7 @@ class _TruncatedBPTTCUDAGraphRunner:
                 ):
                     self._g_ppo_mean_buf[t].copy_(step_mean.detach())
                     self._g_ppo_std_buf[t].copy_(step_std.detach())
+            sample = action
             if clip_actions:
                 assert (
                     self._g_action_low is not None and self._g_action_high is not None
@@ -833,6 +876,7 @@ class _TruncatedBPTTCUDAGraphRunner:
                         quantile=q,
                     )
                 )
+            self._observe_action(t, obs_norm, sample, action)
 
             next_obs, rew, term, trunc, info = env.step(action)
             done = term | trunc
@@ -1071,6 +1115,7 @@ class _TruncatedBPTTCUDAGraphRunner:
                 ):
                     self._g_ppo_mean_buf[t].copy_(step_mean.detach())
                     self._g_ppo_std_buf[t].copy_(step_std.detach())
+            sample = action
             if clip_actions:
                 assert (
                     self._g_action_low is not None and self._g_action_high is not None
@@ -1089,6 +1134,7 @@ class _TruncatedBPTTCUDAGraphRunner:
                         quantile=q,
                     )
                 )
+            self._observe_action(t, obs_norm, sample, action)
 
             next_obs, rew, term, trunc, info = env.step(action)
             done = term | trunc
@@ -1545,7 +1591,10 @@ class _TruncatedBPTTCUDAGraphRunner:
         self._actor_params = tuple(algo._optimization_parameters())
         self._allocate_static_buffers(trainer, horizon)
         self._const_tensor_cache.clear()
-        self._warp_scratch_pool.clear()
+        env_id = id(env)
+        if self._warp_scratch_pool_env_id != env_id:
+            self._warp_scratch_pool.clear()
+            self._warp_scratch_pool_env_id = env_id
 
         generators = collect_cuda_generators(env, device)
         saved_rng_states = [(g, g.get_state().clone()) for g in generators]
@@ -1841,7 +1890,7 @@ class _TruncatedBPTTCUDAGraphRunner:
                 algo, policy, succ_hb.reshape(N, obs_dim)
             ).reshape(horizon, B)
             old_values_flat = (
-                _eval_bootstrap_value(algo, policy, inputs_hb.reshape(N, obs_dim))
+                _eval_critic_value(policy, inputs_hb.reshape(N, obs_dim))
                 if (use_ppo or algo.cfg.critic_clip_coef is not None)
                 else None
             )
@@ -2054,6 +2103,7 @@ class _TruncatedBPTTCUDAGraphRunner:
                     dst.copy_(src)
                 self._bind_env_to_static_state(env, obs=self._out_obs)
                 trainer.collector.set_observation(self._out_obs)
+                self._on_replay_gradients_ready(trainer)
 
                 # 4. Clip actor gradients & perform single packed finite check.
                 if fo_enabled and self._captured_grad_params:
@@ -2272,6 +2322,7 @@ class _TruncatedBPTTCUDAGraphRunner:
                             "action_adjoint_clipped_fraction": (
                                 gs_clipped_rows / gs_rows if gs_rows > 0.0 else 0.0
                             ),
+                            "action_adjoint_dropped_rows": gs_dropped_rows,
                             "action_adjoint_nonfinite_fraction": (
                                 gs_nonfinite_rows / gs_rows if gs_rows > 0.0 else 0.0
                             ),

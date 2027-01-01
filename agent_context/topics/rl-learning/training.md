@@ -156,8 +156,10 @@ Eager and CUDA Graph rollouts (monolithic and split-graph) can additionally
 bound each row by a quantile of the batch's usable row norms with
 `action_adjoint_clip_quantile`; when both limits are active, the smaller one
 applies. `APGActorCritic` stays strictly pure first-order and supports a slowly
-updated target critic (`target_critic_alpha`, saved with algorithm state) and
-critic LR scheduling tied to the actor scheduler
+updated target critic (`target_critic_alpha`, saved with algorithm state), optional FO KL trust-region
+control (`fo_desired_kl`, cosine-annealed via `fo_desired_kl_final`, and
+`fo_kl_hard_limit`, preserving multi-group LR ratios for optimizers like `muon`),
+and critic LR scheduling tied to the actor scheduler
 (`schedule_critic_learning_rate`) in both eager and CUDA Graph modes.
 Update-level hybrid FO+ZO training lives in the dedicated subclass
 `HybridAPGActorCritic` (`algo/hybrid_apg.py`, registered as `hybrid_apg`,

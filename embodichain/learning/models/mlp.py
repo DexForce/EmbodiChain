@@ -114,6 +114,7 @@ class MLP(nn.Sequential):
 
         Args:
             scales: One of:
+
                 - ``False``: no-op.
                 - ``True``: depth-agnostic default (``sqrt(2)`` on hidden layers,
                   ``0.01`` on the output layer, matching ``ImageMLP``).

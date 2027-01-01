@@ -29,7 +29,7 @@ from __future__ import annotations
 
 import math
 from abc import ABC, abstractmethod
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Callable, Collection, Mapping, Sequence
 from contextlib import nullcontext
 from copy import deepcopy
 from dataclasses import dataclass, field
@@ -290,6 +290,7 @@ class TruncatedBPTTStrategy(BPTTStrategy):
         capture_critic_update: bool = True,
         track_episode_stats: bool = False,
         graph_chunk_steps: int | None = None,
+        preserve_rng_keys: Collection[str] | None = None,
     ) -> None:
         if not isinstance(use_cuda_graph, bool):
             raise TypeError("use_cuda_graph must be a bool.")
@@ -304,10 +305,12 @@ class TruncatedBPTTStrategy(BPTTStrategy):
             or not capture_critic_update
             or track_episode_stats
             or graph_chunk_steps is not None
+            or preserve_rng_keys is not None
         ):
             raise ValueError(
                 "CUDA Graph options (warmup_steps, capture_critic_update, "
-                "track_episode_stats, graph_chunk_steps) require use_cuda_graph=True."
+                "track_episode_stats, graph_chunk_steps, preserve_rng_keys) "
+                "require use_cuda_graph=True."
             )
         self.use_cuda_graph = use_cuda_graph
         self.warmup_steps = int(warmup_steps)
@@ -315,6 +318,11 @@ class TruncatedBPTTStrategy(BPTTStrategy):
         self.track_episode_stats = bool(track_episode_stats)
         self.graph_chunk_steps = (
             None if graph_chunk_steps is None else int(graph_chunk_steps)
+        )
+        self.preserve_rng_keys: frozenset[str] = (
+            frozenset()
+            if preserve_rng_keys is None
+            else frozenset(str(k) for k in preserve_rng_keys)
         )
         self._cuda_graph_runner: Any | None = None
         if use_cuda_graph:
@@ -327,6 +335,7 @@ class TruncatedBPTTStrategy(BPTTStrategy):
                 capture_critic_update=capture_critic_update,
                 track_episode_stats=track_episode_stats,
                 graph_chunk_steps=self.graph_chunk_steps,
+                preserve_rng_keys=self.preserve_rng_keys or None,
             )
 
     def reset_graph(self) -> None:
