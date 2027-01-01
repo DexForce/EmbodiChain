@@ -33,8 +33,10 @@ from .contracts import (
 
 from embodichain.lab.sim.scene import SceneView, capture_state
 from embodichain.lab.sim.scene.physics import (
-    capture_physics_properties,
     apply_rigid_physics,
+    capture_physics_properties,
+    capture_rigid_physics,
+    restore_rigid_physics,
 )
 from .engine import PreparedEpisodeWorkItem
 from .journal import RecipeAttempt
@@ -119,7 +121,29 @@ class GymCohortPreparer:
                     if scene_source is not None
                     else {}
                 )
+            if ctx.scene_physics_baseline is not None:
+                restore_rigid_physics(view, ctx.scene_physics_baseline)
+                ctx.scene_physics_baseline = None
             if candidates:
+                cand_phys_uids = tuple(
+                    sorted(
+                        {
+                            pc.entity_uid
+                            for candidate in candidates.values()
+                            for pc in candidate.scene.physics_changes
+                        }
+                    )
+                )
+                if cand_phys_uids:
+                    overlap = sorted(set(cand_phys_uids) & set(managed))
+                    if overlap:
+                        raise ValueError(
+                            "scene candidate physics_changes overlap host-managed "
+                            f"physics UIDs: {overlap}"
+                        )
+                    ctx.scene_physics_baseline = capture_rigid_physics(
+                        view, cand_phys_uids
+                    )
                 from .scene import apply_joint_scene_candidates
 
                 apply_joint_scene_candidates(

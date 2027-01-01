@@ -117,6 +117,9 @@ def plain(value: object) -> object:
             (plain(v) for v in value), key=lambda v: json.dumps(v, sort_keys=True)
         )
     if is_dataclass(value) and not isinstance(value, type):
+        custom = getattr(value, "_plain_dict", None)
+        if callable(custom):
+            return plain(custom())
         return {f.name: plain(getattr(value, f.name)) for f in fields(value)}
     if isinstance(value, Mapping):
         return {str(k): plain(v) for k, v in value.items()}

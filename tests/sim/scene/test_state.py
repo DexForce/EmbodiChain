@@ -237,3 +237,83 @@ def test_invalid_last_arena_prevents_every_native_write():
         restore_state(view, saved)
     assert all(entity.writes == 0 for entity in sim.rigid.values())
     assert sim.syncs == 0
+
+
+def test_newton_multi_articulation_restore_uses_coordinated_dynamics_clear():
+    from ._runtime_ports import Articulation
+
+    sim = Sim(2)
+    sim.physics_backend = "newton"
+    sim.articulations["microwave"] = Articulation(2)
+
+    clear_calls: list[list[int]] = []
+    set_state_flags: dict[str, list[bool]] = {"drawer": [], "microwave": []}
+
+    def clear_articulation_dynamics(*, env_ids):
+        clear_calls.append(list(env_ids))
+
+    sim.clear_articulation_dynamics = clear_articulation_dynamics
+    for uid, art in sim.articulations.items():
+        orig = art.set_state
+
+        def _wrapped(*, env_ids, clear_dynamics, root_velocity, _u=uid, _o=orig, **kw):
+            set_state_flags[_u].append(clear_dynamics)
+            _o(
+                env_ids=env_ids,
+                clear_dynamics=clear_dynamics,
+                root_velocity=root_velocity,
+                **kw,
+            )
+
+        art.set_state = _wrapped
+
+    view = SceneView(sim, env_ids=(0, 1))
+    saved = capture_state(view)
+    for art in sim.articulations.values():
+        art.state["qpos"].zero_()
+
+    restore_state(view, saved)
+    assert clear_calls == [[0, 1]]
+    assert set_state_flags["drawer"] and all(
+        flag is False for flag in set_state_flags["drawer"]
+    )
+    assert set_state_flags["microwave"] and all(
+        flag is False for flag in set_state_flags["microwave"]
+    )
+    assert compare_states(saved, capture_state(view)).passed
+
+
+def test_newton_partial_articulation_restore_preserves_per_entity_clear():
+    from ._runtime_ports import Articulation
+
+    sim = Sim(1)
+    sim.physics_backend = "newton"
+    sim.articulations["microwave"] = Articulation(1)
+
+    clear_calls: list[list[int]] = []
+    drawer_flags: list[bool] = []
+    sim.clear_articulation_dynamics = lambda *, env_ids: clear_calls.append(
+        list(env_ids)
+    )
+    orig = sim.articulations["drawer"].set_state
+
+    def _wrapped(*, env_ids, clear_dynamics, root_velocity, **kw):
+        drawer_flags.append(clear_dynamics)
+        orig(
+            env_ids=env_ids,
+            clear_dynamics=clear_dynamics,
+            root_velocity=root_velocity,
+            **kw,
+        )
+
+    sim.articulations["drawer"].set_state = _wrapped
+
+    # Selecting only one of the two world articulations cannot clear all world articulations.
+    view = SceneView(sim, env_ids=(0,), entity_uids=("drawer",))
+    saved = capture_state(view)
+    sim.articulations["drawer"].state["qpos"].zero_()
+
+    restore_state(view, saved)
+    assert clear_calls == []
+    assert drawer_flags == [True]
+    assert compare_states(saved, capture_state(view)).passed

@@ -37,11 +37,11 @@ To identify the installed runtime without starting a simulation, run
 
 | Component | Requirement |
 |-----------|-------------|
-| **OS** | Linux x86_64 (Ubuntu 20.04+ recommended) |
+| **OS** | Native Linux x86_64 (Ubuntu 20.04+ recommended); WSL2 does not support native GPU rendering |
 | **GPU** | NVIDIA GPU with compute capability 7.0+ |
 | **NVIDIA driver** | ≥ 580.00 (tested on driver branches up to 595.x) |
 | **CUDA** | 12.x (aligned with the Docker image and `dexsim_engine` wheels) |
-| **Vulkan** | Host ICD/layer files for GPU rendering (see Docker notes) |
+| **Vulkan** | Native NVIDIA Vulkan 1.3+ ICD matching the CUDA device UUID (see {ref}`vulkan-and-wsl2`) |
 | **Python** | Core / GenSim: 3.11 or 3.12; isolated Blender worker: 3.11 |
 | **Display** (optional) | X11 `DISPLAY` for interactive viewer windows |
 
@@ -61,6 +61,35 @@ CUDA toolkits. A 595-series host driver therefore works with the current CUDA
 12.8 Docker image and wheels; installing a CUDA 13 toolkit on the host is not
 required. See NVIDIA's [CUDA compatibility documentation](https://docs.nvidia.com/deploy/cuda-compatibility/latest/index.html)
 for details.
+
+(vulkan-and-wsl2)=
+### Vulkan and WSL2 notes
+
+All native DexSim renderers (interactive windows and offscreen camera outputs
+with `headless=True`) initialize Vulkan and require:
+
+- A **native Linux NVIDIA Vulkan 1.3+ ICD** (`nvidia_icd.json`,
+  `vendorID == 0x10DE`), not a software driver such as `llvmpipe`.
+- **Exact CUDA–Vulkan device UUID matching**: the Vulkan physical device's
+  `deviceUUID` must match the visible CUDA device selected by `gpu_id` (after
+  `CUDA_VISIBLE_DEVICES` filtering), with no fallback to a mismatched device.
+- **Core interop and rendering extensions**, notably `VK_KHR_push_descriptor`,
+  `VK_KHR_external_memory_fd`, and `VK_KHR_external_semaphore_fd` (Linux
+  `OPAQUE_FD` CUDA–Vulkan interop), plus standard surface/swapchain extensions
+  (`VK_KHR_surface`, `VK_KHR_swapchain`, `VK_KHR_get_surface_capabilities2`,
+  and `VK_KHR_xlib_surface` when a desktop display is present).
+
+**WSL2 and Docker Desktop on Windows are not supported for native GPU
+rendering.** WSL2 lacks a native Linux NVIDIA Vulkan ICD with `OPAQUE_FD`
+CUDA–Vulkan interop (defaulting to CPU `llvmpipe`, while D3D12 translation
+layers such as Mesa Dozen do not meet the UUID, Vulkan 1.3, and interop
+requirements), and Docker Desktop on Windows runs GPU containers on the same
+WSL2 backend. Use a **native Linux** host for native windows or DexSim camera
+frames. On WSL2, run physics-only workflows with
+`RenderCfg(renderer="no-render")` and `SimulationManagerCfg(headless=True)`
+(optionally paired with
+{doc}`Viser browser visualization </overview/sim/visualization/viser>` for mesh
+and pose inspection).
 
 ## Python and LeRobot compatibility
 
@@ -143,7 +172,7 @@ source-development instructions to update the selected environment.
 
 ### Prerequisites
 
-- [Docker](https://docs.docker.com/engine/install/) with [NVIDIA Container Toolkit](https://docs.nvidia.com/datacenter/cloud-native/container-toolkit/install-guide.html)
+- Native Linux host with [Docker](https://docs.docker.com/engine/install/) and [NVIDIA Container Toolkit](https://docs.nvidia.com/datacenter/cloud-native/container-toolkit/install-guide.html) (Docker Desktop on Windows runs on WSL2 and cannot mount native Linux NVIDIA Vulkan ICDs for GPU rendering; see {ref}`vulkan-and-wsl2`)
 - NVIDIA driver ≥ 580.00 on the host (required by the current DLSS integration)
 - For **GUI** runs: working X11 forwarding (`DISPLAY`, `~/.Xauthority`, `/tmp/.X11-unix`)
 - For **headless** servers: no display required; use `--headless` in tutorial scripts
@@ -471,7 +500,8 @@ For credentials and role selection, see [Configure GenSim model services](../gui
 | Versions differ or the CLI reports an unexpected checkout | Reinstall the matched pair in one environment and check both paths with `embodichain doctor`. |
 | `Could not find a version` / `No matching distribution` for `embodichain` or `dexsim_engine` | Add the DexForce index and `--trusted-host pyp.open3dv.site` (see [Package indexes](#package-indexes)). |
 | `No module named 'dexsim'` after install | Reinstall with the DexForce index; `dexsim` is provided by the `dexsim_engine` package. |
-| Docker Vulkan / EGL rendering errors | Check NVIDIA Container Toolkit and host driver installation; the run script mounts available JSON files under `/etc` and `/usr/share`. |
+| Docker Vulkan / EGL rendering errors | Check NVIDIA Container Toolkit and host driver installation on a native Linux host; the run script mounts available JSON files under `/etc` and `/usr/share`. |
+| WSL2 Vulkan device mismatch or missing extension errors | Native GPU rendering requires native Linux with an NVIDIA Vulkan 1.3+ ICD matching the CUDA UUID (Docker Desktop on Windows shares the WSL2 limitation). On WSL2, use `renderer="no-render"` with `headless=True` (and optional Viser) for physics-only runs; see {ref}`vulkan-and-wsl2`. |
 | Viewer does not open | Export `DISPLAY`, allow X11 access (`xhost +local:` on the host), and ensure `~/.Xauthority` is mounted (the run script does this by default). |
 | PyTorch / CUDA errors at runtime | Reinstall a PyTorch build that matches your driver/CUDA from [pytorch.org](https://pytorch.org/get-started/locally/). |
 | `No module named 'curobo'` | Install the CUDA-matched cuRobo source requirement separately, such as `uv pip install "nvidia-curobo[cu12] @ git+https://github.com/NVlabs/curobo.git@v0.8.0"`. |

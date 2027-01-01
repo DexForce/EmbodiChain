@@ -81,6 +81,72 @@ class FixedSceneCandidateSource:
             variants.append(variant)
         self._variants = tuple(variants)
 
+    @classmethod
+    def from_variants(
+        cls,
+        cfg: SceneExpansionCfg,
+        parent_scene_id: str,
+        variants: Iterable[SceneVariant],
+        *,
+        metadata: tuple[tuple[str, str], ...] = (),
+    ) -> FixedSceneCandidateSource:
+        """Snapshot a bounded prefix of multi-modal :class:`SceneVariant` proposals.
+
+        Args:
+            cfg: Proposal budget and allowed movable entity UIDs.
+            parent_scene_id: Expected parent scene identity for every variant.
+            variants: Iterable of validated :class:`SceneVariant` objects. At most
+                ``cfg.max_candidates`` entries are consumed.
+            metadata: Optional immutable provenance merged into each variant
+                (per-variant metadata keys take precedence on conflict).
+
+        Returns:
+            Bounded :class:`FixedSceneCandidateSource` preserving pose, physics,
+            joint-initialization, and asset-swap channels on each variant.
+        """
+        if not isinstance(cfg, SceneExpansionCfg):
+            raise TypeError("cfg must be a SceneExpansionCfg")
+        cfg.validate()
+        validated = cfg.copy()
+        _identifier(parent_scene_id, "parent_scene_id")
+        base_meta = dict(
+            SceneVariant(parent_scene_id, validated.seed, 0, (), metadata).metadata
+        )
+        permitted = set(validated.movable_entity_ids)
+        normalized: list[SceneVariant] = []
+        for ordinal, candidate in enumerate(islice(variants, validated.max_candidates)):
+            if not isinstance(candidate, SceneVariant):
+                raise TypeError("variants must contain SceneVariant values")
+            if candidate.parent_scene_id != parent_scene_id:
+                raise ValueError(
+                    f"variant parent_scene_id {candidate.parent_scene_id!r} "
+                    f"does not match {parent_scene_id!r}"
+                )
+            unsupported = {
+                change.entity_uid for change in candidate.pose_changes
+            } - permitted
+            if unsupported:
+                raise ValueError(
+                    f"candidate changes entities not declared movable: {sorted(unsupported)}"
+                )
+            merged_meta = dict(base_meta)
+            merged_meta.update(dict(candidate.metadata))
+            normalized.append(
+                SceneVariant(
+                    parent_scene_id=parent_scene_id,
+                    seed=validated.seed,
+                    ordinal=ordinal,
+                    pose_changes=candidate.pose_changes,
+                    metadata=tuple(sorted(merged_meta.items())),
+                    physics_changes=candidate.physics_changes,
+                    joint_init_changes=candidate.joint_init_changes,
+                    asset_swaps=candidate.asset_swaps,
+                )
+            )
+        instance = cls.__new__(cls)
+        instance._variants = tuple(normalized)
+        return instance
+
     @property
     def variants(self) -> tuple[SceneVariant, ...]:
         """Return the bounded, immutable snapshot of candidate proposals.

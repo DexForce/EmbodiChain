@@ -22,9 +22,12 @@ scene graph, generation client or task lifecycle. Its facade loads lazily.
 | Source-declared prismatic, press and revolute physical bindings | `embodichain/lab/sim/scene/articulation_inputs.py`, `press_inputs.py`, `revolute_inputs.py` |
 | Explicit control roles, collider inputs and source lineage | `embodichain/lab/sim/scene/control_semantics.py`, `revolute_geometry.py`, `control_source.py`, `control_mass_source.py` |
 | Shared authored source reads and link-local collider inputs | `embodichain/lab/sim/spawn/source_geometry.py`; Scene retains its `LinkMesh` import |
-| Batched tensor geometry kernels | `embodichain/compute/geometry/` |
+| Batched tensor geometry kernels and pure-NumPy terrain heightfields | `embodichain/compute/geometry/` (`terrain.py` owns pure-NumPy Z-up heightfield generation and triangulation) |
 | CPU support, packing and constrained-layout strategies | `embodichain/lab/sim/scene/_support_cpu.py`, `_placement_cpu.py`, `_packing_cpu.py`, `_layout_cpu.py` |
 | Robot-aware object proposals and full-pose IK/FK checks | `embodichain/lab/sim/scene/workspace.py` |
+| Policy-free scene provider protocols, build contracts, entity filters & GenSim fragment export | `embodichain/lab/sim/scene/provider.py` (`SceneProvider`, `ProceduralSceneProvider`, `ExpandableSceneProvider`, `GenSimEditableSceneProvider`, `SceneBuildOptions`, `SceneTerrainData`) |
+| Generic USD, bidirectional GenSim scene providers, and shared studio lights | `embodichain/lab/sim/scene/providers.py` (`UsdSceneProvider`, `GenSimSceneProvider`, `default_scene_lights`, `load_gensim_scene_spec`) |
+| Gym `scene.id` adapter and Expansion Engine preset bridge | `embodichain/lab/sim/scene/gym_adapter.py` (`resolve_scene_for_gym`), `embodichain/lab/sim/scene/expansion_bridge.py` (`prepare_scene_expansion`) |
 | Existing-entity expansion proposals and host integration | [Scene expansion](../scene-expansion/scene-expansion.md) |
 
 Read [geometry and capture](geometry.md) for source versus cooked meshes,
@@ -65,8 +68,11 @@ establish collision freedom, support, stability, reachability or task success.
   unsupported members. Unrelated entities do not enter explicit selections.
 - Snapshots own poses, velocities, joints, targets and efforts. Restore checks
   original ownership, backend, topology and all selected rows before mutation,
-  leaving peers untouched. It is not a solver checkpoint or task-state reset.
-  Joint targets stay strict; explicit position tolerance permits bounded
+  leaving peers untouched. On `newton` with multiple articulations, a full-world
+  snapshot coordinates `sim.clear_articulation_dynamics(env_ids=...)` once and
+  writes per-articulation states with `clear_dynamics=False` to satisfy Newton's
+  world-wide solver clear rule. It is not a solver checkpoint or task-state
+  reset. Joint targets stay strict; explicit position tolerance permits bounded
   clipping followed by host round-trip checks. Pure visuals have no physical
   snapshot rows; their render state is not restored by physical snapshots.
 - `restore_render_state` publishes complete measured states without physics,
@@ -105,6 +111,15 @@ optional Task Program trials. Viewer/recording presentation is separate from
 physics and measured reachability; cache density is not an IK acceptance result.
 
 ## Consumers and change sites
+
+`embodichain/lab/sim/scene/provider.py` owns the policy-free `SceneProvider`
+and optional `ProceduralSceneProvider` / `ExpandableSceneProvider` /
+`GenSimEditableSceneProvider` contracts so `embodichain.extensions.scenes`,
+Gym (`lab/gym/utils/_component_composition.py` via `gym_adapter.py`), Expansion
+Engine (`expansion_bridge.py`), GenSim (`providers.py`), and Playground
+(`lab/policy/scene_session.py`) consume registered scenes without circular
+dependencies (`extensions.scenes` must never import `lab.policy`,
+`extensions.playground`, or `extensions.tasks`).
 
 GenSim owns understanding, graph traversal, asset generation and exports; its
 adapters call these services. Task Program/scene expansion owns Gym reset,

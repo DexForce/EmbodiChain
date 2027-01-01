@@ -71,6 +71,7 @@ class GymHostContext:
     view: SceneView | None = None
     managed: tuple[str, ...] = ()
     baseline: RigidPhysicsState | None = None
+    scene_physics_baseline: RigidPhysicsState | None = None
     auxiliary_baseline: Mapping[str, torch.Tensor] | None = None
     profile: Real2SimTabletopCollectionCfg | None = None
     scene_source: JointSceneSource | None = None

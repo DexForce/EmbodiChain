@@ -425,13 +425,44 @@ resolve from that file's directory.
 
 Component ownership is exclusive. Each deployment must omit the scene fields
 and any `env` block supplied by `environment.component`. A deployment using
-`embodiment.component` must omit inline `robot` and `sensor` fields. The original inline format and a
-standalone physical `scene.component` remain supported when no environment
-component is selected. A registered handwritten-trajectory task may select the
+`embodiment.component` must omit inline `robot` and `sensor` fields. The original inline format, a
+standalone physical `scene.component`, and a registered reusable scene via
+`scene.id` (mutually exclusive with `scene.component`) remain supported when no
+environment component is selected. A registered handwritten-trajectory task may select the
 same environment and embodiment components while omitting `task_program`, so
 neither reusable component is coupled to an expert-authoring method. See the
 [Task Program tutorial](../tutorial/task_program.rst) for a complete runnable
 composition.
+
+When a deployment selects a registered scene via `scene.id` (discovered from
+`embodichain.scene_registry` / `embodichain.scenes`), `_component_composition.py`
+resolves it through the policy-free `embodichain.lab.sim.scene.gym_adapter.resolve_scene_for_gym()`
+bridge while preserving the deployment's file-owned `physics` backend:
+
+```yaml
+id: MyAssemblyTask-v1
+physics: newton
+scene:
+  id: industrial-assembly-workbench
+  params:
+    hole_shape: hex
+    clearance_mm: 1.5
+  seed: 7
+  include_presentation: false
+  exclude_uids: [sleeve_1]
+embodiment:
+  component: embodichain/extensions/tasks/configs/components/embodiments/franka_panda.yaml
+  anchor: robot_mount_front
+env:
+  events: {}
+```
+
+`scene.id` supports `params`, `seed`, `include_presentation`, `presentation_pack`,
+`exclude_uids`, `entity_overrides`, `offline`, and `data_root`. Additional
+task-level scene entities are merged by UID (duplicate UIDs fail closed).
+`embodiment.anchor` resolves a named `SceneAnchorSpec` from the scene to fill
+robot `init_pos`/`init_rot` automatically; combining `embodiment.anchor` with
+`embodiment.overrides.init_pos` or `init_rot` fails closed.
 
 When `environment.component` is selected, that component exclusively owns
 `physics` and `physics_config`; do not repeat either field in the runnable

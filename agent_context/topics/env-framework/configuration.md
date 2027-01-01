@@ -137,8 +137,16 @@ owner. Callers verify snapshot provenance and external assets separately.
 against the expanded physical scene without runtime construction.
 
 `config_to_cfg()` resolves optional `environment`,
-`embodiment.component`, and `scene.component` selections before ordinary Gym
-parsing. This is not
+`embodiment.component`, and `scene.component` or registered `scene.id`
+selections before ordinary Gym parsing. When `scene.id` is specified (mutually
+exclusive with `scene.component`), `_component_composition.py` delegates to
+policy-free `embodichain.lab.sim.scene.gym_adapter.resolve_scene_for_gym()`
+using the file-owned `physics` backend (never switching backends), supports
+`params`, `seed`, `include_presentation`, `presentation_pack`, `exclude_uids`,
+`entity_overrides`, `offline`, and `data_root`, merges task-level entities by
+UID while rejecting duplicate UIDs, and resolves `embodiment.anchor` against
+the scene's named `SceneAnchorSpec` entries to fill `init_pos`/`init_rot`
+(combining `embodiment.anchor` with `overrides.init_pos`/`init_rot` fails closed). This is not
 coupled to Task Program: an import-registered handwritten-demo task can reuse
 an embodiment's simulation robot and sensor suite while keeping its events,
 observations, objects, and Python demo logic task-local. Ordinary component

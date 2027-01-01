@@ -22,8 +22,20 @@ and :doc:`/overview/sim/scene/integrations` for Gym reset and Task Program hosts
 
    SceneExpansionCfg
    ScenePoseChange
+   ScenePhysicsChange
+   SceneJointInitChange
+   SceneAssetSwapChange
    SceneVariant
    FixedSceneCandidateSource
+   PlanarRegionConstraint
+   PlanarBoxExclusion
+   PlanarCircleExclusion
+   MinPairwiseClearance
+   EntityPlacementSpec
+   ConstrainedExpansionSpec
+   sample_constrained_variants
+   apply_scene_variant_to_fragment
+   apply_scene_variant_extras
 
 Frames and proposal identity
 ----------------------------
@@ -93,11 +105,52 @@ Public contracts
 .. autoclass:: ScenePoseChange
    :members:
 
+.. autoclass:: ScenePhysicsChange
+   :members:
+
+.. autoclass:: SceneJointInitChange
+   :members:
+
+.. autoclass:: SceneAssetSwapChange
+   :members:
+
 .. autoclass:: SceneVariant
    :members:
 
 .. autoclass:: FixedSceneCandidateSource
    :members:
+
+Composable spatial constraints and multi-modal sampling
+-------------------------------------------------------
+
+Core exposes simulator-free spatial constraints and bounded multi-modal
+sampling so scene extensions declare placement regions, keep-out boxes/circles,
+pairwise clearance rules, and physics/joint/asset ranges declaratively rather
+than hand-coding rejection loops.
+
+.. autoclass:: PlanarRegionConstraint
+   :members:
+
+.. autoclass:: PlanarBoxExclusion
+   :members:
+
+.. autoclass:: PlanarCircleExclusion
+   :members:
+
+.. autoclass:: MinPairwiseClearance
+   :members:
+
+.. autoclass:: EntityPlacementSpec
+   :members:
+
+.. autoclass:: ConstrainedExpansionSpec
+   :members:
+
+.. autofunction:: sample_constrained_variants
+
+.. autofunction:: apply_scene_variant_to_fragment
+
+.. autofunction:: apply_scene_variant_extras
 
 Implementation module exports
 -----------------------------
@@ -113,6 +166,9 @@ Implementation module exports
 .. autosummary::
 
    ScenePoseChange
+   ScenePhysicsChange
+   SceneJointInitChange
+   SceneAssetSwapChange
    SceneVariant
 
 .. currentmodule:: embodichain.lab.sim.scene.expansion.source
@@ -120,6 +176,20 @@ Implementation module exports
 .. autosummary::
 
    FixedSceneCandidateSource
+
+.. currentmodule:: embodichain.lab.sim.scene.expansion.constraints
+
+.. autosummary::
+
+   PlanarRegionConstraint
+   PlanarBoxExclusion
+   PlanarCircleExclusion
+   MinPairwiseClearance
+   EntityPlacementSpec
+   ConstrainedExpansionSpec
+   sample_constrained_variants
+   apply_scene_variant_to_fragment
+   apply_scene_variant_extras
 
 Source-independent layout generation
 ------------------------------------

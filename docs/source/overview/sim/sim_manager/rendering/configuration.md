@@ -49,6 +49,13 @@ retains physical ground, and skips Newton render-state publication.
 Native cameras and windows require `hybrid`, `fast-rt`, or `rt`.
 `headless=True` with a native renderer keeps offscreen rendering available.
 
+All native renderers (including offscreen camera rendering with
+`headless=True`) initialize DexSim's Vulkan backend and require a native Linux
+NVIDIA Vulkan 1.3+ ICD matching the visible CUDA device UUID. WSL2 and Docker
+Desktop on Windows do not satisfy this requirement and are limited to
+`renderer="no-render"`; see {ref}`vulkan-and-wsl2` for the full Vulkan device
+matching and extension requirements.
+
 Policy evaluation accepts `--renderer no-render`. For visual evaluation of a
 NoRender checkpoint, `--viewer` selects Hybrid by default.
 

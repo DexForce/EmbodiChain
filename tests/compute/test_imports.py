@@ -56,6 +56,7 @@ import warp as wp
                     ".source_relations",
                     ".source_targets",
                     ".staging",
+                    ".terrain",
                 )
             ),
             [

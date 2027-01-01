@@ -65,7 +65,8 @@ and does not certify continuous reachable volume.
 | Simulator-free layout policy and feasibility declarations | `embodichain/utils/_scene_config/` |
 | Shared proposal contracts and fixed source | `embodichain/lab/sim/scene/expansion/` |
 | Candidate limits and movable entity permissions | `cfg.py` in that package |
-| Arena poses and proposal identity | `contracts.py` in that package |
+| Arena poses, multi-modal physics/joint/asset-swap changes, and proposal identity | `contracts.py` in that package (`ScenePoseChange`, `ScenePhysicsChange`, `SceneJointInitChange`, `SceneAssetSwapChange`, `SceneVariant`) |
+| Declarative spatial constraints, bounded multi-modal sampling, and variant application helpers | `constraints.py` in that package (`PlanarRegionConstraint`, `PlanarBoxExclusion`, `PlanarCircleExclusion`, `MinPairwiseClearance`, `EntityPlacementSpec`, `ConstrainedExpansionSpec`, `sample_constrained_variants`, `apply_scene_variant_to_fragment`, `apply_scene_variant_extras`) |
 | Selected-row Task Program attempt and result metadata | `embodichain/lab/task_program/integrations/scene_expansion.py` |
 | Physical preparation and owned state restore | `embodichain/lab/task_program/integrations/simulation/scene_expansion.py` |
 | Offline batched scene/robot preparation and Task Programs | [Expansion Engine](../expansion-engine/expansion-engine.md) |
