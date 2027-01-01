@@ -7,7 +7,7 @@ and overrides. A study can refer to runs shared with another study.
 
 | Study | Comparison |
 | --- | --- |
-| `v2_native`, `v2_batch1`, `v2_batch2`, `v2_local6` | **Spec v2.0 (PR #1493 + #1492 native)**: `ppo`, `cg_shac` (`NorMuon` + Cholesky input whitening + annealed adaptive KL + target critic + 0.01 init + `advance_rng`), `shac_bng` (bounded natural-gradient + target critic), `hybrid_apg` (FO+PPO). Zero external `CG-NablaPO*`. |
+| `v2_native`, `v2_batch1`, `v2_batch2`, `v2_local6` | **Spec v2.0 (PR #1493 + #1492 native)**: `ppo`, `cg_shac` (`Muon` + Cholesky input whitening + annealed adaptive KL + target critic + 0.01 init + `advance_rng`), `shac_bng` (bounded natural-gradient + target critic), `hybrid_apg` (FO+PPO). Zero external `CG-NablaPO*`. |
 | `main` | Legacy Spec v1.1 archival comparison (Original CG-SHAC, `robust`, PPO, CG-NablaPO*, Batch 1, 5 seeds) |
 | `shac_sdk` | Native CG-SHAC with two output initialization scales and an optional target critic |
 | `shac_combined` | Modified CG-SHAC with the current or target critic on G1 rough and Go2 flat, seed 37 |

@@ -71,14 +71,14 @@ def test_v2_shac_bng_and_hybrid_apg_wire_pr1493_and_pr1492_natively(
     assert tr_bng.algorithm.cfg.target_critic_alpha == pytest.approx(0.2)
     assert "rng_state" in runner_bng._preserve_rng_keys
 
-    # 2) cg_shac on spec_v2_0 wires PR #1493 NorMuon + whitening + adaptive KL + target critic
+    # 2) cg_shac on spec_v2_0 wires PR #1493 Muon + whitening + adaptive KL + target critic
     args_shac = parse_args(
         ["--suite-config", "spec_v2_0", "--algo-config", "cg_shac", "--task", "h1_flat"]
     )
     rec_shac = SimpleNamespace(env=env, args=args_shac, controls={}, folder=tmp_path)
     tr_shac = diff_runner._trainer(rec_shac, args_shac.total_steps)
     assert type(tr_shac.bptt_strategy) is TruncatedBPTTStrategy
-    assert tr_shac.algorithm.cfg.optimizer.name == "normuon"
+    assert tr_shac.algorithm.cfg.optimizer.name == "muon"
     assert tr_shac.algorithm.cfg.optimizer.kwargs["muon_lr_mult"] == pytest.approx(4.0)
     assert tr_shac.algorithm.cfg.critic_optimizer.name == "adam"
     assert tr_shac.algorithm.cfg.input_whitening_interval == 10

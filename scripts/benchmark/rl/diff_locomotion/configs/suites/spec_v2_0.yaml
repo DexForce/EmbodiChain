@@ -2,7 +2,7 @@ name: spec_v2_0
 description: >-
   Benchmark Spec v2.0 (PR #1493 core SDK + PR #1492 bounded natural-gradient
   SHAC + model_based_rl contracts): EmbodiChain-native locomotion matrix across
-  PPO (model-free), CG-SHAC (PR #1493 pure FO with NorMuon actor optimizer,
+  PPO (model-free), CG-SHAC (PR #1493 pure FO with Muon actor optimizer,
   periodic Cholesky input whitening, annealed adaptive-KL trust region, EMA
   target critic, orthogonal 0.01 init, and advance_rng), SHAC-BNG (PR #1492
   bounded natural-gradient + PR #1493 target critic), and HybridAPG (PR #1493
@@ -59,7 +59,7 @@ method_overrides:
     target_critic_alpha: 0.2
     schedule_critic_lr: true
     advance_rng: true
-    optimizer: normuon
+    optimizer: muon
     critic_optimizer: adam
     actor_lr: 0.002
     critic_lr: 0.005

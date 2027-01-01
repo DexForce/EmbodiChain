@@ -73,9 +73,9 @@ def _estimate_total_updates(args, num_envs: int, total_steps: int) -> int:
 
 
 def _optimizer_cfg(name: str, lr: float, *, muon_lr_mult: float = 1.0) -> OptimizerCfg:
-    if name == "normuon":
+    if name == "muon":
         return OptimizerCfg(
-            name="normuon",
+            name="muon",
             learning_rate=float(lr),
             kwargs={"muon_lr_mult": float(muon_lr_mult)},
         )

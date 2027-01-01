@@ -168,15 +168,15 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--graph-chunk-steps", type=int, default=None)
     p.add_argument("--action-adjoint-clip-quantile", type=float, default=None)
     p.add_argument("--advance-rng", action="store_true", default=False)
-    # PR #1493 NorMuon optimizer and periodic Cholesky input whitening
+    # PR #1493 Muon optimizer and periodic Cholesky input whitening
     p.add_argument(
         "--optimizer",
-        choices=["adam", "adamw", "normuon"],
+        choices=["adam", "adamw", "muon"],
         default="adam",
     )
     p.add_argument(
         "--critic-optimizer",
-        choices=["adam", "adamw", "normuon"],
+        choices=["adam", "adamw", "muon"],
         default="adam",
     )
     p.add_argument("--muon-lr-mult", type=float, default=1.0)

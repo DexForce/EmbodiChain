@@ -354,7 +354,7 @@ def test_algorithm_and_suite_configs_resolve_faithfully() -> None:
         algo_config="cg_shac", suite_config="spec_v2_0"
     )
     assert v2_shac["horizon"] == 16
-    assert v2_shac["optimizer"] == "normuon"
+    assert v2_shac["optimizer"] == "muon"
     assert v2_shac["critic_optimizer"] == "adam"
     assert v2_shac["muon_lr_mult"] == 4.0
     assert v2_shac["input_whitening_interval"] == 10

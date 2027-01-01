@@ -64,7 +64,7 @@ EXPLOSION_VEL_ERR_LIMIT: float = 100.0
 
 _METHOD_LABELS: dict[str, str] = {
     "ppo": "PPO (Model-Free)",
-    "cg_shac": "CG-SHAC (NorMuon FO)",
+    "cg_shac": "CG-SHAC (Muon FO)",
     "shac": "SHAC Eager (FO)",
     "shac_bng": "SHAC-BNG (PR #1492+#1493)",
     "hybrid_apg": "HybridAPG (PR #1493 FO+PPO)",
