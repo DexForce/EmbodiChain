@@ -27,6 +27,7 @@ import numpy as np
 import pytest
 import torch
 
+from embodichain.lab.sim.dexsim_session import capabilities
 from embodichain.lab.sim.dexsim_session.skills import (
     AtomicSkillAdapter,
     SessionRigidObject,
@@ -51,10 +52,12 @@ def _adapter(compile_result=None, compile_error=None):
     else:
         engine.compile.return_value = compile_result
     adapter.engine = engine
+    adapter.scene = Mock()
     adapter.robot = Mock()
     adapter.robot.get_joint_ids.return_value = [0, 1]
     adapter.objects = {}
     adapter.order = [1, 0]
+    adapter.fingers = []
     adapter.reset(None)
     return adapter, engine
 
@@ -63,7 +66,10 @@ def _frame(revision, controls, target=(0.0, 0.0), objects=None):
     return SimpleNamespace(
         task_state={"robot": "arm_a", "controls_revision": revision},
         controls=controls,
-        robot_state=SimpleNamespace(target_qpos=np.asarray(target, np.float32)),
+        robot_state=SimpleNamespace(
+            target_qpos=np.asarray(target, np.float32),
+            qpos=np.asarray(target, np.float32),
+        ),
         observation={"objects": objects or {}},
     )
 
@@ -89,18 +95,11 @@ def _pose(x, y, z):
     return pose
 
 
-class _Object:
-    def __init__(self, pose):
-        self.pose = pose
-
-    def get_local_pose(self, to_matrix=False):
-        return self.pose.unsqueeze(0)
-
-
 def _grasp_adapter():
     """An adapter with a gripper, one session object and a stub robot."""
     adapter, engine = _adapter(_compiled([[0.0, 0.0]]))
-    adapter.objects = {"cube": _Object(_pose(0.5, 0.0, 0.1))}
+    cube = SessionRigidObject("cube", _pose(0.5, 0.0, 0.1).numpy(), adapter.device)
+    adapter.objects = {"cube": cube}
     eef = torch.eye(4)
     eef[:3, :3] = torch.tensor([[1.0, 0.0, 0.0], [0.0, -1.0, 0.0], [0.0, 0.0, -1.0]])
     eef[:3, 3] = torch.tensor([0.3, 0.2, 0.4])
@@ -122,10 +121,13 @@ def test_plans_once_then_plays_samples_and_holds():
     assert first.action.position.tolist() == [10.0, 1.0]
     second = adapter.infer(_frame(1, command))
     assert second.action.position.tolist() == [20.0, 2.0]
+    assert adapter.busy() and adapter.report()["outcome"] is None
+    adapter.scene.get_articulation.return_value.get_current_qpos.return_value = [20, 2]
+    adapter.after_step()
     status = adapter.report()
-    assert status["state"] == "done" and status["progress"] == [2, 2]
+    assert status["state"] == "completed" and status["progress"] == [2, 2]
     assert not adapter.busy()
-    assert status["skills"] == ["move_joints"]
+    assert status["skill"] == "move_joints"
     held = adapter.infer(_frame(1, command, target=(20.0, 2.0)))
     assert held.action.position.tolist() == [20.0, 2.0]
     assert held.termination_reason is None
@@ -144,13 +146,13 @@ def test_planning_failure_and_errors_leave_the_adapter_running():
 
     out = adapter.infer(_frame(2, {"skill": "pour", "goal": {}}))
     assert adapter.report()["state"] == "failed"
-    assert "_pour" in adapter.report()["error"]
+    assert "unknown skill 'pour'" in adapter.report()["error"]
     assert out.termination_reason is None
 
 
 def test_a_command_sent_before_reset_runs_in_the_new_episode():
     adapter, engine = _adapter(_compiled([[1.0, 1.0]]))
-    command = {"skills": [{"skill": "move_joints", "goal": {"target": [1, 1]}}]}
+    command = {"skill": "move_joints", "goal": {"target": [1, 1]}}
     adapter.infer(_frame(3, command))
     adapter.reset(None)
     adapter.infer(_frame(3, command))
@@ -248,12 +250,12 @@ def test_skills_drive_one_ur5_while_another_stays_manual():
         status = run_skill(
             {"skill": "move_end_effector", "goal": {"offset": [0.0, 0.1, 0.1]}}
         )
-        assert status["state"] == "done", status
+        assert status["state"] == "completed", status
         assert evaluate(ee) - before == pytest.approx([0.0, 0.1, 0.1], abs=5e-3)
 
         target = [0.3, -1.0, 1.2, -1.7, -1.57, 0.2]
         status = run_skill({"skill": "move_joints", "goal": {"target": target}})
-        assert status["state"] == "done", status
+        assert status["state"] == "completed", status
         control("step", dt=0.005, steps=40)
         qpos = evaluate(
             "np.asarray(scene.get_articulation('ur5_a').get_current_qpos()).tolist()"
@@ -315,6 +317,84 @@ def test_pick_up_accepts_explicit_grasps():
     assert options.fixed_object_to_eef.tolist() == offset
 
 
+def test_discovered_pick_options_leave_the_grasp_transform_to_the_adapter():
+    adapter, engine = _grasp_adapter()
+    offset = _pose(0.0, 0.0, 0.03).tolist()
+    cap = {
+        "id": "pick_place",
+        "roles": {"object": "movable_object"},
+        "commands": {
+            "pick": {
+                "skill": "pick_up",
+                "goal": {"object": "$object", "grasp_offset": offset},
+            }
+        },
+    }
+    fields = capabilities.describe_command(cap, "pick")["overridable"]
+    assert "fixed_object_to_eef" not in fields["options"]
+    height = fields["options"]["lift_height"]["default"] + 0.05
+    command = capabilities.capability_controls(
+        cap, "pick", {"object": "cube"}, overrides={"options": {"lift_height": height}}
+    )
+    adapter.infer(_frame(1, command))
+    engine.compile.assert_called_once()
+    options = engine.make_invocation.call_args.kwargs["skill_options"]
+    assert options.lift_height == height
+    assert options.fixed_object_to_eef.tolist() == offset
+
+
+@pytest.mark.parametrize("skill", ["pick_up", "axis_align"])
+def test_grasp_transform_cannot_be_supplied_as_an_option(skill):
+    adapter, engine = _grasp_adapter()
+    command = {
+        "skill": skill,
+        "goal": {"object": "cube"},
+        "options": {"fixed_object_to_eef": np.eye(4).tolist()},
+    }
+    if skill == "axis_align":
+        command["goal"]["axis"] = [0, 0, 1]
+        command["options"]["target_axis"] = [0, 0, 1]
+    adapter.infer(_frame(1, command))
+    report = adapter.report()
+    assert report["state"] == "failed"
+    assert "options.fixed_object_to_eef is set by the adapter" in report["error"]
+    engine.compile.assert_not_called()
+
+
+@pytest.mark.parametrize("section, key", [("goal", "axis"), ("options", "target_axis")])
+def test_axis_align_requires_both_axes(section, key):
+    adapter, engine = _grasp_adapter()
+    command = {
+        "skill": "axis_align",
+        "goal": {"object": "cube", "axis": [0, 0, 1]},
+        "options": {"target_axis": [0, 0, 1]},
+    }
+    del command[section][key]
+    adapter.infer(_frame(1, command))
+    report = adapter.report()
+    assert report["state"] == "failed" and f"{section}.{key}" in report["error"]
+    engine.compile.assert_not_called()
+
+
+def test_axis_align_uses_the_authored_axes_for_a_sideways_object():
+    adapter, engine = _grasp_adapter()
+    adapter.objects["cube"].pose[:3, :3] = [[0, 0, 1], [0, 1, 0], [-1, 0, 0]]
+    adapter._invocation(
+        {
+            "skill": "axis_align",
+            "goal": {
+                "object": "cube",
+                "axis": [0, 0, 1],
+                "grasp_offset": np.eye(4).tolist(),
+            },
+            "options": {"target_axis": [0, 1, 0]},
+        }
+    )
+    call = engine.make_invocation.call_args
+    assert call.args[1].semantics.affordance.internal_axis.tolist() == [0, 0, 1]
+    assert call.kwargs["skill_options"].target_axis.tolist() == [0, 1, 0]
+
+
 def test_place_uses_the_gripper_binding_and_carries_the_held_object():
     adapter, engine = _grasp_adapter()
     adapter._invocation({"skill": "place", "goal": {"offset": [0.0, 0.25, -0.1]}})
@@ -324,15 +404,18 @@ def test_place_uses_the_gripper_binding_and_carries_the_held_object():
     assert engine.make_invocation.call_args.kwargs["control_parts"] == {
         "primary": {"motion": "arm", "grasp": "eef"}
     }
-    # The symbolic task state projected by one plan seeds the next plan.
     command = {"skill": "move_joints", "goal": {"target": [0.0, 0.0]}}
+    adapter.scene.get_articulation.return_value.get_current_qpos.return_value = [0, 0]
     adapter.infer(_frame(1, command))
+    assert adapter.task is None
+    adapter.after_step()
     adapter.infer(_frame(2, command))
     contexts = engine.initial_context.call_args_list
     assert contexts[0].kwargs["task"] is None
     assert contexts[1].kwargs["task"] == "projected"
     adapter.reset(None)
     assert adapter.task is None
+    assert adapter.projected_task is None
 
 
 _PICK_SCENE = """
@@ -447,7 +530,7 @@ def test_pick_up_and_place_a_session_cube(monkeypatch):
                 "options": {"lift_height": 0.16, "hand_interp_steps": 12},
             }
         )
-        assert status["state"] == "done", status
+        assert status["state"] == "completed", status
         lifted = np.asarray(session.evaluate(cube)["result"])
         assert lifted[2] - start[2] > 0.1  # carried, not left on the ground
         status = run_skill(
@@ -457,7 +540,7 @@ def test_pick_up_and_place_a_session_cube(monkeypatch):
                 "options": {"lift_height": 0.10, "hand_interp_steps": 12},
             }
         )
-        assert status["state"] == "done", status
+        assert status["state"] == "completed", status
         control("step", dt=0.005, steps=100)
         placed = np.asarray(session.evaluate(cube)["result"])
     finally:
@@ -489,33 +572,190 @@ def test_place_carries_the_object_to_its_pose_with_the_held_grasp():
     assert goal.xpos[0, 0, :3, 3].tolist() == pytest.approx([0.0, 0.5, 0.35], abs=1e-6)
 
 
-def test_relative_goals_in_a_sequence_start_where_the_previous_skill_ends():
-    adapter, engine = _adapter()
-    engine.compile.side_effect = [_compiled([[1.0, 1.0]]), _compiled([[2.0, 2.0]])]
-    # FK of the planning state: its first joint becomes the x position.
-    adapter.robot.compute_fk.side_effect = lambda qpos, **_: _pose(
-        float(qpos[0, 0]), 0.0, 0.0
-    ).unsqueeze(0)
-    step = {"skill": "move_end_effector", "goal": {"offset": [0.1, 0.0, 0.0]}}
-    adapter.infer(_frame(1, {"skills": [step, step]}))
-    goals = [call.args[1] for call in engine.make_invocation.call_args_list]
-    assert [float(goal.xpos[0, 0, 3]) for goal in goals] == pytest.approx([0.1, 1.1])
-    first, second = (call.args[1] for call in engine.compile.call_args_list)
-    assert second.robot.qpos.tolist() == [[1.0, 1.0]]
-    assert adapter.trajectory.tolist() == [[1.0, 1.0], [2.0, 2.0]]
+def test_one_move_accepts_multiple_joint_waypoints():
+    adapter, engine = _adapter(_compiled([[1.0, 2.0], [3.0, 4.0]]))
+    targets = [[1.0, 2.0], [3.0, 4.0]]
+    command = {"skill": "move_joints", "goal": {"targets": targets}}
+    adapter.infer(_frame(1, command))
+    engine.compile.assert_called_once()
+    goal = engine.make_invocation.call_args.args[1]
+    assert goal.target.tolist() == [targets]
+    assert adapter.report()["progress"] == [1, 2]
+
+
+def _push(path="cube"):
+    return {
+        "skill": "push_object",
+        "goal": {"object": path, "offset": [0.1, 0]},
+        "options": {"contact_distance": 0.03},
+    }
+
+
+def test_push_uses_physical_bounds_only_for_automatic_contact_distance():
+    from dexsim.models import AABBPolicy
+
+    adapter, engine = _grasp_adapter()
+    cube = Mock()
+    adapter.scene.handles = {"cube": cube}
+    cube.get_aabb_attr.return_value = [0.45, -0.05, 0.05, 0.55, 0.05, 0.15]
+    adapter._invocation({**_push(), "options": {}})
+    options = engine.make_invocation.call_args.kwargs["skill_options"]
+    assert options.contact_distance == pytest.approx(0.07)
+    assert options.push_overshoot == pytest.approx(0.015)
+
+    adapter._invocation(_push())
+    options = engine.make_invocation.call_args.kwargs["skill_options"]
+    assert options.contact_distance == pytest.approx(0.03)
+    cube.get_aabb_attr.assert_called_once_with(AABBPolicy.USE_PHYSIC_BODY)
+
+
+def test_push_defaults_to_ik_interp_without_changing_other_skills():
+    adapter, engine = _grasp_adapter()
+    adapter.default_motion_policy["sample_count"] = 120
+    adapter._invocation(_push())
+    policy = engine.make_invocation.call_args.kwargs["motion_policy"]
+    assert policy.strategy == "ik_interp" and policy.sample_count == 120
+
+    adapter._invocation({"skill": "pick_up", "goal": {"object": "cube"}})
+    policy = engine.make_invocation.call_args.kwargs["motion_policy"]
+    assert policy.strategy == "motion_gen" and policy.sample_count == 120
+
+    override = {"strategy": "motion_gen", "sample_count": 80}
+    adapter._invocation({**_push(), "motion_policy": override})
+    policy = engine.make_invocation.call_args.kwargs["motion_policy"]
+    assert policy.strategy == "motion_gen" and policy.sample_count == 80
 
 
 @pytest.mark.parametrize(
-    "controls, error",
-    [({"skills": []}, "no skills"), ({"skills": [{}]}, "KeyError")],
+    "rotation",
+    [
+        [[0, 0, 1], [0, 1, 0], [-1, 0, 0]],
+        [[0, -1, 0], [1, 0, 0], [0, 0, 1]],
+    ],
 )
-def test_malformed_commands_fail_the_command_not_the_adapter(controls, error):
-    adapter, engine = _adapter(_compiled([[0.0, 0.0]]))
+def test_offset_push_keeps_the_heading_in_the_table_plane(rotation):
+    adapter, engine = _grasp_adapter()
+    adapter.objects["cube"].pose[:3, :3] = rotation
+    adapter._invocation(_push())
+    target = engine.make_invocation.call_args.args[1].target_pose[0]
+    expected = _pose(0.6, 0.0, 0.1)
+    expected[:3, :3] = torch.tensor([[0, -1, 0], [1, 0, 0], [0, 0, 1]])
+    torch.testing.assert_close(target, expected)
+
+
+def test_push_keeps_an_explicit_target_orientation():
+    adapter, engine = _grasp_adapter()
+    target = _pose(0.5, 0.1, 0.1)
+    target[:3, :3] = torch.tensor([[0, 0, 1], [0, 1, 0], [-1, 0, 0]])
+    request = _push()
+    request["goal"] = {"object": "cube", "object_pose": target.tolist()}
+    adapter._invocation(request)
+    actual = engine.make_invocation.call_args.args[1].target_pose[0]
+    torch.testing.assert_close(actual, target)
+
+
+def test_separate_pushes_use_the_latest_measured_object_pose():
+    adapter, engine = _grasp_adapter()
+    cube = Mock()
+    adapter.scene.handles = {"cube": cube}
+    adapter.scene.get_articulation.return_value.get_current_qpos.return_value = [0, 0]
+    moved = _pose(0.58, 0, 0.1).numpy()
+    cube.get_world_pose.return_value = moved
+    adapter.infer(_frame(1, _push()))
+    assert adapter.report()["object_paths"] == ["cube"]
+    adapter.after_step()
+    assert adapter.report()["state"] == "completed"
+    first = engine.make_invocation.call_args
+    assert float(first.args[1].target_pose[0, 0, 3]) == pytest.approx(0.6)
+
+    adapter.infer(_frame(2, _push(), objects={"cube": {"pose": moved}}))
+    assert adapter.report()["outcome"] is None
+    second = engine.make_invocation.call_args.args[1]
+    assert float(second.target_pose[0, 0, 3]) == pytest.approx(0.68)
+    cube.get_world_pose.return_value = _pose(0.67, 0, 0.1).numpy()
+    adapter.after_step()
+    report = adapter.report()
+    assert report["state"] == "completed" and report["progress"] == [1, 1]
+    assert report["revision"] == 2
+    assert report["outcome"]["objects"]["cube"]["pose"][0][3] == pytest.approx(0.67)
+
+
+def test_separate_place_uses_the_grasp_from_the_completed_pick():
+    adapter, engine = _grasp_adapter()
+    held = SimpleNamespace(
+        semantics=SimpleNamespace(entity_id="cube"),
+        object_to_eef=_pose(0, 0, 0.1).unsqueeze(0),
+    )
+    engine.compile.side_effect = [
+        _compiled([[1, 1]], task=SimpleNamespace(held_objects={"eef": held})),
+        _compiled([[2, 2]]),
+    ]
+    cube = Mock()
+    adapter.scene.handles = {"cube": cube}
+    adapter.scene.get_articulation.return_value.get_current_qpos.return_value = [1, 1]
+    lifted = _pose(0.5, 0, 0.25).numpy()
+    cube.get_world_pose.return_value = lifted
+    pick = {"skill": "pick_up", "goal": {"object": "cube"}}
+    adapter.infer(_frame(1, pick))
+    adapter.after_step()
+    assert adapter.report()["outcome"]["grasped"]
+
+    place = {
+        "skill": "place",
+        "goal": {"object": "cube", "object_pose": _pose(0.2, 0.3, 0.05).tolist()},
+    }
+    adapter.infer(_frame(2, place, objects={"cube": {"pose": lifted}}))
+    assert adapter.report()["skill"] == "place"
+    goal = engine.make_invocation.call_args.args[1]
+    assert goal.xpos[0, 0, :3, 3].tolist() == pytest.approx([0.2, 0.3, 0.15])
+
+
+def test_failed_pick_preserves_the_previous_task_for_the_next_plan():
+    adapter, engine = _grasp_adapter()
+    previous = SimpleNamespace(held_objects={})
+    adapter.task = previous
+    cube = Mock()
+    cube.get_world_pose.return_value = adapter.objects["cube"].pose
+    adapter.scene.handles = {"cube": cube}
+    adapter.scene.get_articulation.return_value.get_current_qpos.return_value = [0, 0]
+    pick = {"skill": "pick_up", "goal": {"object": "cube"}}
+    adapter.infer(_frame(1, pick))
+    adapter.after_step()
+    assert adapter.report()["outcome"]["grasped"] is False
+    assert adapter.task is previous
+    assert adapter.projected_task is None
+    adapter.infer(_frame(2, pick))
+    assert engine.initial_context.call_args.kwargs["task"] is previous
+
+
+def test_replacing_motion_discards_its_projection_and_dry_run_preserves_the_new_one():
+    adapter, engine = _adapter()
+    engine.compile.side_effect = [
+        _compiled([[1, 1], [2, 2]], task="interrupted"),
+        _compiled([[3, 3], [4, 4]], task="replacement"),
+        _compiled([[5, 5]], task="preview"),
+    ]
+    adapter.scene.get_articulation.return_value.get_current_qpos.return_value = [4, 4]
+    command = {"skill": "move_joints", "goal": {"target": [2, 2]}}
+    adapter.infer(_frame(1, command))
+    adapter.after_step()
+    adapter.infer(_frame(2, command))
+    assert engine.initial_context.call_args.kwargs["task"] is None
+    assert adapter.plan(command)["planned"]
+    assert adapter.task is None
+    adapter.infer(_frame(2, command))
+    adapter.after_step()
+    assert adapter.task == "replacement"
+
+
+def test_multi_skill_controls_fail_without_starting_motion():
+    adapter, engine = _adapter()
+    controls = {"skills": [_push(), _push()]}
     out = adapter.infer(_frame(1, controls, target=(0.3, 0.4)))
     assert out.action.position.tolist() == pytest.approx([0.3, 0.4])
-    report = adapter.report()
-    assert report["state"] == "failed" and error in report["error"]
-    assert not adapter.busy() and engine.compile.call_count == 0
+    assert adapter.report()["state"] == "failed"
+    assert not adapter.busy()
+    engine.compile.assert_not_called()
 
 
 def test_object_poses_refresh_from_the_frame_observation():
@@ -577,3 +817,96 @@ def test_a_scene_robot_needs_no_registry_configuration():
     missing = AtomicSkillAdapter(SimpleNamespace(config={}))
     with pytest.raises(ValueError, match="arm_joints and end_link"):
         missing._scene_robot_cfg("/World/fr3")
+
+
+def _completed(adapter, skill, start, now, qpos, final=(0.0, 0.0)):
+    """``adapter`` after one ``skill`` on "cube" moved it from ``start`` to ``now``."""
+    adapter.skill = skill
+    adapter.goal = {"object": "cube"}
+    adapter.start_poses = {"cube": start.numpy()}
+    adapter.final = np.asarray(final, float)
+    return adapter._outcome(np.asarray(qpos, float), {"cube": now.numpy()})
+
+
+def test_the_outcome_reports_errors_and_judges_only_the_grasp():
+    adapter, _ = _adapter()
+    adapter.gripper, adapter.fingers = {"joints": ["j1"], "grasp": [0.0]}, [1]
+    lifted, resting = _pose(0.5, 0.0, 0.15), _pose(0.5, 0.0, 0.1)
+    held = _completed(adapter, "pick_up", resting, lifted, qpos=(0.2, 0.01))
+    # The fingers stop on the object; only the arm joint counts as error.
+    assert held["joint_error"] == pytest.approx(0.2)
+    assert held["objects"]["cube"]["risen"] == pytest.approx(0.05)
+    assert held["grasped"] and held["gripper_short_of_closed"] == pytest.approx(0.01)
+    assert not _completed(adapter, "pick_up", resting, resting, qpos=(0.0, 0.0))[
+        "grasped"
+    ]
+    # Closed fingers mean nothing is between them, even when the object rose.
+    assert not _completed(adapter, "pick_up", resting, lifted, qpos=(0.0, 0.0))[
+        "grasped"
+    ]
+    placed = _completed(adapter, "place", lifted, resting, qpos=(0.0, 0.0))
+    assert "grasped" not in placed and "ok" not in placed
+
+    adapter.gripper, adapter.fingers = None, []
+    assert _completed(adapter, "pick_up", resting, lifted, qpos=(0.0, 0.0))["grasped"]
+
+
+def test_pick_outcome_uses_the_last_physics_step_and_survives_a_dry_run():
+    adapter, engine = _grasp_adapter()
+    engine.compile.return_value = _compiled([[0.0, 0.0], [0.0, 0.0]])
+    adapter.gripper, adapter.fingers = {"grasp": [0.0]}, [1]
+    start = _pose(0.5, 0.0, 0.1).numpy()
+    adapter.objects = {"cube": SessionRigidObject("cube", start, torch.device("cpu"))}
+    cube, robot = Mock(), Mock()
+    adapter.scene = Mock(handles={"cube": cube})
+    adapter.scene.get_articulation.return_value = robot
+    command = {"skill": "pick_up", "goal": {"object": "cube"}}
+    adapter.infer(_frame(1, command))
+    adapter.after_step()
+    robot.get_current_qpos.assert_not_called()
+    cube.get_world_pose.assert_not_called()
+
+    before = _pose(0.5, 0.0, 0.1092).numpy()
+    adapter.infer(_frame(1, command, objects={"cube": {"pose": before}}))
+    robot.get_current_qpos.return_value = [0.2, 0.01]
+    cube.get_world_pose.return_value = _pose(0.5, 0.0, 0.1115).numpy()
+    adapter.after_step()
+    outcome = adapter.report()["outcome"]
+    assert outcome["objects"]["cube"]["risen"] == pytest.approx(0.0115)
+    assert outcome["grasped"] and outcome["joint_error"] == pytest.approx(0.2)
+
+    cube.get_world_pose.return_value = start
+    robot.get_current_qpos.return_value = [0.0, 0.0]
+    assert adapter.plan(command)["planned"]
+    np.testing.assert_array_equal(adapter.objects["cube"].pose, before)
+    adapter.infer(_frame(1, command, objects={"cube": {"pose": start}}))
+    adapter.after_step()
+    assert adapter.report()["outcome"] == outcome
+    robot.get_current_qpos.assert_called_once_with()
+    adapter.infer(_frame(2, command))
+    assert adapter.report()["outcome"] is None
+
+
+def test_a_dry_run_plans_without_touching_the_motion():
+    adapter, engine = _adapter(_compiled([[1.0, 10.0], [2.0, 20.0]]))
+    pose = np.eye(4)
+    adapter.objects = {"cube": SessionRigidObject("cube", pose, torch.device("cpu"))}
+    cube = Mock()
+    cube.get_world_pose.return_value = _pose(0.5, 0.0, 0.1).numpy()
+    adapter.scene = SimpleNamespace(handles={"cube": cube})
+    command = {"skill": "move_joints", "goal": {"target": [10.0, 2.0]}}
+    adapter.infer(_frame(1, command))
+    before = (
+        adapter.trajectory.copy(),
+        adapter.cursor,
+        adapter.revision,
+        adapter.state,
+    )
+
+    assert adapter.plan(command) == {"planned": True, "error": None}
+    engine.compile.return_value = _compiled([[0.0, 0.0]], success=False)
+    result = adapter.plan(command)
+    assert not result["planned"] and "move_joints: planning failed" in result["error"]
+    np.testing.assert_array_equal(adapter.objects["cube"].pose, pose)
+    after = (adapter.trajectory, adapter.cursor, adapter.revision, adapter.state)
+    assert after[0].tolist() == before[0].tolist() and after[1:] == before[1:]

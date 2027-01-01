@@ -29,10 +29,10 @@ from __future__ import annotations
 
 import argparse
 import math
-import threading
 import os
 import subprocess
 import sys
+import threading
 from collections.abc import Iterable, Mapping, Sequence
 from pathlib import Path
 from typing import Any
@@ -79,9 +79,15 @@ def create_server(
             spec.policy_id: spec for spec in list_policy_specs(session_attachable=True)
         }
 
-    def call(module: str, **arguments: Any) -> dict[str, Any]:
+    def call(
+        module: str, cancel: threading.Event | None = None, **arguments: Any
+    ) -> dict[str, Any]:
         try:
-            return session.invoke(module, **arguments)
+            if cancel is None:
+                return _without_negative_zero(session.invoke(module, **arguments))
+            return _without_negative_zero(
+                session.invoke_cancellable(module, cancel, **arguments)
+            )
         except DexSimRuntimeError as exc:
             raise ToolError(f"{exc.code}: {exc}") from exc
 
@@ -96,13 +102,17 @@ def create_server(
             raise ToolError(f"unknown capability {capability!r}; has {available}")
         return file_path, reg_spec
 
-    def invoke(capability: str, **arguments: Any) -> dict[str, Any]:
-        path, reg_spec = find(capability)
+    def prepared(capability: str) -> tuple[Path, dict[str, Any], PolicySpec | None]:
+        path, spec = find(capability)
         if path is None:
-            assert reg_spec is not None
             raise ToolError(f"{capability} needs prepare_capability first")
-        if "prepare" in _read(path):
+        cap = _read(path)
+        if "prepare" in cap:
             raise ToolError(f"{capability} needs prepare_capability first")
+        return path, cap, spec
+
+    def invoke(capability: str, **arguments: Any) -> dict[str, Any]:
+        path, _, _ = prepared(capability)
         return call(_LOADER, capability=str(path), **arguments)
 
     @server.tool(annotations=ToolAnnotations(readOnlyHint=True, destructiveHint=False))
@@ -192,6 +202,15 @@ def create_server(
             "source": "policy_registry",
         }
 
+    @server.tool(annotations=ToolAnnotations(readOnlyHint=True, destructiveHint=False))
+    def describe_command(capability: str, command: str) -> dict[str, Any]:
+        """A command's template and, for a skill command, the ``goal`` keys and
+        ``options`` (each with its meaning, units and frame, and options with
+        their defaults) that command_capability's
+        ``overrides`` can change, e.g. grasp offset, approach direction,
+        pre-grasp distance, lift height, or where on a support to place."""
+        return invoke(capability, action="describe", command=command)
+
     @server.tool()
     def attach_capability(
         capability: str, robot: str, bindings: dict[str, str] | None = None
@@ -209,12 +228,22 @@ def create_server(
         command: str,
         bindings: dict[str, str] | None = None,
         values: dict[str, float] | None = None,
+        overrides: dict[str, Any] | None = None,
+        dry_run: bool = False,
     ) -> dict[str, Any]:
         """Send one of the capability's commands to its attached controller.
 
-        Give the roles the command uses in ``bindings`` and numeric fields in
-        ``values``. Then advance with dexsim_step_simulation or use
-        ``execute_capability``.
+        Give the roles the command uses in ``bindings`` and its numeric fields
+        in ``values``. For a skill command, ``overrides`` replaces fields of
+        ``goal``, ``options`` and ``motion_policy`` for this call.
+        ``describe_command`` lists the fields you can change.
+
+        ``dry_run`` checks reachability without moving or replacing the current
+        motion. It returns ``{planned, error}`` directly.
+
+        Sending a command does not advance the simulation. For atomic skills,
+        advance with ``dexsim_step_simulation`` until ``controllers_idle``, read
+        ``controller_status`` and check the objects' state.
         """
         return invoke(
             capability,
@@ -223,6 +252,8 @@ def create_server(
             command=command,
             bindings=bindings or {},
             values=values,
+            overrides=overrides,
+            dry_run=dry_run,
         )
 
     execution_lock = threading.Lock()
@@ -234,21 +265,42 @@ def create_server(
         command: str | None = None,
         bindings: dict[str, str] | None = None,
         values: dict[str, float] | None = None,
+        overrides: dict[str, Any] | None = None,
         duration_s: float | None = None,
         steps: int | None = None,
         max_steps: int = 20000,
-        watch: bool = False,
+        watch: bool = True,
     ) -> dict[str, Any]:
-        """Command an attached capability. Set watch to report moved rigid bodies.
+        """Send a command as in ``command_capability``, advance the simulation and
+        check the result. Omit ``command`` to advance the current motion.
 
-        For ``episodic`` capabilities (such as Atomic Skills or finite clips),
-        steps until ``controllers_idle`` (up to ``max_steps``). For ``continuous``
-        policies (such as velocity locomotion), advances for ``steps`` or
-        ``duration_s`` (falling back to the capability's ``default_duration_s``
-        or 5.0 s) so execution terminates cleanly without waiting for idle.
+        Episodic controllers with a busy signal stop at ``controllers_idle``.
+        Continuous controllers run for ``steps`` or ``duration_s``, defaulting to
+        the declared duration or five seconds. ``max_steps`` caps both modes.
+        Other robots' controllers keep running during the call. To move two
+        arms at once, send both commands with ``command_capability`` before
+        advancing the simulation.
+
         Each host request has the Session's wall-clock request timeout.
         Completed steps are retained after cancellation or timeout.
+
+        Returns ``state``, ``steps``, ``error`` and ``outcome``.
+        For atomic skills, ``running`` means the step budget ran out before
+        completion. A failed grasp sets ``state`` to ``failed``. A motion
+        can finish with ``completed`` and still miss its target.
+
+        For completed atomic skills, ``outcome`` reports ``joint_error`` (rad,
+        arm vs the plan's end), each commanded object's ``pose``, ``rotation_deg``
+        and ``risen`` (m, since the command), ``position_error`` (m) and
+        ``angle_error_deg`` to an ``object_pose`` goal, and after a pick
+        whether the object was ``grasped``.
+        By default, ``moved`` lists bodies that moved over 5 mm or 3 degrees,
+        their initial and final world poses (4x4), rotation and the time
+        interval in which they first moved. ``disturbed`` excludes target objects
+        once the controller starts the command. Set ``watch=False`` to skip both
+        movement reports.
         """
+
         cancel = threading.Event()
         request_scope = anyio.CancelScope()
 
@@ -262,6 +314,7 @@ def create_server(
                     command,
                     bindings,
                     values,
+                    overrides,
                     duration_s,
                     steps,
                     max_steps,
@@ -287,6 +340,7 @@ def create_server(
         command: str | None,
         bindings: dict[str, str] | None,
         values: dict[str, float] | None,
+        overrides: dict[str, Any] | None,
         duration_s: float | None,
         steps: int | None,
         max_steps: int,
@@ -294,13 +348,7 @@ def create_server(
         cancel: threading.Event,
         request_scope: anyio.CancelScope,
     ) -> dict[str, Any]:
-        path, reg_spec = find(capability)
-        if path is None:
-            raise ToolError(f"{capability} needs prepare_capability first")
-        cap = _read(path)
-        if "prepare" in cap:
-            raise ToolError(f"{capability} needs prepare_capability first")
-
+        path, cap, reg_spec = prepared(capability)
         timeout = session.info["request_timeout"]
 
         def set_deadline(seconds: float) -> None:
@@ -315,15 +363,13 @@ def create_server(
             if cancel.is_set():
                 raise ToolError("Execution cancelled")
             try:
-                return session.invoke_cancellable(module, cancel, **arguments)
-            except DexSimRuntimeError as exc:
-                raise ToolError(f"{exc.code}: {exc}") from exc
+                return call(module, cancel, **arguments)
             finally:
                 if not cancel.is_set():
                     anyio.from_thread.run_sync(set_deadline, math.inf)
 
         if command is not None:
-            request(
+            target = request(
                 _LOADER,
                 capability=str(path),
                 action="command",
@@ -331,33 +377,15 @@ def create_server(
                 command=command,
                 bindings=bindings or {},
                 values=values,
+                overrides=overrides,
             )
+        else:
+            target = request(_CONTROL, action="status", robot=robot)
 
-        execution_mode = str(
-            cap.get("execution_mode")
-            or (
-                reg_spec.interface.execution_mode
-                if reg_spec is not None
-                else "episodic"
-            )
-        )
-        default_dur = cap.get("default_duration_s")
-        if default_dur is None and reg_spec is not None:
-            default_dur = reg_spec.interface.default_duration_s
-
-        status = request(_CONTROL, action="status")
-        dt = float(status["physics_dt"])
-        controllers_list = status.get("controllers")
-        target_pre: Mapping[str, Any] | None = None
-        if isinstance(controllers_list, Sequence):
-            target_pre = next(
-                (
-                    entry
-                    for entry in controllers_list
-                    if isinstance(entry, Mapping) and entry.get("robot") == robot
-                ),
-                None,
-            )
+        summary = _summary(cap, registry_spec=reg_spec)
+        execution_mode = summary["execution_mode"]
+        default_dur = summary.get("default_duration_s")
+        dt = float(target["physics_dt"])
 
         def _horizon_budget(fallback_s: float | None) -> int:
             if steps is not None:
@@ -369,9 +397,7 @@ def create_server(
                 return max_steps
             return min(max(1, math.ceil(float(target_s) / dt)), max_steps)
 
-        until_idle = execution_mode != "continuous" and (
-            target_pre is None or target_pre.get("busy") is not None
-        )
+        until_idle = execution_mode != "continuous" and target["busy"] is not None
         if until_idle and steps is None and duration_s is None:
             step_budget = max_steps
         else:
@@ -388,33 +414,16 @@ def create_server(
             raise ToolError(f"Execution cancelled after {stepped['steps']} steps")
 
         robot_status = request(_CONTROL, action="status", robot=robot)
-        hub_state = robot_status.get("state")
+        state = robot_status["command_state"]
         hub_reason = robot_status.get("reason")
         report = robot_status.get("adapter_report") or {}
         outcome = report.get("outcome") or robot_status.get("metrics") or {}
         error = report.get("error")
-        report_state = report.get("state")
-
-        if hub_state == "failed":
-            state = "failed"
-            error = error or hub_reason or "controller failed"
-        elif hub_state == "paused" and execution_mode == "continuous":
-            state = "paused"
-            error = error or hub_reason
-        elif report_state == "failed":
-            state = "failed"
-            error = error or hub_reason
-        elif execution_mode == "continuous":
-            state = "done"
-        elif report_state:
-            state = str(report_state)
-        elif hub_state == "paused":
-            state = "done"
-        else:
-            state = "running"
+        if state in ("failed", "paused"):
+            error = hub_reason or error
 
         if (
-            state == "done"
+            state == "completed"
             and isinstance(outcome, Mapping)
             and outcome.get("grasped") is False
         ):
@@ -427,7 +436,10 @@ def create_server(
             "outcome": outcome,
         }
         if watch:
-            result["moved"] = stepped.get("moved", [])
+            moved = stepped["moved"]
+            named = report.get("object_paths", [])
+            result["moved"] = moved
+            result["disturbed"] = [m for m in moved if m["object"] not in named]
         if hub_reason is not None:
             result["reason"] = hub_reason
         if "control_step" in robot_status:
@@ -438,7 +450,7 @@ def create_server(
     def controller_status(robot: str | None = None) -> dict[str, Any]:
         """State of the controller on ``robot``, or of every controller with the
         physics step they need. ``adapter_report`` is the controller's own
-        progress: ``done`` means the motion finished playing, not that the task
+        progress: ``completed`` means the motion finished playing, not that the task
         succeeded."""
         return call(_CONTROL, action="status", robot=robot)
 
@@ -455,6 +467,16 @@ def create_server(
         return call(_CONTROL, action="detach", robot=robot)
 
     return server
+
+
+def _without_negative_zero(value: Any) -> Any:
+    if isinstance(value, float):
+        return value + 0.0
+    if isinstance(value, dict):
+        return {key: _without_negative_zero(item) for key, item in value.items()}
+    if isinstance(value, (list, tuple)):
+        return [_without_negative_zero(item) for item in value]
+    return value
 
 
 def _matches_filter(

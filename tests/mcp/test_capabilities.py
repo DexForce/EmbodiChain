@@ -24,7 +24,7 @@ import os
 import subprocess
 import sys
 import threading
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from importlib import metadata
 from pathlib import Path
 from types import SimpleNamespace
@@ -76,10 +76,26 @@ def isolated_catalogs(monkeypatch: pytest.MonkeyPatch) -> Iterator[None]:
     rr._robot_specs.cache_clear()
 
 
-PLUGIN_CAPS = (
-    Path(__file__).resolve().parents[2]
-    / "embodichain/lab/sim/dexsim_session/dexpilot_plugin/capabilities"
-)
+CAPABILITIES = Path(__file__).resolve().parents[1] / "fixtures/dexsim_session"
+
+
+def _target(busy: bool | None = None) -> dict[str, Any]:
+    return {"physics_dt": 0.005, "busy": busy}
+
+
+def _mock_session(invoke: Callable[..., dict[str, Any]]) -> Mock:
+    session = Mock(info={"request_timeout": 30.0})
+    session.invoke.side_effect = invoke
+
+    def request(module: str, cancel: threading.Event, **kwargs: Any) -> dict[str, Any]:
+        assert not cancel.is_set()
+        result = invoke(module, **kwargs)
+        if kwargs["action"] == "step" and kwargs.get("watch"):
+            result.setdefault("moved", [])
+        return result
+
+    session.invoke_cancellable.side_effect = request
+    return session
 
 
 def _call_tool(server: Any, name: str, arguments: dict[str, Any] | None = None) -> Any:
@@ -118,12 +134,12 @@ def test_list_capabilities_merges_yaml_and_policy_registry_with_filters(
     from embodichain.mcp.capabilities import create_server
 
     session = Mock()
-    server = create_server(session, PLUGIN_CAPS, tmp_path / "data")
+    server = create_server(session, CAPABILITIES, tmp_path / "data")
 
     all_caps = _call_tool(server, "list_capabilities")
     by_id = {cap["id"]: cap for cap in all_caps}
 
-    # Bundled capability YAMLs
+    # Fixture capability YAMLs
     assert "fr3_hand_pick_place" in by_id
     assert by_id["fr3_hand_pick_place"]["robot_id"] == "Franka"
     assert by_id["fr3_hand_pick_place"]["family"] == "atomic_skill"
@@ -142,7 +158,7 @@ def test_list_capabilities_merges_yaml_and_policy_registry_with_filters(
 
     assert "anymal-c-newton-velocity" in by_id
     # RP1 registry entry is not advertised as session-ready without reference resources;
-    # the bundled rp1_loaded_step_up capability owns self-preparing RP1 step-up.
+    # the directory supplies rp1_loaded_step_up.
     assert "rp1-partymimic-sparse5" not in by_id
     assert "rp1_loaded_step_up" in by_id
     assert by_id["rp1_loaded_step_up"]["robot_id"] == "RoboPartyRP1"
@@ -167,7 +183,7 @@ def test_list_capabilities_merges_yaml_and_policy_registry_with_filters(
 
     # Disabling registry discovery exposes only directory YAMLs.
     yaml_only_server = create_server(
-        session, PLUGIN_CAPS, tmp_path / "data", include_registry=False
+        session, CAPABILITIES, tmp_path / "data", include_registry=False
     )
     yaml_ids = {c["id"] for c in _call_tool(yaml_only_server, "list_capabilities")}
     assert {"fr3_hand_pick_place", "ur5_pgi_pick_place"} <= yaml_ids
@@ -186,25 +202,21 @@ def test_prepare_and_execute_continuous_registry_policy(
 
     data_dir = tmp_path / "data"
     cache_dir = tmp_path / "policy_cache"
-    session = Mock(info={"request_timeout": 30.0})
 
     def fake_invoke(module: str, **kwargs: Any) -> dict[str, Any]:
+        if module == mcp_caps._LOADER and kwargs["action"] == "command":
+            return _target()
         if module == mcp_caps._CONTROL:
-            if kwargs["action"] == "status" and kwargs.get("robot") is None:
-                return {"physics_dt": 0.005}
             if kwargs["action"] == "step":
                 return {
                     "steps": kwargs["steps"],
-                    "moved": ["/cube"] if kwargs.get("watch") else [],
+                    "moved": [{"object": "/cube"}] if kwargs.get("watch") else [],
                 }
             if kwargs["action"] == "status" and kwargs.get("robot") == "/g1":
-                return {"adapter_report": {"state": "running", "metrics": {"vel": 0.5}}}
+                return {"command_state": "running", "metrics": {"vel": 0.5}}
         return {"ok": True, "module": module, "kwargs": kwargs}
 
-    session.invoke.side_effect = fake_invoke
-    session.invoke_cancellable.side_effect = (
-        lambda module, cancel, **args: session.invoke(module, **args)
-    )
+    session = _mock_session(fake_invoke)
 
     server = mcp_caps.create_server(
         session,
@@ -293,14 +305,15 @@ def test_prepare_and_execute_continuous_registry_policy(
             "watch": True,
         },
     )
-    assert result["moved"] == ["/cube"]
+    assert result["moved"] == [{"object": "/cube"}]
     assert result["execution_mode"] == "continuous"
+    assert result["state"] == "running"
     assert result["steps"] == 400
 
     step_calls = [
         call.kwargs
-        for call in session.invoke.call_args_list
-        if call.args == (mcp_caps._CONTROL,) and call.kwargs.get("action") == "step"
+        for call in session.invoke_cancellable.call_args_list
+        if call.args[0] == mcp_caps._CONTROL and call.kwargs.get("action") == "step"
     ]
     assert len(step_calls) == 1
     assert step_calls[0]["steps"] == 400
@@ -315,30 +328,30 @@ def test_execute_episodic_capability_waits_for_controllers_idle_and_checks_outco
     pytest.importorskip("mcp.server")
     from embodichain.mcp import capabilities as mcp_caps
 
-    session = Mock(info={"request_timeout": 30.0})
-
     def fake_invoke(module: str, **kwargs: Any) -> dict[str, Any]:
+        if module == mcp_caps._LOADER and kwargs["action"] == "command":
+            return _target(False)
         if module == mcp_caps._CONTROL:
-            if kwargs["action"] == "status" and kwargs.get("robot") is None:
-                return {"physics_dt": 0.005}
             if kwargs["action"] == "step":
-                return {"steps": 120}
+                return {
+                    "steps": 120,
+                    "moved": [{"object": "/cube"}, {"object": "/cup"}],
+                }
             if kwargs["action"] == "status" and kwargs.get("robot") == "/fr3":
                 return {
+                    "command_state": "completed",
                     "adapter_report": {
-                        "state": "done",
+                        "state": "completed",
+                        "object_paths": ["/cube"],
                         "outcome": {"grasped": False, "distance": 0.09},
-                    }
+                    },
                 }
         return {"ok": True}
 
-    session.invoke.side_effect = fake_invoke
-    session.invoke_cancellable.side_effect = (
-        lambda module, cancel, **args: session.invoke(module, **args)
-    )
+    session = _mock_session(fake_invoke)
 
     server = mcp_caps.create_server(
-        session, PLUGIN_CAPS, tmp_path / "data", include_registry=False
+        session, CAPABILITIES, tmp_path / "data", include_registry=False
     )
     result = _call_tool(
         server,
@@ -354,21 +367,67 @@ def test_execute_episodic_capability_waits_for_controllers_idle_and_checks_outco
     assert result["execution_mode"] == "episodic"
     assert result["state"] == "failed"
     assert result["outcome"]["grasped"] is False
+    assert result["disturbed"] == [{"object": "/cup"}]
 
     step_calls = [
         call.kwargs
-        for call in session.invoke.call_args_list
-        if call.args == (mcp_caps._CONTROL,) and call.kwargs.get("action") == "step"
+        for call in session.invoke_cancellable.call_args_list
+        if call.args[0] == mcp_caps._CONTROL and call.kwargs.get("action") == "step"
     ]
     assert step_calls == [
-        {"action": "step", "dt": 0.005, "steps": 5000, "until": "controllers_idle"}
+        {
+            "action": "step",
+            "dt": 0.005,
+            "steps": 5000,
+            "until": "controllers_idle",
+            "watch": True,
+        }
     ]
+
+
+@pytest.mark.parametrize("state", ["pending", "running"])
+def test_execute_filters_targets_before_completion(tmp_path: Path, state: str) -> None:
+    pytest.importorskip("mcp.server")
+    from embodichain.mcp import capabilities as mcp_caps
+
+    moved = [{"object": "/cube"}, {"object": "/cup"}]
+
+    def invoke(module: str, **kwargs: Any) -> dict[str, Any]:
+        if module == mcp_caps._LOADER:
+            return _target(False)
+        if kwargs["action"] == "step":
+            assert kwargs["steps"] == 1
+            return {"steps": 1, "moved": moved}
+        assert kwargs == {"action": "status", "robot": "/fr3"}
+        report = None
+        if state == "running":
+            report = {"state": state, "object_paths": ["/cube"], "outcome": None}
+        return {"state": "running", "command_state": state, "adapter_report": report}
+
+    server = mcp_caps.create_server(
+        _mock_session(invoke), CAPABILITIES, tmp_path, include_registry=False
+    )
+    result = _call_tool(
+        server,
+        "execute_capability",
+        {
+            "capability": "fr3_hand_pick_place",
+            "robot": "/fr3",
+            "command": "pick",
+            "bindings": {"object": "/cube"},
+            "max_steps": 1,
+        },
+    )
+    assert result["state"] == state and result["outcome"] == {}
+    assert result["steps"] == 1
+    assert result["moved"] == moved
+    assert result["disturbed"] == (moved if state == "pending" else [moved[1]])
 
 
 def test_execute_capability_propagates_control_hub_failures_and_finite_horizon_without_busy(
     tmp_path: Path,
 ) -> None:
-    """ControlHub failed/paused states propagate without silent 'done', and finite
+    """ControlHub failed/paused states propagate without silent 'completed', and finite
     episodic adapters without busy() step to their declared horizon."""
     pytest.importorskip("mcp.server")
     from embodichain.mcp import capabilities as mcp_caps
@@ -405,20 +464,20 @@ def test_execute_capability_propagates_control_hub_failures_and_finite_horizon_w
     )
 
     # Case 1: Continuous policy fails on tick 0 with adapter_report=None.
-    session_fail = Mock(info={"request_timeout": 30.0})
+    failed = False
 
     def invoke_fail(module: str, **kwargs: Any) -> dict[str, Any]:
+        nonlocal failed
         if module == mcp_caps._CONTROL:
-            if kwargs["action"] == "status" and kwargs.get("robot") is None:
-                return {
-                    "physics_dt": 0.005,
-                    "controllers": [{"robot": "/g1", "state": "running", "busy": None}],
-                }
             if kwargs["action"] == "step":
+                failed = True
                 return {"steps": 400}
             if kwargs["action"] == "status" and kwargs.get("robot") == "/g1":
+                if not failed:
+                    return _target()
                 return {
                     "state": "failed",
+                    "command_state": "failed",
                     "reason": "ValueError: non-finite link velocity",
                     "control_step": 0,
                     "adapter_report": None,
@@ -426,39 +485,35 @@ def test_execute_capability_propagates_control_hub_failures_and_finite_horizon_w
                 }
         return {"ok": True}
 
-    session_fail.invoke.side_effect = invoke_fail
-    session_fail.invoke_cancellable.side_effect = (
-        lambda module, cancel, **args: session_fail.invoke(module, **args)
-    )
+    session_fail = _mock_session(invoke_fail)
     server_fail = mcp_caps.create_server(
         session_fail, caps_dir, tmp_path / "data1", include_registry=False
     )
     failed_res = _call_tool(
         server_fail,
         "execute_capability",
-        {"capability": "vel_policy", "robot": "/g1", "duration_s": 2.0},
+        {"capability": "vel_policy", "robot": "/g1", "duration_s": 2.0, "watch": False},
     )
     assert failed_res["state"] == "failed"
     assert failed_res["error"] == "ValueError: non-finite link velocity"
     assert failed_res["control_steps"] == 0
+    assert "moved" not in failed_res and "disturbed" not in failed_res
 
     # Case 2: Finite episodic adapter without busy() (busy=None) steps to declared 4.0s horizon.
-    session_finite = Mock(info={"request_timeout": 30.0})
+    paused = False
 
     def invoke_finite(module: str, **kwargs: Any) -> dict[str, Any]:
+        nonlocal paused
         if module == mcp_caps._CONTROL:
-            if kwargs["action"] == "status" and kwargs.get("robot") is None:
-                return {
-                    "physics_dt": 0.005,
-                    "controllers": [
-                        {"robot": "/duck", "state": "running", "busy": None}
-                    ],
-                }
             if kwargs["action"] == "step":
+                paused = True
                 return {"steps": kwargs["steps"]}
             if kwargs["action"] == "status" and kwargs.get("robot") == "/duck":
+                if not paused:
+                    return _target()
                 return {
                     "state": "paused",
+                    "command_state": "paused",
                     "reason": "behavior complete",
                     "control_step": 200,
                     "adapter_report": None,
@@ -466,10 +521,7 @@ def test_execute_capability_propagates_control_hub_failures_and_finite_horizon_w
                 }
         return {"ok": True}
 
-    session_finite.invoke.side_effect = invoke_finite
-    session_finite.invoke_cancellable.side_effect = (
-        lambda module, cancel, **args: session_finite.invoke(module, **args)
-    )
+    session_finite = _mock_session(invoke_finite)
     server_finite = mcp_caps.create_server(
         session_finite, caps_dir, tmp_path / "data2", include_registry=False
     )
@@ -478,21 +530,21 @@ def test_execute_capability_propagates_control_hub_failures_and_finite_horizon_w
         "execute_capability",
         {"capability": "finite_clip", "robot": "/duck"},
     )
-    assert finite_res["state"] == "done"
+    assert finite_res["state"] == "paused"
     assert finite_res["steps"] == 800
     assert finite_res["control_steps"] == 200
     step_calls = [
         call.kwargs
-        for call in session_finite.invoke.call_args_list
-        if call.args == (mcp_caps._CONTROL,) and call.kwargs.get("action") == "step"
+        for call in session_finite.invoke_cancellable.call_args_list
+        if call.args[0] == mcp_caps._CONTROL and call.kwargs.get("action") == "step"
     ]
-    assert step_calls == [{"action": "step", "dt": 0.005, "steps": 800}]
+    assert step_calls == [{"action": "step", "dt": 0.005, "steps": 800, "watch": True}]
 
 
 def test_execute_rp1_loaded_step_up_completes_under_real_control_hub(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """MCP execute_capability runs RP1ClipAdapter through real ControlHub to state='done'."""
+    """MCP execute_capability runs RP1ClipAdapter through real ControlHub to state='completed'."""
     pytest.importorskip("mcp.server")
     pytest.importorskip("mujoco")
     import importlib.util
@@ -604,13 +656,11 @@ def test_execute_rp1_loaded_step_up_completes_under_real_control_hub(
             state_link_names=None,
         )
 
-        session = Mock(info={"request_timeout": 30.0})
-
         def invoke_control(module: str, **kwargs: Any) -> dict[str, Any]:
             assert module == mcp_caps._CONTROL
-            action = kwargs["action"]
+            action = kwargs.pop("action")
             if action == "status":
-                return hub.status(kwargs.get("robot"))
+                return hub.status(**kwargs)
             if action == "step":
                 return hub.step(
                     dt=kwargs["dt"],
@@ -619,25 +669,22 @@ def test_execute_rp1_loaded_step_up_completes_under_real_control_hub(
                 )
             raise AssertionError(f"Unexpected action: {action}")
 
-        session.invoke.side_effect = invoke_control
-        session.invoke_cancellable.side_effect = (
-            lambda module, cancel, **args: session.invoke(module, **args)
-        )
+        session = _mock_session(invoke_control)
         return mcp_caps.create_server(
             session, caps_dir, tmp_path / "data", include_registry=False
         )
 
-    # Full run completes the 401-frame clip cleanly and reports state="done".
-    done_res = _call_tool(
+    # Full run completes the 401-frame clip cleanly and reports state="completed".
+    completed_res = _call_tool(
         _make_server_with_hub(),
         "execute_capability",
         {"capability": "rp1_loaded_step_up", "robot": "/rp1", "max_steps": 5000},
     )
-    assert done_res["state"] == "done"
-    assert done_res["steps"] == 1601
-    assert done_res["control_steps"] == 400
-    assert done_res["reason"] == "reference complete"
-    assert done_res["outcome"] == {"commands": 400.0}
+    assert completed_res["state"] == "completed"
+    assert completed_res["steps"] == 1601
+    assert completed_res["control_steps"] == 400
+    assert completed_res["reason"] == "reference complete"
+    assert completed_res["outcome"] == {"commands": 400.0}
 
     # Caller max_steps limit is strictly enforced without bypassing the cap.
     capped_res = _call_tool(
@@ -719,14 +766,14 @@ def test_capability_call_cancellation_reaches_session(
     def pending(module: str, cancel: threading.Event, **args: Any) -> dict[str, Any]:
         actions.append(args["action"])
         if args["action"] != blocked:
-            return {"physics_dt": 0.005}
+            return {"steps": 3} if args["action"] == "step" else _target(False)
         started.set()
         if cancel.wait(timeout=5):
             stopped.set()
-        return {"steps": 3, "physics_dt": 0.005}
+        return {"steps": 3, **_target(False)}
 
     session.invoke_cancellable.side_effect = pending
-    server = create_server(session, PLUGIN_CAPS, tmp_path, include_registry=False)
+    server = create_server(session, CAPABILITIES, tmp_path, include_registry=False)
 
     async def interrupt() -> None:
         task = asyncio.create_task(
@@ -752,7 +799,7 @@ def test_capability_call_cancellation_reaches_session(
         ), "Host did not receive cancellation"
 
     asyncio.run(interrupt())
-    order = ["command", "status", "step"]
+    order = ["command", "step", "status"]
     assert actions == order[: order.index(blocked) + 1]
     session.invoke.assert_not_called()
 
@@ -773,10 +820,10 @@ def test_capability_deadline_stops_a_blocked_request(tmp_path: Path) -> None:
             if cancel.wait(timeout=3):
                 cancelled.set()
             return {"steps": 1}
-        return {"physics_dt": 0.005}
+        return _target(False)
 
     session.invoke_cancellable.side_effect = invoke
-    server = create_server(session, PLUGIN_CAPS, tmp_path, include_registry=False)
+    server = create_server(session, CAPABILITIES, tmp_path, include_registry=False)
     with pytest.raises(ToolError, match="timed out"):
         _call_tool(
             server,

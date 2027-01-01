@@ -40,6 +40,7 @@ from embodichain.lab.sim.atomic_skills.primitives._helpers import (
     require_shared_task_state_key,
     resolve_object_target,
     split_joint_trajectory_at_pose,
+    unreachable_pose_messages,
 )
 from embodichain.lab.sim.affordance.interactions import AssembleAffordance
 from embodichain.lab.sim.affordance.sampling import AffordanceSample
@@ -499,6 +500,19 @@ class Place(AtomicSkill[PlaceGoal | AssembleGoal | ContactPlaceGoal, PlaceOption
         n_back = back_arm.shape[1]
         reach_arm_qpos = down_arm[:, -1, :]
         success = motion_success & eligible
+        messages = ()
+        if not bool(success[eligible].all()):
+            messages = unreachable_pose_messages(
+                self.robot,
+                control_part,
+                {
+                    "approach": approach_xpos,
+                    "place": place_xpos[:, -1],
+                    "retract": retract_xpos,
+                },
+                start_arm_qpos,
+                self.planning_services.env_ids,
+            )
 
         # A contact-blocked measured finger position does not retain the
         # closing effort of its grasp target. Continue that target for held
@@ -563,6 +577,7 @@ class Place(AtomicSkill[PlaceGoal | AssembleGoal | ContactPlaceGoal, PlaceOption
             affordance_sample=affordance_sample,
             replannable=True,
             provenance=None,
+            messages=messages,
         )
 
     def _plan_from_nominal(
@@ -703,6 +718,7 @@ class Place(AtomicSkill[PlaceGoal | AssembleGoal | ContactPlaceGoal, PlaceOption
         affordance_sample: AffordanceSample | None,
         replannable: bool,
         provenance: dict[str, object] | None,
+        messages: tuple[str, ...] = (),
     ) -> SkillPlan:
         """Assemble the release semantics shared by both motion sources."""
         arm = request.binding.endpoint("primary", "motion")
@@ -725,6 +741,7 @@ class Place(AtomicSkill[PlaceGoal | AssembleGoal | ContactPlaceGoal, PlaceOption
                 coordinated_held_object_updates=coordinated_updates,
             ),
             diagnostics=PlannerDiagnostics(
+                messages=messages,
                 backend=(
                     self.planning_services.planner_name
                     if provenance is None

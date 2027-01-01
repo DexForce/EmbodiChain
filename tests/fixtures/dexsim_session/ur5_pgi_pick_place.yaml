@@ -1,0 +1,12 @@
+schema_version: 1
+id: ur5_pgi_pick_place
+robot_id: URRobot
+variants: [ur5]
+family: atomic_skill
+execution_mode: episodic
+supports_dry_run: true
+entrypoint: embodichain.lab.sim.dexsim_session.skills:AtomicSkillAdapter
+roles: {robot: articulation, object: movable_object, destination: support_surface}
+commands:
+  pick: {skill: pick_up, goal: {object: "$object"}}
+  place: {skill: place, goal: {object: "$object", support: "$destination"}}

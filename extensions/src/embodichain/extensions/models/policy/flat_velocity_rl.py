@@ -379,6 +379,9 @@ class FlatVelocityRLSessionAdapter:
             termination_reason=termination,
         )
 
+    def plan(self, controls: Mapping[str, Any]) -> dict[str, Any]:
+        return {"planned": False, "error": "dry_run not supported"}
+
     def metrics(self) -> dict[str, float]:
         """Return latest root height, tilt, and body velocity metrics."""
         return dict(self._last_metrics)
