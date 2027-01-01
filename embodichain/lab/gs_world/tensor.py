@@ -4,13 +4,19 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass
 from collections.abc import Mapping, Sequence
-from types import MappingProxyType
 from typing import TYPE_CHECKING, Any
 
-from .protocols import StateFrame
-from .gaussian_types import GaussianImages, GaussianRenderCapabilities, GaussianViews
+from gs_world.gaussian_types import (
+    BatchedGaussianPointState,
+    GaussianImages,
+    GaussianPointSource,
+    GaussianPointState,
+    GaussianPointTable,
+    GaussianRenderCapabilities,
+    GaussianViews,
+)
+from gs_world.protocols import StateFrame
 
 if TYPE_CHECKING:
     import torch
@@ -19,51 +25,24 @@ __all__ = [
     "GaussianPointTable",
     "GaussianPointSource",
     "GaussianPointState",
+    "BatchedGaussianPointState",
     "TensorGaussianRenderer",
+    "create_dexsim_renderer",
 ]
 
 
-@dataclass(frozen=True, slots=True)
-class GaussianPointSource:
-    """Source identity and half-open point-row range within one environment."""
-
-    env_id: int
-    object_uid: str
-    element_id: str
-    asset_sha256: str
-    start: int
-    stop: int
-
-
-@dataclass(frozen=True, slots=True, eq=False)
-class GaussianPointTable:
-    """World-space points: positive scales, wxyz quaternions, activated opacity.
-
-    Positions/scales are [P,3], quaternions [P,4], opacities [P]. Supply
-    SH [P,B,3] or direct RGB [P,3]. Inputs remain caller-owned through backward.
-    """
-
-    positions: torch.Tensor
-    scales: torch.Tensor
-    quaternions: torch.Tensor
-    opacities: torch.Tensor
-    sh: torch.Tensor | None = None
-    rgb: torch.Tensor | None = None
-
-
-@dataclass(frozen=True, slots=True, eq=False)
-class GaussianPointState:
-    """An explicit point table for each environment; no implicit scene membership."""
-
-    tables: Mapping[int, GaussianPointTable]
-    sources: tuple[GaussianPointSource, ...] = ()
-    binding_identity: object | None = None
-
-    def __post_init__(self) -> None:
-        if any(type(key) is not int or key < 0 for key in self.tables):
-            raise ValueError("Point table environment IDs must be nonnegative integers")
-        object.__setattr__(self, "tables", MappingProxyType(dict(self.tables)))
-        object.__setattr__(self, "sources", tuple(self.sources))
+def _resolve_sh_degree(sh: torch.Tensor) -> int:
+    if sh.ndim != 3 or sh.shape[2] != 3:
+        raise ValueError(
+            f"Expected SH tensor with shape [P, (d+1)^2, 3], got {tuple(sh.shape)}"
+        )
+    k = sh.shape[1]
+    degree = int(round(k**0.5)) - 1
+    if (degree + 1) ** 2 != k or not (0 <= degree <= 3):
+        raise ValueError(
+            f"Unsupported SH band count {k}; expected (d+1)^2 for degree d in 0..3"
+        )
+    return degree
 
 
 class TensorGaussianRenderer:
@@ -130,17 +109,30 @@ class TensorGaussianRenderer:
 
     def render(
         self,
-        view: StateFrame[GaussianPointState],
+        view: StateFrame[GaussianPointState | BatchedGaussianPointState],
         cameras: GaussianViews,
         channels: Sequence[str],
     ) -> StateFrame[GaussianImages]:
         """Render grouped environments and restore all original camera rows."""
         if self._closed:
             raise RuntimeError("Tensor renderer is closed")
+        if not isinstance(view, StateFrame) or not isinstance(
+            view.value, (GaussianPointState, BatchedGaussianPointState)
+        ):
+            raise TypeError(
+                "Use a StateFrame containing GaussianPointState or BatchedGaussianPointState"
+            )
+        if not isinstance(cameras, GaussianViews):
+            raise TypeError("Expected explicit GaussianViews")
         if not channels or len(set(channels)) != len(channels):
             raise ValueError("Select nonempty, unique output channels")
         self.require(outputs=channels)
-        missing = set(cameras.env_ids) - set(view.value.tables)
+        point_state = (
+            view.value.to_point_state()
+            if isinstance(view.value, BatchedGaussianPointState)
+            else view.value
+        )
+        missing = set(cameras.env_ids) - set(point_state.tables)
         if missing:
             raise ValueError(f"Missing point tables for environments {sorted(missing)}")
         import torch
@@ -163,7 +155,12 @@ class TensorGaussianRenderer:
         # One native submission per environment, rather than one per camera.
         for env, indices in rows_by_env.items():
             selected = cameras.select(indices).cameras
-            table = view.value.tables[env]
+            table = point_state.tables[env]
+            degree = (
+                None
+                if "rgb" not in channels or table.sh is None
+                else _resolve_sh_degree(table.sh)
+            )
             points = PointTable(
                 table.positions,
                 table.scales,
@@ -179,11 +176,6 @@ class TensorGaussianRenderer:
                 selected.height,
                 near=selected.near,
                 far=selected.far,
-            )
-            degree = (
-                None
-                if "rgb" not in channels or table.sh is None
-                else int(table.sh.shape[1] ** 0.5) - 1
             )
             images = self._session.render(
                 points, native_cameras, outputs=dispatch_channels, sh_degree=degree
@@ -202,13 +194,17 @@ class TensorGaussianRenderer:
             name: torch.stack([rows[row][name] for row in range(len(cameras.env_ids))])
             for name in channels
         }
-        ids = cameras.cameras.view_ids or tuple(range(len(cameras.env_ids)))
+        ids = (
+            cameras.cameras.view_ids
+            if cameras.cameras.view_ids is not None
+            else tuple(range(len(cameras.env_ids)))
+        )
         return view.with_value(
             GaussianImages(
                 outputs,
                 ids,
                 cameras.env_ids,
-                binding_identity=view.value.binding_identity,
+                binding_identity=point_state.binding_identity,
                 validity={
                     name: torch.stack(
                         [
@@ -223,9 +219,10 @@ class TensorGaussianRenderer:
 
     def close(self) -> Mapping[str, Any]:
         """Close only the owned Session; its saved graphs retain SDK lifetimes."""
-        receipt = self._session.close()
-        self._closed = True
-        return receipt
+        try:
+            return self._session.close()
+        finally:
+            self._closed = True
 
     def memory(self) -> Mapping[str, int | None]:
         """Read native Session storage counters; Torch allocation is separate."""
@@ -236,5 +233,25 @@ class TensorGaussianRenderer:
             raise RuntimeError("Tensor renderer is closed")
         return self
 
-    def __exit__(self, *exc: Any) -> None:
-        self.close()
+    def __exit__(
+        self,
+        exc_type: type[BaseException] | None,
+        exc: BaseException | None,
+        tb: Any,
+    ) -> None:
+        try:
+            self.close()
+        except Exception as close_error:
+            if exc is not None:
+                exc.add_note(
+                    f"Additional error while closing TensorGaussianRenderer: {close_error!r}"
+                )
+                return
+            raise
+
+
+def create_dexsim_renderer(
+    world: Any, *, profile: str = "standard", budget_bytes: int | None = None
+) -> TensorGaussianRenderer:
+    """Factory entry point for the ``gs_world.renderers`` ``'dexsim'`` plugin."""
+    return TensorGaussianRenderer(world, profile=profile, budget_bytes=budget_bytes)

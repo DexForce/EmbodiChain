@@ -8,13 +8,14 @@ GS-World
 embodichain.compute.geometry.gaussian
 -------------------------------------
 
-Simulation-independent placement of anisotropic Gaussian centres, positive axis scales and wxyz orientations. The transform is rigid and the separate instance scale is positive and uniform.
+Simulation-independent single and batched placement of anisotropic Gaussian centres, positive axis scales and wxyz orientations, re-exported from ``gs-world-core``. The transform is rigid and the separate instance scale is positive and uniform.
 
 .. currentmodule:: embodichain.compute.geometry.gaussian
 
 .. autosummary::
 
    transform_gaussian_geometry
+   batched_transform_gaussian_geometry
 
 .. automodule:: embodichain.compute.geometry.gaussian
    :members:
@@ -23,7 +24,7 @@ Simulation-independent placement of anisotropic Gaussian centres, positive axis 
 embodichain.compute.geometry.lie
 --------------------------------
 
-Differentiable SE(3) increments for translation/axis-angle twists. The existing simulation capture import remains a compatibility re-export of this numerical owner.
+Differentiable SE(3) increments for translation/axis-angle twists, re-exported from ``gs-world-core``. The existing simulation capture import remains a compatibility re-export of this numerical owner.
 
 .. currentmodule:: embodichain.compute.geometry.lie
 
@@ -38,7 +39,7 @@ Differentiable SE(3) increments for translation/axis-angle twists. The existing 
 embodichain.lab.gs_world
 ------------------------
 
-Public composition entry points. Imports stay lightweight; constructing an adapter loads its backend. Scene states bind managed visuals, while explicit point states carry their own environment membership.
+Public composition entry points built on ``gs-world-core``. Imports stay lightweight; constructing an adapter loads its backend. Scene states bind managed visuals, explicit point states carry their own environment membership, and ``load_scene_bundle`` enforces R1–R4 scene ingestion guards.
 
 .. currentmodule:: embodichain.lab.gs_world
 
@@ -52,6 +53,7 @@ Public composition entry points. Imports stay lightweight; constructing an adapt
    Renderer
    StateDecoder
    StateFrame
+   VisualPoseApplier
    GaussianTarget
    GaussianViews
    GaussianRenderState
@@ -59,11 +61,18 @@ Public composition entry points. Imports stay lightweight; constructing an adapt
    GaussianRenderer
    GaussianPointTable
    GaussianPointState
+   BatchedGaussianPointState
    TensorGaussianRenderer
    SceneToPointConverter
+   PointTableBuilder
    PoseEstimate
    fit_object_pose
+   fit_object_poses_batched
    apply_visual_poses
+   create_point_renderer
+   SceneBundle
+   LoadedSceneBundle
+   load_scene_bundle
 
 .. automodule:: embodichain.lab.gs_world
    :members:
@@ -72,7 +81,7 @@ Public composition entry points. Imports stay lightweight; constructing an adapt
 embodichain.lab.gs_world.conversion
 -----------------------------------
 
-Configured flat-PLY, SH0 conversion with original leaf-row provenance and checked asset transforms. Base parameters are independent per visual; explicit sharing groups use the first visual as their common initialization. Conversion freezes its instance baseline and preserves supplied pose/attribute autograd connections.
+DexSim qualification shell for configured flat-PLY SH0 visuals delegating caching, parameter sharing, and single or batched world-space placement to ``gs_world.PointTableBuilder``. Base parameters are independent per visual; explicit sharing groups use the first visual as their common initialization. Conversion freezes its instance baseline and preserves supplied pose/attribute autograd connections.
 
 .. currentmodule:: embodichain.lab.gs_world.conversion
 
@@ -88,7 +97,7 @@ Configured flat-PLY, SH0 conversion with original leaf-row provenance and checke
 embodichain.lab.gs_world.gaussian
 ---------------------------------
 
-Create managed adapters with SimulationManager.create_gaussian_renderer after preparation. Snapshots freeze the published instance baseline while geometry remains scene-owned. Topology changes, replacement and fixed-offset changes require rebinding.
+Create managed adapters with ``SimulationManager.create_gaussian_renderer`` after preparation. ``GaussianRenderer`` implements ``gs_world.protocols.VisualPoseApplier`` and rejects snapshot writeback. Topology changes, replacement and fixed-offset changes require rebinding.
 
 .. currentmodule:: embodichain.lab.gs_world.gaussian
 
@@ -104,7 +113,7 @@ Create managed adapters with SimulationManager.create_gaussian_renderer after pr
 embodichain.lab.gs_world.gaussian_types
 ---------------------------------------
 
-Logical target and visual identities, calibrated camera rows and immutable image mappings. GaussianViews selects calibration, clipping and identity together, including duplicate rows. Image channel metadata distinguishes weighted and expected optical depth.
+Backward-compatible re-exports of ``gs_world.gaussian_types``: logical target and visual identities, calibrated camera rows, rigid-validated ``GaussianRigidBinding``, explicit and batched point tables, and immutable image mappings.
 
 .. currentmodule:: embodichain.lab.gs_world.gaussian_types
 
@@ -121,16 +130,20 @@ Logical target and visual identities, calibrated camera rows and immutable image
    GaussianViews
    GaussianImages
    GaussianChannelInfo
+   GaussianPointSource
+   GaussianPointTable
+   GaussianPointState
+   BatchedGaussianPointState
 
 .. automodule:: embodichain.lab.gs_world.gaussian_types
    :members:
-   :exclude-members: GaussianTarget, GaussianViews, GaussianRenderState, GaussianImages
+   :exclude-members: GaussianTarget, GaussianViews, GaussianRenderState, GaussianImages, GaussianPointTable, GaussianPointState, BatchedGaussianPointState
    :imported-members:
 
 embodichain.lab.gs_world.pose_fit
 ---------------------------------
 
-Single-frame photometric rigid-pose fitting returns detached estimates and diagnostics. Explicit selected-root application validates the originating scene binding. Partial native writes report element outcomes and managed reconciliation instead of implying rollback.
+Backward-compatible re-exports of ``gs_world.pose_fit``: single-frame and batched photometric rigid-pose fitting returning detached estimates and diagnostics, plus explicit live-binding writeback via ``VisualPoseApplier``.
 
 .. currentmodule:: embodichain.lab.gs_world.pose_fit
 
@@ -140,17 +153,18 @@ Single-frame photometric rigid-pose fitting returns detached estimates and diagn
    VisualPoseReceipt
    VisualPoseApplicationError
    fit_object_pose
+   fit_object_poses_batched
    apply_visual_poses
 
 .. automodule:: embodichain.lab.gs_world.pose_fit
    :members:
-   :exclude-members: PoseEstimate
+   :exclude-members: PoseEstimate, fit_object_pose, fit_object_poses_batched, apply_visual_poses
    :imported-members:
 
 embodichain.lab.gs_world.protocols
 ----------------------------------
 
-Value-only motion, physics, decoding and observation contracts. StateFrame preserves stream, committed step and physical time; producers retain input storage through its consumers. Rendering never advances physics.
+Backward-compatible re-exports of value-only motion, physics, decoding, observation, and live visual writeback contracts from ``gs_world.protocols``.
 
 .. currentmodule:: embodichain.lab.gs_world.protocols
 
@@ -164,16 +178,34 @@ Value-only motion, physics, decoding and observation contracts. StateFrame prese
    Renderer
    StateDecoder
    FieldDecoder
+   VisualPoseApplier
 
 .. automodule:: embodichain.lab.gs_world.protocols
    :members:
-   :exclude-members: FieldDecoder, JointFeedback, Motion, Physics, PinholeViews, Renderer, StateDecoder, StateFrame
+   :exclude-members: FieldDecoder, JointFeedback, Motion, Physics, PinholeViews, Renderer, StateDecoder, StateFrame, VisualPoseApplier
+   :imported-members:
+
+embodichain.lab.gs_world.scene_ingest
+-------------------------------------
+
+Calibrated ``SceneBundle`` ingestion into ``SimulationManager`` with R1 coordinate/scale guardrails (rejecting ``arbitrary_up_to_scale`` physics ingestion unless ``allow_approximate_physics=True``), SHA-256 verification, and atomic similarity placement across 3DGS layers, static colliders, and movable objects.
+
+.. currentmodule:: embodichain.lab.gs_world.scene_ingest
+
+.. autosummary::
+
+   LoadedSceneBundle
+   load_scene_bundle
+
+.. automodule:: embodichain.lab.gs_world.scene_ingest
+   :members:
+   :exclude-members: LoadedSceneBundle, load_scene_bundle
    :imported-members:
 
 embodichain.lab.gs_world.tensor
 -------------------------------
 
-CUDA FP32, first-order rendering of explicit point tables. Views are grouped by environment and scattered back into request order. Closing the adapter closes its Session; the caller keeps the World and inputs alive through backward.
+CUDA FP32, first-order DexSim rendering of explicit ``GaussianPointState`` and ``BatchedGaussianPointState`` tables, registered as the ``dexsim`` plugin under ``gs_world.renderers``.
 
 .. currentmodule:: embodichain.lab.gs_world.tensor
 
@@ -182,9 +214,11 @@ CUDA FP32, first-order rendering of explicit point tables. Views are grouped by 
    GaussianPointTable
    GaussianPointSource
    GaussianPointState
+   BatchedGaussianPointState
    TensorGaussianRenderer
+   create_dexsim_renderer
 
 .. automodule:: embodichain.lab.gs_world.tensor
    :members:
-   :exclude-members: GaussianPointTable, GaussianPointState, TensorGaussianRenderer
+   :exclude-members: GaussianPointTable, GaussianPointSource, GaussianPointState, BatchedGaussianPointState, TensorGaussianRenderer
    :imported-members:

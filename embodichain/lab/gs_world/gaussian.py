@@ -20,7 +20,7 @@ from __future__ import annotations
 
 from collections.abc import Sequence
 from copy import copy
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 from .protocols import StateFrame
 from .gaussian_types import (
@@ -39,6 +39,7 @@ if TYPE_CHECKING:
     import torch
     from embodichain.lab.sim import SimulationManager
     from embodichain.lab.sim.diff.gaussian_capture import GaussianCaptureBinding
+    from .pose_fit import PoseEstimate, VisualPoseReceipt
 
 __all__ = ["GaussianRenderer"]
 
@@ -177,6 +178,11 @@ class GaussianRenderer:
             if locals_[info.root_index] is not None
         }
         return renderer.snapshot() if state_mode == "snapshot" else renderer
+
+    @property
+    def binding_identity(self) -> object:
+        """Opaque identity token associating rendered frames and estimates with this binding."""
+        return self._identity
 
     @property
     def capabilities(self) -> GaussianRenderCapabilities:
@@ -466,3 +472,135 @@ class GaussianRenderer:
                 binding_identity=self._identity,
             )
         )
+
+    def apply_visual_poses(
+        self,
+        sim: Any,
+        estimate: PoseEstimate,
+        *,
+        targets: Sequence[GaussianTarget],
+    ) -> VisualPoseReceipt:
+        """Apply explicitly selected logical roots through current managed bindings.
+
+        Args:
+            sim: The same SimulationManager that owns this live binding.
+            estimate: A bound, detached pose estimate with unchanged target identities.
+            targets: Nonempty unique logical roots to write. Element-offset selection
+                is deliberately separate from this root-pose API.
+
+        Returns:
+            Native publication and managed reconciliation outcomes for selected rows.
+
+        Raises:
+            ValueError: Snapshot binding, mismatched SimulationManager, invalid
+                poses, or mismatched target selection.
+            RuntimeError: Stale scene, target, or visual relationships.
+            VisualPoseApplicationError: Partial publication, with a receipt. Rebind
+                after reconciliation before attempting a new update.
+        """
+        import torch
+
+        from embodichain.compute.geometry.pose_checks import as_rigid_matrix
+        from .pose_fit import VisualPoseApplicationError, VisualPoseReceipt
+
+        if self.capabilities.state_mode != "live":
+            raise ValueError(
+                "Apply visual poses through a live GaussianRenderer binding, not a snapshot"
+            )
+        if getattr(self, "_manager", None) is not sim:
+            raise ValueError(
+                "Estimate has no current binding to this SimulationManager"
+            )
+        if estimate._binding is not self:
+            raise ValueError("Estimate has no current binding to this GaussianRenderer")
+        selected_targets = tuple(targets)
+        if (
+            not selected_targets
+            or any(
+                not isinstance(target, GaussianTarget) for target in selected_targets
+            )
+            or len(set(selected_targets)) != len(selected_targets)
+        ):
+            raise ValueError("Explicitly select distinct logical Gaussian roots")
+        if estimate.targets != self.layout.roots or set(selected_targets) - set(
+            estimate.targets
+        ):
+            raise ValueError(
+                "Estimate target identities do not match the current binding"
+            )
+        if (
+            estimate.object_to_world.shape != (len(estimate.targets), 4, 4)
+            or estimate.object_to_world.requires_grad
+        ):
+            raise ValueError(
+                "Supply detached world poses matching the estimate's roots"
+            )
+        for target in selected_targets:
+            as_rigid_matrix(estimate.object_to_world[estimate.targets.index(target)])
+        self.validate()
+
+        records, matrices, root_poses = [], [], {}
+        for record, (row, local) in zip(
+            self._managed_records, self._root_transforms, strict=True
+        ):
+            target = self.layout.roots[row]
+            if target not in selected_targets:
+                continue
+            matrix = estimate.object_to_world[row]
+            root_poses[(target.object_uid, target.env_id)] = matrix
+            records.append(record)
+            matrices.append(
+                matrix if local is None else matrix @ matrix.new_tensor(local)
+            )
+        binding = sim.bind_gaussian_poses([record.handle for record in records])
+
+        def receipt(native: Any, status: str, reconciled: bool) -> VisualPoseReceipt:
+            accepted = set(getattr(native, "accepted_paths", ()))
+            uncertain = set(getattr(native, "uncertain_paths", ()))
+            entries = []
+            for path, record in zip(binding.layout.paths, records, strict=True):
+                state = (
+                    "published"
+                    if status == "published"
+                    else (
+                        "uncertain"
+                        if path in uncertain
+                        else "accepted" if path in accepted else "unapplied"
+                    )
+                )
+                element = (
+                    None
+                    if record.element_index is None
+                    else record.visual._visual_binding.elements[
+                        record.element_index
+                    ].config.id
+                )
+                entries.append(
+                    {
+                        "object_uid": record.visual.uid,
+                        "env_id": record.env_id,
+                        "element_id": element,
+                        "native_path": path,
+                        "status": state,
+                    }
+                )
+            return VisualPoseReceipt(
+                selected_targets, status, tuple(entries), reconciled, native
+            )
+
+        try:
+            native = binding.apply_object_poses(
+                torch.stack(matrices).detach(), root_poses=root_poses
+            )
+        except Exception as error:
+            native = getattr(error, "receipt", None)
+            if native is None:
+                raise
+            raise VisualPoseApplicationError(
+                receipt(
+                    native,
+                    "failed",
+                    bool(getattr(error, "managed_reconciled", False)),
+                )
+            ) from error
+        return receipt(native, "published", True)

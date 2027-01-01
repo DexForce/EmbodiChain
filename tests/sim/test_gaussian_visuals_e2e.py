@@ -1502,6 +1502,14 @@ def test_gs_world_selected_root_writeback_and_partial_reconciliation(
                 replace(estimate, _binding=None),
                 targets=[GaussianTarget("target", 0)],
             )
+        frozen = renderer.snapshot()
+        with pytest.raises(ValueError, match="snapshot"):
+            apply_visual_poses(
+                sim,
+                replace(estimate, _binding=frozen),
+                targets=[GaussianTarget("target", 0)],
+            )
+        frozen = None
         old_bind = sim.bind_gaussian_poses
 
         def partial_bind(targets, **kwargs):
@@ -1955,4 +1963,228 @@ def test_gs_world_native_usd_scene_identity(tmp_path):
         )
     finally:
         renderer = asset = None
+        sim.close()
+
+
+def test_gs_world_renderer_conformance_and_gsplat_parity():
+    """Run shared gs-world-core conformance suite on DexSim and optional gsplat."""
+    import importlib.util
+    from gs_world.conformance.rendering import run_renderer_conformance_suite
+    from embodichain.lab.gs_world import (
+        BatchedGaussianPointState,
+        PinholeViews,
+        StateFrame,
+        create_point_renderer,
+    )
+    from embodichain.lab.gs_world.gaussian_types import GaussianViews
+    from embodichain.lab.gs_world.tensor import TensorGaussianRenderer
+
+    sim = SimulationManager(
+        SimulationManagerCfg(
+            headless=True,
+            num_envs=2,
+            device="cpu",
+            gpu_id=0,
+            enable_ground_plane=False,
+            enable_entity_gizmo=False,
+            startup_summary="off",
+            render_cfg=RenderCfg(
+                renderer="fast-rt",
+                gaussian=GaussianRenderCfg(enabled=True, approach="splatting"),
+                denoising=DenoisingCfg(window="off", offscreen="off"),
+            ),
+        )
+    )
+    try:
+        sim.prepare()
+        with TensorGaussianRenderer(
+            sim.get_world(), budget_bytes=64 * 1024 * 1024
+        ) as tensor:
+            run_renderer_conformance_suite(tensor, device="cuda:0")
+
+            # Verify BatchedGaussianPointState dispatch on TensorGaussianRenderer.
+            batched = BatchedGaussianPointState(
+                positions=torch.tensor(
+                    [[[0.0, 0.0, 1.0]], [[0.0, 0.0, 2.0]]],
+                    device="cuda:0",
+                    dtype=torch.float32,
+                ),
+                scales=torch.full(
+                    (2, 1, 3), 0.15, device="cuda:0", dtype=torch.float32
+                ),
+                quaternions=torch.tensor(
+                    [[[1.0, 0.0, 0.0, 0.0]], [[1.0, 0.0, 0.0, 0.0]]],
+                    device="cuda:0",
+                    dtype=torch.float32,
+                ),
+                opacities=torch.full((2, 1), 0.5, device="cuda:0", dtype=torch.float32),
+                env_ids=(0, 1),
+                rgb=torch.tensor(
+                    [[[0.8, 0.2, 0.1]], [[0.1, 0.7, 0.3]]],
+                    device="cuda:0",
+                    dtype=torch.float32,
+                ),
+            )
+            intrinsics = (
+                torch.tensor(
+                    [[32.0, 0.0, 16.0], [0.0, 32.0, 16.0], [0.0, 0.0, 1.0]],
+                    device="cuda:0",
+                    dtype=torch.float32,
+                )
+                .unsqueeze(0)
+                .repeat(2, 1, 1)
+            )
+            views = GaussianViews(
+                PinholeViews(
+                    intrinsics,
+                    torch.eye(4, device="cuda:0", dtype=torch.float32).repeat(2, 1, 1),
+                    32,
+                    32,
+                    view_ids=("e0", "e1"),
+                ),
+                (0, 1),
+            )
+            frame = StateFrame("conformance/batched", 0, 0.0, batched)
+            dexsim_out = tensor.render(
+                frame, views, ("rgb", "alpha", "weighted_depth", "expected_depth")
+            )
+            assert dexsim_out.value["rgb"].shape == (2, 32, 32, 3)
+
+            if importlib.util.find_spec("gsplat") is not None:
+                gsplat_renderer = create_point_renderer("gsplat", device="cuda:0")
+                run_renderer_conformance_suite(gsplat_renderer, device="cuda:0")
+                gsplat_out = gsplat_renderer.render(
+                    frame, views, ("rgb", "alpha", "weighted_depth", "expected_depth")
+                )
+                for ch in ("rgb", "alpha", "weighted_depth", "expected_depth"):
+                    torch.testing.assert_close(
+                        dexsim_out.value[ch], gsplat_out.value[ch], atol=1e-3, rtol=1e-2
+                    )
+    finally:
+        sim.close()
+
+
+def test_gs_world_load_scene_bundle_e2e(tmp_path):
+    """Ingest a calibrated SceneBundle into SimulationManager and render it."""
+    from gs_world.scene import (
+        CollisionGeometryRef,
+        GaussianLayerRef,
+        SceneBundle,
+        SceneCalibration,
+        SceneProvenance,
+        compute_file_sha256,
+    )
+    from embodichain.lab.gs_world import (
+        PinholeViews,
+        StateFrame,
+        load_scene_bundle,
+    )
+    from embodichain.lab.gs_world.gaussian_types import (
+        GaussianRenderState,
+        GaussianViews,
+    )
+    from embodichain.lab.sim.diff import GaussianCameras
+
+    fixture = (
+        Path(__file__).resolve().parents[2]
+        / "examples/sim/gs_world/stereo_pose/fixture.ply"
+    )
+    mesh_path = tmp_path / "floor.obj"
+    mesh_path.write_text(
+        "v -1 -1 0\nv 1 -1 0\nv 1 1 0\nv -1 1 0\nf 1 2 3\nf 1 3 4\n",
+        encoding="utf-8",
+    )
+    layer = GaussianLayerRef(
+        layer_id="scene_bg",
+        ply_path=fixture,
+        sha256=compute_file_sha256(fixture),
+        point_count=6,
+        sh_degree=0,
+        role="static_background",
+    )
+    collider = CollisionGeometryRef(
+        collider_id="scene_floor",
+        mesh_path=mesh_path,
+        sha256=compute_file_sha256(mesh_path),
+        provenance="provider_native",
+    )
+    provenance = SceneProvenance(
+        provider="local",
+        model_version="1.0",
+        license="Apache-2.0",
+        created_at="2026-01-01T00:00:00Z",
+    )
+    uncalibrated = SceneBundle(
+        bundle_id="e2e_uncal",
+        root_dir=tmp_path,
+        provenance=provenance,
+        calibration=SceneCalibration(
+            source_convention="z_up_right_handed",
+            target_convention="z_up_right_handed",
+            scale_status="arbitrary_up_to_scale",
+        ),
+        layers=(layer,),
+        colliders=(collider,),
+    )
+    calibrated = SceneBundle(
+        bundle_id="e2e_cal",
+        root_dir=tmp_path,
+        provenance=provenance,
+        calibration=SceneCalibration(
+            source_convention="z_up_right_handed",
+            target_convention="z_up_right_handed",
+            scale_status="metric_verified",
+            uniform_scale=1.0,
+            translation_3=(0.0, 0.0, 1.0),
+        ),
+        layers=(layer,),
+        colliders=(collider,),
+    )
+
+    sim = SimulationManager(
+        SimulationManagerCfg(
+            headless=True,
+            num_envs=1,
+            device="cpu",
+            gpu_id=0,
+            enable_ground_plane=False,
+            enable_entity_gizmo=False,
+            startup_summary="off",
+            render_cfg=RenderCfg(
+                renderer="fast-rt",
+                gaussian=GaussianRenderCfg(enabled=True, approach="splatting"),
+                denoising=DenoisingCfg(window="off", offscreen="off"),
+            ),
+        )
+    )
+    renderer = None
+    try:
+        with pytest.raises(ValueError, match="arbitrary_up_to_scale"):
+            load_scene_bundle(sim, uncalibrated)
+        loaded = load_scene_bundle(sim, calibrated)
+        assert loaded.collider_uids == ("scene_floor",)
+        sim.prepare()
+        renderer = sim.create_gaussian_renderer(loaded.visual_targets)
+        poses = renderer.initial_object_to_world(device="cuda:0")
+        center = poses[0, :3, 3]
+        native = GaussianCameras.from_look_at(
+            [[80, 0, 32], [0, 80, 32], [0, 0, 1]],
+            center + center.new_tensor([0.0, -0.9, 0.08]),
+            center,
+            width=64,
+            height=64,
+            device="cuda:0",
+        )
+        views = GaussianViews(
+            PinholeViews(native.K, native.world_to_optical, 64, 64), (0,)
+        )
+        rendered = renderer.render(
+            StateFrame("bundle/e2e", 0, 0.0, GaussianRenderState(poses)),
+            views,
+            ("rgb", "alpha"),
+        )
+        assert rendered.value["rgb"].shape == (1, 64, 64, 3)
+        assert float(rendered.value["alpha"].max()) > 0.0
+    finally:
+        renderer = None
         sim.close()

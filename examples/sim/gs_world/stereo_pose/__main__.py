@@ -5,7 +5,7 @@
 from __future__ import annotations
 
 import argparse
-from dataclasses import replace
+from contextlib import nullcontext
 import importlib.metadata
 import hashlib
 import subprocess
@@ -18,7 +18,11 @@ import numpy as np
 import torch
 
 from embodichain.compute.geometry.lie import se3_exp
-from embodichain.lab.gs_world import StateFrame, PinholeViews
+from embodichain.lab.gs_world import (
+    StateFrame,
+    PinholeViews,
+    create_point_renderer,
+)
 from embodichain.lab.gs_world.gaussian_types import (
     GaussianTarget,
     GaussianViews,
@@ -111,28 +115,56 @@ def save_curve(directory, name, diagnostics):
     plt.close(figure)
 
 
+def _git_info(source_root: Path) -> tuple[str, bool]:
+    try:
+        revision = subprocess.check_output(
+            ["git", "rev-parse", "HEAD"],
+            cwd=source_root,
+            stderr=subprocess.DEVNULL,
+            text=True,
+        ).strip()
+        dirty = bool(
+            subprocess.check_output(
+                ["git", "status", "--porcelain"],
+                cwd=source_root,
+                stderr=subprocess.DEVNULL,
+                text=True,
+            ).strip()
+        )
+        return revision or "unknown", dirty
+    except (OSError, subprocess.SubprocessError):
+        return "unknown", False
+
+
+def _package_version(name: str) -> str:
+    try:
+        return importlib.metadata.version(name)
+    except importlib.metadata.PackageNotFoundError:
+        return "unknown"
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--output", type=Path, required=True)
     parser.add_argument("--seed", type=int, default=7)
     parser.add_argument("--steps", type=int, default=160)
     parser.add_argument("--learning-rate", type=float, default=0.02)
+    parser.add_argument(
+        "--tensor-backend",
+        choices=("dexsim", "gsplat"),
+        default="dexsim",
+        help="Explicit point-table renderer backend (dexsim or gsplat).",
+    )
     parser.add_argument("--no-apply", action="store_true")
     args = parser.parse_args()
     args.output.mkdir(parents=True, exist_ok=False)
     started = perf_counter()
     fixture = Path(__file__).with_name("fixture.ply")
     source_root = Path(__file__).resolve().parents[4]
-    source_revision = subprocess.check_output(
-        ["git", "rev-parse", "HEAD"], cwd=source_root, text=True
-    ).strip()
+    source_revision, source_dirty = _git_info(source_root)
     report = {
         "source_revision": source_revision,
-        "source_dirty": bool(
-            subprocess.check_output(
-                ["git", "status", "--porcelain"], cwd=source_root, text=True
-            ).strip()
-        ),
+        "source_dirty": source_dirty,
         "fixture_sha256": hashlib.sha256(fixture.read_bytes()).hexdigest(),
         "gpu_uuid": str(torch.cuda.get_device_properties(0).uuid),
         "acceptance": {
@@ -144,7 +176,9 @@ def main():
         "seed": args.seed,
         "steps": args.steps,
         "learning_rate": args.learning_rate,
-        "sdk": importlib.metadata.version("dexsim-engine"),
+        "tensor_backend": args.tensor_backend,
+        "sdk": _package_version("dexsim-engine"),
+        "gs_world": _package_version("gs-world-core"),
         "torch": torch.__version__,
         "groups": {},
         "status": "running",
@@ -254,9 +288,12 @@ def main():
         before_local = visual.get_local_pose(to_matrix=True).clone()
         clock = (sim.physics_step_index, sim.simulation_time)
         estimates = {}
-        with TensorGaussianRenderer(
-            sim.get_world(), budget_bytes=64 * 1024 * 1024
-        ) as tensor:
+        tensor_ctx = (
+            TensorGaussianRenderer(sim.get_world(), budget_bytes=64 * 1024 * 1024)
+            if args.tensor_backend == "dexsim"
+            else nullcontext(create_point_renderer("gsplat", device="cuda:0"))
+        )
+        with tensor_ctx as tensor:
             reference_tensor = tensor.render(
                 converter.to_points(frame), views, ["rgb", "alpha"]
             )
@@ -339,7 +376,9 @@ def main():
                 ), "Fitting changed managed visual state"
                 assert clock == (sim.physics_step_index, sim.simulation_time)
                 save()
-            report["tensor_memory"] = dict(tensor.memory())
+            report["tensor_memory"] = (
+                dict(tensor.memory()) if hasattr(tensor, "memory") else {}
+            )
         if not args.no_apply:
             result = estimates["scene_scene"]
             mark = perf_counter()

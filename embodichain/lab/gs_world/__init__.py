@@ -1,6 +1,6 @@
 # Copyright (c) 2026 The EmbodiChain Project Developers
 # SPDX-License-Identifier: Apache-2.0
-"""Engine-independent GS-World contracts."""
+"""Engine-independent GS-World contracts and EmbodiChain adapters."""
 
 from __future__ import annotations
 
@@ -16,6 +16,7 @@ from .protocols import (
     Renderer,
     StateDecoder,
     StateFrame,
+    VisualPoseApplier,
 )
 
 __all__ = [
@@ -27,6 +28,7 @@ __all__ = [
     "Renderer",
     "StateDecoder",
     "StateFrame",
+    "VisualPoseApplier",
     "GaussianTarget",
     "GaussianViews",
     "GaussianRenderState",
@@ -34,33 +36,60 @@ __all__ = [
     "GaussianRenderer",
     "GaussianPointTable",
     "GaussianPointState",
+    "BatchedGaussianPointState",
     "TensorGaussianRenderer",
     "SceneToPointConverter",
+    "PointTableBuilder",
     "PoseEstimate",
     "fit_object_pose",
+    "fit_object_poses_batched",
     "apply_visual_poses",
+    "create_point_renderer",
+    "SceneBundle",
+    "LoadedSceneBundle",
+    "load_scene_bundle",
 ]
 
-_MODULES = {
+_LOCAL_MODULES: dict[str, str] = {
     "GaussianTarget": "gaussian_types",
     "GaussianViews": "gaussian_types",
     "GaussianRenderState": "gaussian_types",
     "GaussianImages": "gaussian_types",
     "GaussianRenderer": "gaussian",
-    "GaussianPointTable": "tensor",
-    "GaussianPointState": "tensor",
+    "GaussianPointTable": "gaussian_types",
+    "GaussianPointState": "gaussian_types",
+    "BatchedGaussianPointState": "gaussian_types",
     "TensorGaussianRenderer": "tensor",
     "SceneToPointConverter": "conversion",
     "PoseEstimate": "pose_fit",
     "fit_object_pose": "pose_fit",
+    "fit_object_poses_batched": "pose_fit",
     "apply_visual_poses": "pose_fit",
+    "LoadedSceneBundle": "scene_ingest",
+    "load_scene_bundle": "scene_ingest",
+}
+
+_EXTERNAL_MODULES: dict[str, str] = {
+    "PointTableBuilder": "gs_world.point_builder",
+    "create_point_renderer": "gs_world.registry",
+    "SceneBundle": "gs_world.scene",
 }
 
 
 def __getattr__(name: str) -> Any:
     """Load value types/adapters lazily; constructors own backend initialization."""
-    if name not in _MODULES:
-        raise AttributeError(name)
-    value = getattr(import_module(f"{__name__}.{_MODULES[name]}"), name)
-    globals()[name] = value
-    return value
+    local_mod = _LOCAL_MODULES.get(name)
+    if local_mod is not None:
+        value = getattr(import_module(f"{__name__}.{local_mod}"), name)
+        globals()[name] = value
+        return value
+    ext_mod = _EXTERNAL_MODULES.get(name)
+    if ext_mod is not None:
+        value = getattr(import_module(ext_mod), name)
+        globals()[name] = value
+        return value
+    raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
+
+
+def __dir__() -> list[str]:
+    return sorted(set(globals()) | set(__all__))

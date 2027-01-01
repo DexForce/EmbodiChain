@@ -3886,6 +3886,53 @@
           "label": "Robot asset and attachment API"
         }
       ]
+    },
+    {
+      "id": "gs-world",
+      "label": "GS-World adapters",
+      "kind": "package",
+      "topic_ids": [
+        "gs-world"
+      ],
+      "summary": "Adapts SimulationManager Gaussian capture, flat-PLY point tables, pose fitting, and calibrated SceneBundle ingestion behind gs-world-core contracts.",
+      "details": "EmbodiChain depends on gs-world-core for engine-independent contracts, scene bundle schemas, numerical Gaussian geometry, point-table building, and pose fitting, re-exporting them lazily under embodichain.lab.gs_world. This package implements the DexSim-backed adapters: GaussianRenderer for managed live/snapshot capture and live VisualPoseApplier writeback, SceneToPointConverter for flat-PLY leaf qualification, TensorGaussianRenderer for CUDA point-table rendering (registered as the dexsim plugin), and load_scene_bundle for calibrated SceneBundle ingestion with R1 scale guardrails.",
+      "boundaries": [
+        "Importing the public protocols does not construct a World or load torch or dexsim.",
+        "Rendering and pose fitting are read-only; live writeback requires an explicit live GaussianRenderer binding and target selection, and uncalibrated arbitrary_up_to_scale bundles are rejected for physics unless allow_approximate_physics=True."
+      ],
+      "evidence": [
+        {
+          "path": "embodichain/lab/gs_world/__init__.py",
+          "symbol": "<module>",
+          "start_line": 3,
+          "end_line": 3,
+          "excerpt": "\"\"\"Engine-independent GS-World contracts and EmbodiChain adapters.\"\"\""
+        },
+        {
+          "path": "embodichain/lab/gs_world/gaussian.py",
+          "symbol": "GaussianRenderer",
+          "start_line": 47,
+          "end_line": 47,
+          "excerpt": "class GaussianRenderer:"
+        },
+        {
+          "path": "embodichain/lab/gs_world/scene_ingest.py",
+          "symbol": "load_scene_bundle",
+          "start_line": 112,
+          "end_line": 112,
+          "excerpt": "def load_scene_bundle("
+        }
+      ],
+      "documentation": [
+        {
+          "docname": "features/gaussian_splatting",
+          "label": "Gaussian Splatting & GS-World guide"
+        },
+        {
+          "docname": "api_reference/gs_world",
+          "label": "GS-World API reference"
+        }
+      ]
     }
   ],
   "edges": [
@@ -6350,6 +6397,24 @@
           "excerpt": "        self.provider = create_neural_provider("
         }
       ]
+    },
+    {
+      "id": "simulation-manager-creates-gs-world",
+      "source": "simulation-manager",
+      "target": "gs-world",
+      "relation": "constructs",
+      "description": "Binds prepared physics-free Gaussian visual roots into a managed GaussianRenderer adapter.",
+      "scope": "SimulationManager.create_gaussian_renderer creates live or snapshot bindings after prepare().",
+      "provenance": "source-reviewed",
+      "evidence": [
+        {
+          "path": "embodichain/lab/sim/sim_manager.py",
+          "symbol": "SimulationManager.create_gaussian_renderer",
+          "start_line": 3056,
+          "end_line": 3056,
+          "excerpt": "        return GaussianRenderer.from_simulation(self, targets, state_mode=state_mode)"
+        }
+      ]
     }
   ],
   "views": [
@@ -6456,7 +6521,8 @@
         "planner-registry",
         "pose-fk",
         "robot-asset",
-        "tensor-graph-executor"
+        "tensor-graph-executor",
+        "gs-world"
       ],
       "edge_ids": [
         "adapter-calls-compiler",
@@ -6549,7 +6615,8 @@
         "rwm-recipe-constructs-sl-trainer",
         "task-engine-constructs-task-spec",
         "motion-uses-planner-registry",
-        "neural-creates-provider"
+        "neural-creates-provider",
+        "simulation-manager-creates-gs-world"
       ],
       "groups": [
         {
@@ -6617,7 +6684,8 @@
             "lights",
             "rigid-constraints",
             "gizmo",
-            "scene-services"
+            "scene-services",
+            "gs-world"
           ]
         },
         {
@@ -6886,7 +6954,8 @@
         "neural-planner",
         "planner-registry",
         "pose-fk",
-        "robot-asset"
+        "robot-asset",
+        "gs-world"
       ],
       "edge_ids": [
         "engine-holds-motion",
@@ -6925,7 +6994,8 @@
         "scene-recipes-import-expansion-contracts",
         "motion-benchmarks-constructs-simulation",
         "motion-uses-planner-registry",
-        "neural-creates-provider"
+        "neural-creates-provider",
+        "simulation-manager-creates-gs-world"
       ],
       "groups": [
         {
@@ -6990,7 +7060,8 @@
             "differentiable-env",
             "autograd-bridge",
             "pose-fk",
-            "robot-asset"
+            "robot-asset",
+            "gs-world"
           ]
         },
         {
