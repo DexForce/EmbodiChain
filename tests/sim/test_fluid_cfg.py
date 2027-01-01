@@ -66,6 +66,20 @@ def test_native_and_yaml_dexuni_fluid_options_match():
     assert native.solver_cfg.sph_cfg == source.sph_cfg
     assert mapping.solver_cfg.sph_cfg == source.sph_cfg
 
+    if hasattr(source.sph_cfg, "surface_tension_model"):
+        jeske_opts = {
+            "sph_method": "dfsph",
+            "dfsph_kernel": "cubic",
+            "surface_tension_model": "jeske2023",
+            "implicit_surface_tension_coefficient": 0.05,
+            "implicit_kinematic_viscosity": 1e-4,
+        }
+        jeske_source = DexUniSolverCfg(sph_cfg=jeske_opts)
+        jeske_mapping = NewtonPhysicsCfg(
+            solver_cfg={"solver_type": "dexuni", "sph_cfg": jeske_opts}
+        ).to_dexsim_cfg(0)
+        assert jeske_mapping.solver_cfg.sph_cfg == jeske_source.sph_cfg
+
 
 @pytest.mark.parametrize("as_mapping", [False, True])
 def test_direct_sph_solver_config_is_rejected(as_mapping):

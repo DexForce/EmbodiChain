@@ -75,6 +75,15 @@ class DexSimWebCfg:
         eye: Initial observation camera location in world coordinates.
         target: Initial observation camera look-at target.
         ice: Optional DexSim ICE configuration for STUN/TURN connectivity.
+        bitrate_bps: Optional per-track WebRTC video bitrate ceiling in bit/s.
+            Forwarded to ``WorldConfig.webrtc_bitrate_bps`` on supporting DexSim
+            builds; ``None`` keeps the SDK default.
+        video_policy: Optional DexSim ``RTC_VideoPolicy`` bitmask applied via
+            ``World.set_webrtc_video_policy`` on supporting DexSim builds;
+            ``None`` leaves the SDK default unchanged.
+        observer_only: When ``True``, publish only the viewer's observer camera
+            through ``World.set_webrtc_cameras`` instead of enumerating task
+            cameras. Requires a supporting DexSim build.
     """
 
     port: int = 8765
@@ -84,6 +93,9 @@ class DexSimWebCfg:
     eye: tuple[float, float, float] = (2.5, -3.5, 2.0)
     target: tuple[float, float, float] = (0.0, 0.0, 0.6)
     ice: dict[str, object] | None = None
+    bitrate_bps: int | None = None
+    video_policy: int | None = None
+    observer_only: bool = False
 
     def __post_init__(self) -> None:
         """Validate settings before allocating native resources."""
@@ -105,6 +117,16 @@ class DexSimWebCfg:
                 )
         if tuple(self.eye) == tuple(self.target):
             raise ValueError("WebRTC eye and target must differ.")
+        if self.bitrate_bps is not None and (
+            type(self.bitrate_bps) is not int or self.bitrate_bps <= 0
+        ):
+            raise ValueError("WebRTC bitrate_bps must be a positive integer.")
+        if self.video_policy is not None and (
+            type(self.video_policy) is not int or self.video_policy < 0
+        ):
+            raise ValueError("WebRTC video_policy must be a non-negative integer.")
+        if type(self.observer_only) is not bool:
+            raise ValueError("WebRTC observer_only must be a bool.")
 
 
 @configclass

@@ -166,6 +166,16 @@ parameters belong inside `solver_cfg`.
 | `solver_cfg.coupling` | Robot/environment feedback | `"one_way"` lets the environment respond without feeding its reaction back to robot motion. Use `"two_way"` with dynamic joints for supported contact feedback. |
 | `solver_cfg.contact_mode` | Contact selection | Use `"auto"` for rigid, cloth, and tetrahedral soft-body scenes. |
 
+Automatic rigid scenes (`coupling="auto"`, dynamic joints) keep articulations
+and free rigid bodies together in `pure_mujoco` even when finite planes,
+triangle meshes, planar hulls, forced SDF shapes, explicit margins, or
+non-encodable collision filters require Newton collision detection
+(`use_mujoco_contacts=False`), instead of splitting free rigid bodies onto VBD.
+Inspect `sim.spawn_result.get_solver_diagnostics()` after `prepare()` for
+`ownership_reason`, `use_mujoco_contacts`, and `contact_reason`. For scenes
+with strong drive damping on MuJoCo Warp, `mujoco_options={"integrator": "discrete"}`
+accounts for drive damping inside the constraint solve.
+
 The following is an illustrative starting point for a dynamic robot scene,
 rather than a universal tuning preset:
 
@@ -343,15 +353,26 @@ CUDA graph defaults):
   setting and the named differentiable overrides have separate lifetimes.
 - **Validity diagnostics and zero-seed safety.** Forward stepping stays finite
   even when a world encounters an uncovered contact or capacity overflow.
-  `FunctionalSolverState.history` exposes `"contacts"`, substep-aggregated
-  `"adjoint_valid"` (`bool[num_envs]`), and `"adjoint_invalid_reason"`
+  `FunctionalSolverState.history` exposes `"contacts"`, per-step
+  `"adjoint_valid"` (`bool[num_envs]`), `"adjoint_invalid_reason"`
   (`int32[num_envs]` bitmask, decodable with
-  `dexsim.engine.newton_physics.decode_adjoint_invalid_reason`).
-  `DifferentiableContactView.from_state(state)` exposes the same flags
-  alongside differentiable `dist`, `pos`, `frame`, `normal`, `force`,
-  `normal_force`, and `tangent_force`. Invalid worlds are zero-seed safe:
-  masking their loss to zero keeps shared policy and parameter gradients finite
-  while unmasked invalid rows fail loudly with `NaN`.
+  `dexsim.engine.newton_physics.decode_adjoint_invalid_reason`), and cumulative
+  rollout counters (`"adjoint_step"`, `"adjoint_first_invalid_step"`,
+  `"adjoint_rollout_reason"`). With `check_residual=True`, `history` also
+  records `"adjoint_contact_branch"`, `"adjoint_contact_geometry"`, and
+  `"adjoint_equilibrium"`. Custom `reset_state` objects passed to
+  `reset_functional_state` must retain every key present in `state.history`
+  (use `DifferentiableEnv._functional_state_from_mujoco` or clone
+  `base.history`). `DifferentiableContactView.from_state(state)` exposes
+  per-step and cumulative rollout diagnostics (`rollout_valid`,
+  `first_invalid_step`, `rollout_invalid_reason`, `equilibrium_failure`,
+  `contact_branch`, `contact_geometry_branch`) alongside differentiable
+  `dist`, `pos`, `frame`, `normal`, `force`, `normal_force`, and
+  `tangent_force`, plus `mask_invalid(value)` (zero-seed-safe loss masking),
+  `require_valid()`, and `same_contact_branch(other, include_geometry=False)`.
+  Invalid worlds are zero-seed safe: masking their loss to zero keeps shared
+  policy and parameter gradients finite while unmasked invalid rows fail loudly
+  with `NaN`.
 - **Current limitations.** Use stateless actuators. Spatial tendons, passive
   joint springs, polynomial damping, flex, plugins, external Newton collision
   pipelines and deformable, particle or fluid content are outside this path.

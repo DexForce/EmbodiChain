@@ -533,3 +533,75 @@ def test_dexuni_vbd_contact_sensor_exposes_geometry_only() -> None:
         assert torch.count_nonzero(data["friction"][valid]) == 0
     finally:
         sim.close()
+
+
+@pytest.mark.usefixtures("requires_dexuni_contact_query")
+def test_dexuni_pure_mujoco_newton_contacts_report_diagnostics_and_impulse() -> None:
+    """DexUni pure_mujoco with Newton detection reports diagnostics and impulses."""
+    wp.init()
+    if not wp.is_cuda_available():
+        pytest.skip("CUDA is required for the DexUni contact contract.")
+
+    sim = SimulationManager(
+        SimulationManagerCfg(
+            headless=True,
+            device="cuda:0",
+            enable_ground_plane=False,
+            physics_cfg=NewtonPhysicsCfg(
+                device="cuda:0",
+                num_substeps=1,
+                use_cuda_graph=False,
+                solver_cfg={
+                    "solver_type": "dexuni",
+                    "mujoco_options": {"use_mujoco_contacts": False},
+                },
+            ),
+        )
+    )
+    sensor = None
+    try:
+        sim.add_rigid_object(
+            RigidObjectCfg(
+                uid="ground",
+                shape=CubeCfg(size=[3.0, 3.0, 0.1]),
+                attrs=RigidBodyPhysicsCfg(),
+                body_type="static",
+                init_pos=(0.0, 0.0, -0.05),
+            )
+        )
+        sim.add_rigid_object(
+            RigidObjectCfg(
+                uid="cube",
+                shape=CubeCfg(size=[0.1, 0.1, 0.1]),
+                attrs=RigidBodyPhysicsCfg(mass_props=MassPropertiesCfg(mass=1.0)),
+                init_pos=(0.0, 0.0, 0.12),
+            )
+        )
+        sensor = sim.add_sensor(
+            ContactSensorCfg(
+                uid="contacts",
+                rigid_uid_list=["cube"],
+                filter_need_both_actor=False,
+                max_contacts_per_env=32,
+            )
+        )
+        sim.prepare()
+        diag = sim.spawn_result.get_solver_diagnostics()
+        assert diag["features"]["backend"] == "pure_mujoco"
+        if "use_mujoco_contacts" in diag:
+            assert diag["use_mujoco_contacts"] is False
+            assert diag.get("ownership_reason")
+            assert diag.get("contact_reason")
+
+        sim.update(step=35)
+        sensor.update()
+        assert sensor.contact_capabilities.geometry
+        assert sensor.contact_capabilities.impulse
+        assert sensor.contact_capabilities.friction
+        data = sensor.get_data()
+        valid = data["is_valid"] & data["impulse_valid"] & data["friction_valid"]
+        assert valid.any()
+        assert (data["impulse"][valid] > 1.0e-7).any()
+    finally:
+        sensor = None
+        sim.close()

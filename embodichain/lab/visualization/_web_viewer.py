@@ -86,6 +86,7 @@ class _WebViewer:
         self.next_render = 0.0
         self.dirty = True
         self.closed = False
+        self._restricted_webrtc_cameras = False
         self.arena = sim.get_env()
         self.endpoint = f"http://127.0.0.1:{self.cfg.port}/"
         try:
@@ -113,6 +114,24 @@ class _WebViewer:
             self.camera.disable_control()
             self.camera.set_visual_overlay_enabled(True)
             self.camera.look_at(self.cfg.eye, self.cfg.target)
+            world = sim.get_world()
+            if self.cfg.observer_only:
+                set_cameras = getattr(world, "set_webrtc_cameras", None)
+                if not callable(set_cameras):
+                    raise RuntimeError(
+                        "DexSimWebCfg.observer_only requires a DexSim build with "
+                        "World.set_webrtc_cameras."
+                    )
+                set_cameras([self.camera])
+                self._restricted_webrtc_cameras = True
+            if self.cfg.video_policy is not None:
+                set_policy = getattr(world, "set_webrtc_video_policy", None)
+                if not callable(set_policy):
+                    raise RuntimeError(
+                        "DexSimWebCfg.video_policy requires a DexSim build with "
+                        "World.set_webrtc_video_policy."
+                    )
+                set_policy(self.cfg.video_policy)
             assets_dir = Path(__file__).with_name("web_assets")
             assets = {
                 route: (mime, (assets_dir / filename).read_bytes())
@@ -257,6 +276,13 @@ class _WebViewer:
         if self.application is not None:
             self.application.close()
             self.application = None
+        if getattr(self, "_restricted_webrtc_cameras", False):
+            self._restricted_webrtc_cameras = False
+            get_world = getattr(self.sim, "get_world", None)
+            if callable(get_world):
+                set_cameras = getattr(get_world(), "set_webrtc_cameras", None)
+                if callable(set_cameras):
+                    set_cameras([])
         if self.camera is not None:
             self.camera.disable_control()
             self.camera.close_camera()

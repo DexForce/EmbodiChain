@@ -66,14 +66,41 @@ def _exercise(mode: str) -> None:
     suffix = ".fk" if mode == "kinematics" else ""
     config = yaml.safe_load((folder / f"env{suffix}.yaml").read_text())
     config.update(num_envs=2, max_episode_steps=3)
-    env = build_env(config["id"], config_to_cfg(config))
+    env_config = yaml.safe_load(yaml.safe_dump(config))
+    if mode == "dynamics":
+        from dexsim.engine.newton_physics import DifferentiableContactView
+
+        if hasattr(DifferentiableContactView, "same_contact_branch"):
+            env_config["physics_config"]["solver_cfg"]["adjoint"][
+                "check_residual"
+            ] = True
+    env = build_env(env_config["id"], config_to_cfg(env_config))
     try:
         assert env.differentiation_spec.mode == mode
         env.reset(seed=11)
         clock = env.sim.spawn_result.get_simulation_step()
         action = torch.zeros((2, 3), device=env.device, requires_grad=True)
         env.step(action)
+        step_substeps = int(env.sim_cfg.physics_cfg.num_substeps) * int(
+            env.cfg.sim_steps_per_control
+        )
+        if mode == "dynamics" and "adjoint_step" in env._state.history:
+            contacts = env.dynamics_view.contacts(env._state)
+            assert bool(contacts.rollout_valid.all())
+            assert env._state.history["adjoint_step"].tolist() == [
+                step_substeps,
+                step_substeps,
+            ]
+            contacts.require_valid()
+            probe = torch.ones((2, 3), device=env.device)
+            torch.testing.assert_close(contacts.mask_invalid(probe), probe)
+            if hasattr(contacts, "same_contact_branch"):
+                assert bool(
+                    contacts.same_contact_branch(contacts, include_geometry=True).all()
+                )
         env.reset(options={"reset_ids": [0]})
+        if mode == "dynamics" and "adjoint_step" in env._state.history:
+            assert env._state.history["adjoint_step"].tolist() == [0, step_substeps]
         obs, *_ = env.step(torch.zeros_like(action))
         (grad,) = torch.autograd.grad(obs[:, 0].sum(), action)
         assert grad[0].abs().sum() == 0 and grad[1, 0] > 0
@@ -82,6 +109,22 @@ def _exercise(mode: str) -> None:
                 env.differentiation_spec.step_dt, rel=1e-5
             )
         env.detach_state()
+        if mode == "dynamics" and "adjoint_step" in env._state.history:
+            # Verify branchless auto-reset preserves cumulative adjoint history keys.
+            env.graph_capture_mode = True
+            try:
+                env.step(torch.zeros_like(action))
+                assert env._state.history["adjoint_step"].tolist() == [
+                    2 * step_substeps,
+                    0,
+                ]
+            finally:
+                env.graph_capture_mode = False
+            env.reset(seed=11)
+            env.step(torch.zeros_like(action))
+            env.reset(options={"reset_ids": [0]})
+            env.step(torch.zeros_like(action))
+            env.detach_state()
         final_action = torch.zeros_like(action, requires_grad=True)
         live, _, _, truncated, info = env.step(final_action)
         assert truncated.tolist() == [False, True]

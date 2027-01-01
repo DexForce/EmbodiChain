@@ -118,12 +118,17 @@ trigger recording; the Python host starts and stops it.
   The manager checks the selected streaming library before allocating a World
   and reports loading failures. Browser media qualification applies to the
   exact installed SDK artifact.
-- The SDK automatically enumerates scene cameras and has no Python video-source
-  whitelist. Its video catalog is limited to 16 RGB streams, with even
-  dimensions in 32–4096. Stereo/depth-only/large camera catalogs are allowed in
-  the simulation, but an incompatible native catalog can prevent WebRTC media
-  startup. The browser displays the native service error. A selective-source
-  SDK API is still needed to lift this media limitation.
+- On supporting DexSim builds, `DexSimWebCfg.fps` is forwarded to
+  `WorldConfig.webrtc_fps`, `bitrate_bps` configures `WorldConfig.webrtc_bitrate_bps`,
+  and `video_policy` applies `World.set_webrtc_video_policy`.
+- By default the SDK enumerates scene cameras (observer plus task RGB sensors),
+  and its video catalog is limited to 16 RGB streams with even dimensions in
+  32–4096. Stereo/depth-only/large camera catalogs are allowed in the
+  simulation, and on supporting DexSim builds `DexSimWebCfg(observer_only=True)`
+  uses `World.set_webrtc_cameras` to publish only the observer camera and avoid
+  enumerating incompatible or large task camera catalogs. On older SDKs without
+  selective-source support, `observer_only=True` raises explicitly and an
+  incompatible native catalog can prevent WebRTC media startup.
 - Only one browser viewer is supported by this native Python path. The listener
   binds all IPv4 interfaces and should be accessed through a trusted network or
   access-controlled deployment. Native room tokens are session controls, not

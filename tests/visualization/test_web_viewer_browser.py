@@ -354,6 +354,26 @@ with TemporaryDirectory() as cache:
         sources = description.get("sources", [])
         assert len(sources) == 2, description
         assert all(source["input"] is False for source in sources), description
+        if hasattr(world, "set_webrtc_cameras"):
+            world.set_webrtc_cameras([cameras[0]])
+            deadline = time.monotonic() + 10
+            while time.monotonic() < deadline:
+                with urllib.request.urlopen(f"http://127.0.0.1:{port}/stream", timeout=1) as response:
+                    description = json.load(response)
+                if len(description.get("sources", [])) == 1:
+                    break
+                time.sleep(0.05)
+            sources = description.get("sources", [])
+            assert [s["name"] for s in sources] == ["__embodichain_web_viewer"], description
+            world.set_webrtc_cameras([])
+            deadline = time.monotonic() + 10
+            while time.monotonic() < deadline:
+                with urllib.request.urlopen(f"http://127.0.0.1:{port}/stream", timeout=1) as response:
+                    description = json.load(response)
+                if len(description.get("sources", [])) == 2:
+                    break
+                time.sleep(0.05)
+            assert len(description.get("sources", [])) == 2, description
         print("Native camera catalog denies browser input.", flush=True)
     finally:
         for camera in cameras:

@@ -62,6 +62,10 @@ control-part joints, invoke native Arena-frame IK, and select the flattened
 solution by DOF offset. `mcp/capabilities.py` owns cancellable policy steps
 and optional motion reports separately from the read-only server. Each
 host request uses the Session timeout and retains completed steps on cancellation.
+When DexSim's `ControlHub` reports `command_state="pending"` (before the next
+control step consumes a queued command, while `adapter_report` is `None` and
+`metrics` is `{}`), `execute_capability` surfaces `state="pending"` rather than
+stale completion state.
 
 The same package supplies DexSim `ControlHub` controllers for one session robot
 each: `policies.py` attaches a registered Motion Profile's Spec, `skills.py`

@@ -15,6 +15,11 @@ WebRTC calls to `capture_visualization()` pump application events and render
 the observer on the creator thread, including while physics is paused.
 The Web page is read-only and uses the same structured initialization data
 as the terminal. `allow_commands` applies to Viser and is disabled in Web mode.
+On supporting DexSim builds, `DexSimWebCfg.fps` forwards to
+`WorldConfig.webrtc_fps`, `bitrate_bps` forwards to `WorldConfig.webrtc_bitrate_bps`,
+`video_policy` applies `World.set_webrtc_video_policy`, and `observer_only=True`
+restricts publication to the observer camera via `World.set_webrtc_cameras`
+(restored to all cameras when the viewer closes).
 Native RTC input uses a reserved nonmatching camera selector, independently of
 frontend flags and the custom command route. Raw SDK camera factories must
 preserve that reservation; the viewer guide owns the name and policy.
