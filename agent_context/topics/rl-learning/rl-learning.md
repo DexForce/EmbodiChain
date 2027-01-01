@@ -73,6 +73,9 @@ bounded per-world parameters.
 `trainer.bptt_options` is forwarded to the selected strategy. Independent
 model horizons require a compatible complete or checkpointed strategy.
 Do not route fixed horizons to the asynchronous episode evaluator.
+Single-device simulator and lightweight training accept a `stop_on_checkpoint`
+callback in `train_from_config`. It runs after manifest publication, including
+the final save. Both training loops honor the decision at the update boundary.
 
 The [Sharpa](../../../examples/learning/sharpa_inhand/README.md) and
 [Wuji](../../../examples/learning/wuji_inhand/README.md) in-hand examples combine
