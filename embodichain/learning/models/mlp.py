@@ -18,6 +18,7 @@
 
 from __future__ import annotations
 
+import math
 from functools import reduce
 from collections.abc import Mapping, Sequence
 from typing import Any
@@ -25,7 +26,7 @@ from typing import Any
 import torch
 import torch.nn as nn
 
-__all__ = ["MLP", "build_mlp_from_cfg"]
+__all__ = ["MLP", "ImageMLP", "build_mlp_from_cfg"]
 
 ActivationName = str | None
 
@@ -105,45 +106,154 @@ class MLP(nn.Sequential):
         for idx, layer in enumerate(layers):
             self.add_module(str(idx), layer)
 
-    def init_orthogonal(self, scales: float | Sequence[float] = 1.0) -> None:
+    def init_orthogonal(
+        self,
+        scales: bool | float | Sequence[float] | Mapping[str, float] = 1.0,
+    ) -> None:
         """Orthogonal-initialize linear layers and zero the bias.
 
-        scales: single gain value or a sequence with length equal to the
-        number of linear layers.
+        Args:
+            scales: One of:
+                - ``False``: no-op.
+                - ``True``: depth-agnostic default (``sqrt(2)`` on hidden layers,
+                  ``0.01`` on the output layer, matching ``ImageMLP``).
+                - ``Mapping`` with optional ``hidden_gain`` (default ``sqrt(2)``)
+                  and ``output_gain`` (default ``0.01``).
+                - ``float``: single gain applied to every linear layer.
+                - ``Sequence[float]``: per-layer gains with length equal to the
+                  number of linear layers.
         """
+        if scales is False:
+            return
+        linears = [m for m in self.modules() if isinstance(m, nn.Linear)]
+        if not linears:
+            return
 
-        def get_scale(i: int) -> float:
-            if isinstance(scales, (list, tuple)):
-                return float(scales[i])
-            return float(scales)
+        if scales is True:
+            resolved = [math.sqrt(2.0)] * (len(linears) - 1) + [0.01]
+        elif isinstance(scales, Mapping):
+            unknown = set(scales.keys()) - {"hidden_gain", "output_gain"}
+            if unknown:
+                raise ValueError(
+                    f"Unknown orthogonal_init keys: {sorted(unknown)}. "
+                    "Expected only 'hidden_gain' and/or 'output_gain'."
+                )
+            hidden_gain = float(scales.get("hidden_gain", math.sqrt(2.0)))
+            output_gain = float(scales.get("output_gain", 0.01))
+            resolved = [hidden_gain] * (len(linears) - 1) + [output_gain]
+        elif isinstance(scales, Sequence) and not isinstance(scales, (str, bytes)):
+            if len(scales) != len(linears):
+                raise ValueError(
+                    f"orthogonal_init expects {len(linears)} gains for "
+                    f"{len(linears)} linear layers, got {len(scales)}."
+                )
+            resolved = [float(s) for s in scales]
+        else:
+            gain = float(scales)
+            resolved = [gain] * len(linears)
 
-        lin_idx = 0
-        for m in self.modules():
-            if isinstance(m, nn.Linear):
-                nn.init.orthogonal_(m.weight, gain=get_scale(lin_idx))
-                nn.init.zeros_(m.bias)
-                lin_idx += 1
+        for layer, gain in zip(linears, resolved):
+            nn.init.orthogonal_(layer.weight, gain=gain)
+            nn.init.zeros_(layer.bias)
 
 
-def build_mlp_from_cfg(module_cfg: Mapping[str, Any], in_dim: int, out_dim: int) -> MLP:
+class _InputSlice(nn.Module):
+    """Feed a contiguous slice of a flat input to a module."""
+
+    def __init__(self, start: int, stop: int, module: nn.Module) -> None:
+        super().__init__()
+        self.start, self.stop, self.module = start, stop, module
+
+    def forward(self, x: torch.Tensor) -> torch.Tensor:
+        return self.module(x[..., self.start : self.stop])
+
+
+class ImageMLP(nn.Module):
+    """Encode an image stored inside a flat input with convolutions and an MLP head.
+
+    Args:
+        image_shape: Channel-first image shape.
+        image_offset: Index of the first image element in the flat input.
+        output_dim: Output dimension.
+        hidden_dims: Hidden layer sizes of the head.
+        activation: Hidden activation of the head.
+        last_activation: Output activation name or None for linear.
+    """
+
+    def __init__(
+        self,
+        image_shape: Sequence[int],
+        image_offset: int,
+        output_dim: int,
+        hidden_dims: Sequence[int],
+        activation: ActivationName = "elu",
+        last_activation: ActivationName = None,
+    ) -> None:
+        super().__init__()
+        self.image_shape = tuple(int(v) for v in image_shape)
+        self.image_offset = int(image_offset)
+        self.image_size = int(reduce(lambda a, b: a * b, self.image_shape))
+        self.encoder = nn.Sequential(
+            nn.Conv2d(self.image_shape[0], 32, 8, 4),
+            nn.ReLU(),
+            nn.Conv2d(32, 64, 4, 2),
+            nn.ReLU(),
+            nn.Conv2d(64, 64, 3, 1),
+            nn.ReLU(),
+            nn.Flatten(),
+        )
+        with torch.no_grad():
+            features = self.encoder(torch.zeros(1, *self.image_shape)).shape[1]
+        self.head = MLP(features, output_dim, hidden_dims, activation, last_activation)
+        # Orthogonal weights keep pixel differences visible through the stack, and
+        # a small output layer starts the head near zero.
+        layers = [m for m in self.modules() if isinstance(m, (nn.Conv2d, nn.Linear))]
+        for layer in layers:
+            nn.init.orthogonal_(layer.weight, gain=2**0.5)
+            nn.init.zeros_(layer.bias)
+        nn.init.orthogonal_(layers[-1].weight, gain=0.01)
+
+    def forward(self, x: torch.Tensor) -> torch.Tensor:
+        image = x[..., self.image_offset : self.image_offset + self.image_size]
+        out = self.head(self.encoder(image.reshape(-1, *self.image_shape)))
+        return out.reshape(*x.shape[:-1], -1)
+
+
+def build_mlp_from_cfg(
+    module_cfg: Mapping[str, Any], in_dim: int, out_dim: int
+) -> nn.Module:
     """Construct an MLP from a model configuration.
 
     Args:
-        module_cfg: Mapping with ``type="mlp"`` and ``network_cfg`` containing
-            ``hidden_sizes`` plus optional activation, normalization, dropout
-            and orthogonal-initialization settings.
+        module_cfg: Mapping with ``type="mlp"`` or ``type="image_mlp"`` and
+            ``network_cfg`` containing ``hidden_sizes`` plus optional activation,
+            normalization, dropout and orthogonal-initialization settings. An
+            ``mlp`` may set ``input_slice``; an ``image_mlp`` needs ``image_shape``
+            and may set ``image_offset``.
         in_dim: Number of input features.
         out_dim: Number of output features.
 
     Returns:
-        Configured MLP module.
+        Configured network module.
     """
-    if module_cfg.get("type", "").lower() != "mlp":
-        raise ValueError("Only 'mlp' type is supported by this network builder.")
-
+    kind = module_cfg.get("type", "").lower()
+    if kind not in ("mlp", "image_mlp"):
+        raise ValueError("Only 'mlp' and 'image_mlp' types are supported.")
     network_cfg = module_cfg["network_cfg"]
+    if kind == "image_mlp":
+        return ImageMLP(
+            network_cfg["image_shape"],
+            network_cfg.get("image_offset", 0),
+            out_dim,
+            network_cfg["hidden_sizes"],
+            network_cfg.get("activation", "elu"),
+            last_activation=network_cfg.get("last_activation"),
+        )
+
+    # An optional ``input_slice`` selects the features this network reads.
+    start, stop = network_cfg.get("input_slice", (0, in_dim))
     model = MLP(
-        in_dim,
+        stop - start,
         out_dim,
         network_cfg["hidden_sizes"],
         network_cfg.get("activation", "elu"),
@@ -151,6 +261,9 @@ def build_mlp_from_cfg(module_cfg: Mapping[str, Any], in_dim: int, out_dim: int)
         use_layernorm=bool(network_cfg.get("use_layernorm", False)),
         dropout_p=float(network_cfg.get("dropout_p", 0.0)),
     )
-    if "orthogonal_init" in network_cfg:
-        model.init_orthogonal(network_cfg["orthogonal_init"])
+    ortho_spec = network_cfg.get("orthogonal_init")
+    if ortho_spec is not None and ortho_spec is not False:
+        model.init_orthogonal(ortho_spec)
+    if "input_slice" in network_cfg:
+        return _InputSlice(int(start), int(stop), model)
     return model

@@ -23,10 +23,33 @@ import importlib
 __all__ = ["register_tasks"]
 
 _TASK_MODULES: tuple[str, ...] = (
+    # balance_flight
     "embodichain.extensions.benchmarks.model_based_rl.tasks.balance_flight.diff_cartpole",
+    "embodichain.extensions.benchmarks.model_based_rl.tasks.balance_flight.diff_cartpole_camera",
+    "embodichain.extensions.benchmarks.model_based_rl.tasks.balance_flight.diff_cartpole_showcase",
+    "embodichain.extensions.benchmarks.model_based_rl.tasks.balance_flight.diff_double_pendulum",
+    "embodichain.extensions.benchmarks.model_based_rl.tasks.balance_flight.diff_fourbar_pole",
+    "embodichain.extensions.benchmarks.model_based_rl.tasks.balance_flight.diff_arl_hover",
+    "embodichain.extensions.benchmarks.model_based_rl.tasks.balance_flight.diff_arl_nav",
+    # locomotion
+    "embodichain.extensions.benchmarks.model_based_rl.tasks.locomotion.diff_ant",
+    "embodichain.extensions.benchmarks.model_based_rl.tasks.locomotion.diff_humanoid",
+    # articulated_manipulation
     "embodichain.extensions.benchmarks.model_based_rl.tasks.articulated_manipulation.diff_openarm_drawer",
+    "embodichain.extensions.benchmarks.model_based_rl.tasks.articulated_manipulation.diff_franka_drawer",
+    "embodichain.extensions.benchmarks.model_based_rl.tasks.articulated_manipulation.diff_so101_keyboard",
+    # free_object_manipulation
     "embodichain.extensions.benchmarks.model_based_rl.tasks.free_object_manipulation.diff_inhand_cube",
     "embodichain.extensions.benchmarks.model_based_rl.tasks.free_object_manipulation.diff_bimanual_flip",
+    "embodichain.extensions.benchmarks.model_based_rl.tasks.free_object_manipulation.diff_allegro_reorient",
+    "embodichain.extensions.benchmarks.model_based_rl.tasks.free_object_manipulation.diff_shadow_reorient",
+    "embodichain.extensions.benchmarks.model_based_rl.tasks.free_object_manipulation.diff_shadow_reorient_camera",
+    "embodichain.extensions.benchmarks.model_based_rl.tasks.free_object_manipulation.diff_shadow_handover",
+    "embodichain.extensions.benchmarks.model_based_rl.tasks.free_object_manipulation.diff_kuka_allegro_lift",
+    "embodichain.extensions.benchmarks.model_based_rl.tasks.free_object_manipulation.diff_kuka_allegro_lift_camera",
+    "embodichain.extensions.benchmarks.model_based_rl.tasks.free_object_manipulation.diff_kuka_allegro_reorient",
+    "embodichain.extensions.benchmarks.model_based_rl.tasks.free_object_manipulation.diff_kuka_allegro_reorient_camera",
+    # assembly
     "embodichain.extensions.benchmarks.model_based_rl.tasks.assembly.diff_peg_insert",
 )
 

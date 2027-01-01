@@ -50,7 +50,14 @@ The Scene binding in `lab/sim/diff/_transition.py` selects:
 
 `Scene.functional_step(publish=False)` handles the solver substeps in one
 physics interval. Repeat for `sim_steps_per_control` without advancing the
-Manager clock. Validate Scene and topology identity on every access, plus
+Manager clock. The control is held across those intervals by default. A task
+class that sets `_interval_control = True` implements `_map_interval_action`
+instead of `_map_action`: it runs once per interval with the interval state
+and carried task memory for controls that change inside a control step. A
+managed dynamics task may also opt in with `_camera_observations = True` and
+call `_camera_observation(state)` to render configured sensors into detached
+observations (refusing CUDA Graph capture). Validate Scene and topology
+identity on every access, plus
 provider identity when the SDK exposes it. NeRD uses the Scene step and
 reset methods. Only DexUni adjoint access requires `Scene.functional_dynamics`.
 Reset selected rows by Spawn replica name, never by the raw Scene arena
@@ -64,17 +71,22 @@ See `extensions/src/embodichain/extensions/tasks/classic_control/differentiable_
 as official demonstration tasks, and
 `extensions/src/embodichain/extensions/benchmarks/model_based_rl/` (CLI:
 `embodichain benchmark model-based-rl`) for the standardized Model-Based RL
-benchmark suite and its benchmark-owned `dynamics` tasks
-(`diff_cartpole.py`, `diff_peg_insert.py`, `diff_inhand_cube.py`,
-`diff_bimanual_flip.py`, `diff_openarm_drawer.py`, registered via
-`embodichain.init` so `embodichain train-rl` works without cluttering
-`portfolio.yaml`). The opt-in `manipulation` suite uses its own executor
-in `examples/learning/diff_mujoco_rl/benchmark_manipulation.py`. Keep
-its task keys, frozen checkpoints, normalization and held-out criteria
-paired with `replay_manipulation.py`. Its circular-pin task and the
-registered square-peg task have distinct physical models and scores.
-
-CUDA DexUni's `pure_mujoco` adjoint uses
+benchmark suite and its 23 benchmark-owned `dynamics` tasks across all five
+families (`balance_flight`: `diff_cartpole`, `diff_cartpole_camera`,
+`diff_cartpole_showcase`, `diff_double_pendulum`, `diff_fourbar_pole`,
+`diff_arl_hover`, `diff_arl_nav`; `locomotion`: `diff_ant`, `diff_humanoid`;
+`articulated_manipulation`: `diff_openarm_drawer`, `diff_franka_drawer`,
+`diff_so101_keyboard`; `free_object_manipulation`: `diff_inhand_cube`,
+`diff_bimanual_flip`, `diff_allegro_reorient`, `diff_shadow_reorient`,
+`diff_shadow_reorient_camera`, `diff_shadow_handover`, `diff_kuka_allegro_lift`,
+`diff_kuka_allegro_lift_camera`, `diff_kuka_allegro_reorient`,
+`diff_kuka_allegro_reorient_camera`; `assembly`: `diff_peg_insert`), registered
+via `embodichain.init` so `embodichain train-rl` works without cluttering
+`portfolio.yaml`. Pure-FO `agents/shac.yaml` recipes (`algorithm.name: apg_actor_critic`)
+are kept strictly separate from Hybrid FO+ZO `agents/hybrid.yaml`
+(`algorithm.name: hybrid_apg`, `METHOD_REGISTRY["hybrid"]`), and dense reward
+shaping variants (`env.dense.yaml` + `*.dense.yaml`) remain
+opt-in alongside stock `env.yaml` and `env.isaaclab_reward.yaml`. CUDA DexUni's `pure_mujoco` adjoint uses
 native MuJoCo contacts with dense or CSR sparse Jacobians, Newton and
 implicitfast. Both friction cones support condim 1/3/4/6. Named gravity
 axes are scalars. Preserve per-world validity flags and mask invalid

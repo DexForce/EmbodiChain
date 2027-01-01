@@ -25,6 +25,9 @@ from tensordict import TensorDict
 from embodichain.learning.rl.utils import AlgorithmCfg, coerce_lr_scheduler_cfg
 from embodichain.utils import configclass
 from .common import (
+    _adapt_kl_learning_rate,
+    _clipped_surrogate_per_sample,
+    _diagonal_gaussian_kl,
     _resolve_training_input_spec,
     _training_transition_view,
     _update_observation_normalization,
@@ -89,20 +92,7 @@ def clipped_policy_loss(
     Returns:
         Scalar policy loss to minimize.
     """
-    if clip_coefficient < 0:
-        # Keep torch.clamp's previously supported inverted-bound behavior.
-        ratio = logratio.exp()
-        return -torch.minimum(
-            ratio * advantages,
-            ratio.clamp(1 - clip_coefficient, 1 + clip_coefficient) * advantages,
-        ).mean()
-    lower = math.log1p(-clip_coefficient) if clip_coefficient < 1 else -math.inf
-    bounded_log_ratio = torch.where(
-        advantages >= 0,
-        logratio.clamp_max(math.log1p(clip_coefficient)),
-        logratio.clamp_min(lower),
-    )
-    return -(bounded_log_ratio.exp() * advantages).mean()
+    return _clipped_surrogate_per_sample(logratio, advantages, clip_coefficient).mean()
 
 
 @configclass
@@ -426,33 +416,24 @@ class PPO(BaseAlgorithm[TensorDict]):
         for name in ("action_mean", "action_std"):
             if name not in batch.keys():
                 raise KeyError(f"adaptive PPO requires rollout field '{name}'")
-        old_mean = batch["action_mean"]
-        old_std = batch["action_std"].clamp_min(1e-8)
-        new_mean = eval_batch["action_mean"]
-        new_std = eval_batch["action_std"].clamp_min(1e-8)
-        kl = torch.sum(
-            torch.log(new_std / old_std)
-            + (old_std.square() + (old_mean - new_mean).square())
-            / (2.0 * new_std.square())
-            - 0.5,
-            dim=-1,
-        ).mean()
+        kl = _diagonal_gaussian_kl(
+            batch["action_mean"],
+            batch["action_std"],
+            eval_batch["action_mean"],
+            eval_batch["action_std"],
+        )
         if isinstance(self.policy, torch.nn.parallel.DistributedDataParallel):
             kl = kl.detach()
             torch.distributed.all_reduce(kl)
             kl.div_(torch.distributed.get_world_size())
         mean_kl = float(kl)
-        learning_rate = self.current_learning_rate()
-        if mean_kl > desired_kl * 2.0:
-            learning_rate = max(
-                self.cfg.minimum_learning_rate,
-                learning_rate / 1.5,
-            )
-        elif 0.0 < mean_kl < desired_kl * 0.5:
-            learning_rate = min(
-                self.cfg.maximum_learning_rate,
-                learning_rate * 1.5,
-            )
+        learning_rate = _adapt_kl_learning_rate(
+            self.current_learning_rate(),
+            mean_kl,
+            desired_kl,
+            min_lr=self.cfg.minimum_learning_rate,
+            max_lr=self.cfg.maximum_learning_rate,
+        )
         for param_group in self.optimizer.param_groups:
             param_group["lr"] = learning_rate
         return mean_kl

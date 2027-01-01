@@ -20,3 +20,45 @@ tasks:
     grad_tags: [early_termination, multi_point_contact]
     isaac_reference_id: Isaac-Velocity-Flat-UnitreeGo2
     notes: Official 18-DOF articulated quadruped velocity-tracking demonstration task referenced from embodichain.extensions.tasks.
+
+  diff_ant:
+    env_id: DiffAnt-v1
+    family: locomotion
+    track: dynamics
+    ownership: benchmark
+    config_dir: tasks/configs/locomotion/diff_ant
+    algorithms: [shac, apg, ppo]
+    primary_criterion:
+      name: forward_run_ant
+      kind: final_step
+      metric_key: success
+      threshold: 0.5
+      comparator: ">="
+      description: 8-DOF Ant runs forward stably without falling through the episode.
+    specialist_metrics: [progress, height]
+    supports_ood_corners: false
+    sim_prerequisites: [rigid_only]
+    grad_tags: [early_termination, multi_point_contact]
+    isaac_reference_id: Isaac-Ant-Direct
+    notes: 8-DOF planar quadruped running task ported from Isaac Lab v3.
+
+  diff_humanoid:
+    env_id: DiffHumanoid-v1
+    family: locomotion
+    track: dynamics
+    ownership: benchmark
+    config_dir: tasks/configs/locomotion/diff_humanoid
+    algorithms: [shac, apg, ppo]
+    primary_criterion:
+      name: forward_run_humanoid
+      kind: final_step
+      metric_key: success
+      threshold: 0.5
+      comparator: ">="
+      description: 21-DOF Humanoid runs forward stably without falling through the episode.
+    specialist_metrics: [progress, height]
+    supports_ood_corners: false
+    sim_prerequisites: [rigid_only]
+    grad_tags: [early_termination, multi_point_contact, high_dof]
+    isaac_reference_id: Isaac-Humanoid-Direct
+    notes: 21-DOF bipedal humanoid locomotion task ported from Isaac Lab v3.
