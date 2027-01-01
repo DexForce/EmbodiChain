@@ -79,11 +79,11 @@ def test_v2_shac_bng_and_hybrid_apg_wire_pr1493_and_pr1492_natively(
     tr_shac = diff_runner._trainer(rec_shac, args_shac.total_steps)
     assert type(tr_shac.bptt_strategy) is TruncatedBPTTStrategy
     assert tr_shac.algorithm.cfg.optimizer.name == "muon"
-    assert tr_shac.algorithm.cfg.optimizer.kwargs["muon_lr_mult"] == pytest.approx(4.0)
+    assert tr_shac.algorithm.cfg.optimizer.kwargs["muon_lr_mult"] == pytest.approx(5.0)
     assert tr_shac.algorithm.cfg.critic_optimizer.name == "adam"
     assert tr_shac.algorithm.cfg.input_whitening_interval == 10
-    assert tr_shac.algorithm.cfg.fo_desired_kl == pytest.approx(0.09)
-    assert tr_shac.algorithm.cfg.fo_kl_hard_limit == pytest.approx(0.25)
+    assert tr_shac.algorithm.cfg.fo_desired_kl == pytest.approx(0.25)
+    assert tr_shac.algorithm.cfg.fo_kl_hard_limit == pytest.approx(0.60)
     assert tr_shac.algorithm.cfg.target_critic_alpha == pytest.approx(0.2)
     assert tr_shac.algorithm.lr_scheduler is None
     assert "rng_state" in tr_shac.bptt_strategy._cuda_graph_runner._preserve_rng_keys

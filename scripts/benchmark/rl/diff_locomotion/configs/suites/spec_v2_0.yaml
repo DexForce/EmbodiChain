@@ -63,11 +63,11 @@ method_overrides:
     critic_optimizer: adam
     actor_lr: 0.002
     critic_lr: 0.005
-    muon_lr_mult: 4.0
+    muon_lr_mult: 5.0
     input_whitening_interval: 10
-    fo_desired_kl: 0.09
-    fo_desired_kl_final: 0.012
-    fo_kl_hard_limit: 0.25
+    fo_desired_kl: 0.25
+    fo_desired_kl_final: 0.025
+    fo_kl_hard_limit: 0.60
   shac_bng:
     horizon: 16
     target_critic_alpha: 0.2

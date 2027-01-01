@@ -356,11 +356,11 @@ def test_algorithm_and_suite_configs_resolve_faithfully() -> None:
     assert v2_shac["horizon"] == 16
     assert v2_shac["optimizer"] == "muon"
     assert v2_shac["critic_optimizer"] == "adam"
-    assert v2_shac["muon_lr_mult"] == 4.0
+    assert v2_shac["muon_lr_mult"] == 5.0
     assert v2_shac["input_whitening_interval"] == 10
-    assert v2_shac["fo_desired_kl"] == 0.09
-    assert v2_shac["fo_desired_kl_final"] == 0.012
-    assert v2_shac["fo_kl_hard_limit"] == 0.25
+    assert v2_shac["fo_desired_kl"] == 0.25
+    assert v2_shac["fo_desired_kl_final"] == 0.025
+    assert v2_shac["fo_kl_hard_limit"] == 0.60
     assert v2_shac["target_critic_alpha"] == 0.2
     assert v2_shac["output_gain"] == 0.01
     assert v2_shac["advance_rng"] is True
