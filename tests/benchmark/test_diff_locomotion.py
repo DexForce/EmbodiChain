@@ -777,3 +777,22 @@ def test_gait_validity_gates_reject_known_humanoid_hacks() -> None:
     assert out["eval_strict_success"] == 1.0
     assert abs(out["eval_gait_valid_rate"] - 0.2) < 1e-6
     assert abs(out["eval_gait_strict_success"] - 0.2) < 1e-6
+
+
+def test_g1_29dof_specs_enable_biped_antihacking_alignment() -> None:
+    """Verify G1 29-DoF flat and rough specs retain full biped gait anti-hacking terms."""
+    from scripts.benchmark.rl.diff_locomotion.envs.robots import (
+        G1_29DOF_FLAT_SPEC,
+        G1_29DOF_ROUGH_SPEC,
+    )
+
+    for spec in (G1_29DOF_FLAT_SPEC, G1_29DOF_ROUGH_SPEC):
+        assert spec.rewards.flat_orientation_l2 == -1.0
+        assert spec.rewards.base_height_l2 == -5.0
+        assert spec.rewards.base_height_target == 0.74
+        assert spec.dr.reset_vel_range == (0.0, 0.0)
+        assert spec.smooth_safe_root_z == 0.67
+        assert spec.smooth_safe_tilt_cos == 0.94
+        assert spec.smooth_v2_alive_bonus == 2.2
+        assert spec.smooth_biped_duty_sym_weight == -1.5
+        assert spec.smooth_biped_min_duty_weight == -1.5

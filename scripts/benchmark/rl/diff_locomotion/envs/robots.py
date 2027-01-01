@@ -108,7 +108,7 @@ def _rough(
 def _g1_rough(flat: LocoTaskSpec, *, nconmax: int, njmax: int) -> LocoTaskSpec:
     reward = replace(
         flat.rewards,
-        flat_orientation_l2=-0.5,
+        flat_orientation_l2=-1.0,
         feet_air_time_weight=0.25,
         track_ang_vel_z_weight=2.0,
     )
@@ -280,6 +280,8 @@ G1_29DOF_FLAT_SPEC = LocoTaskSpec(
         dof_acc_l2=-1.0e-7,
         dof_acc_joints=(".*_hip_.*", ".*_knee_joint"),
         action_rate_l2=-0.005,
+        base_height_l2=-5.0,
+        base_height_target=0.74,
         dof_pos_limits=-1.0,
         dof_pos_limits_joints=(".*_ankle_pitch_joint", ".*_ankle_roll_joint"),
         feet_air_time_weight=0.75,
@@ -291,10 +293,13 @@ G1_29DOF_FLAT_SPEC = LocoTaskSpec(
             (-0.1, (".*_hip_yaw_joint", ".*_hip_roll_joint")),
             (-0.1, (".*_shoulder_.*", ".*_elbow_.*", ".*_wrist_.*")),
             (-0.1, ("waist_.*",)),
+            (-0.15, (".*_ankle_.*",)),
+            (-0.08, (".*_knee_joint",)),
         ),
     ),
     dr=DRSpec(
         reset_joint_pos_scale=(1.0, 1.0),
+        reset_vel_range=(0.0, 0.0),
     ),
     vel_yaw_success_th=0.8,
     policy_hidden=(256, 128, 128),
@@ -303,6 +308,11 @@ G1_29DOF_FLAT_SPEC = LocoTaskSpec(
     smooth_foot_slide_weight=-0.20,
     smooth_foot_slide_gate_h=0.030,
     smooth_safe_barrier_weight=20.0,
+    smooth_safe_root_z=0.67,
+    smooth_safe_tilt_cos=0.94,
+    smooth_v2_alive_bonus=2.2,
+    smooth_biped_duty_sym_weight=-1.5,
+    smooth_biped_min_duty_weight=-1.5,
 )
 
 G1_29DOF_ROUGH_SPEC = _g1_rough(G1_29DOF_FLAT_SPEC, nconmax=64, njmax=256)
