@@ -17,6 +17,11 @@ Model-owned hand defaults and embodiment TCP binding are described in
 from ``embodichain.extensions.robots``; GraspKit consumes explicit physical descriptions
 and keeps sampling, collision and annotation policy separate.
 
+For articulated hands with independently closing fingers, follow
+:doc:`/tutorial/dexterous_grasp_generator`. The generator pairs each TCP pose
+with a named joint vector. The tutorial tests each pair in simulation by
+lifting, disturbing and holding the object.
+
 Processing Pipeline
 -------------------
 

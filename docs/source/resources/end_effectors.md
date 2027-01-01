@@ -93,7 +93,8 @@ six active joints and retains the four source mimic followers. Its native
 model specification is also consumed by W1, whose installation calibration and
 existing configuration interface remain W1-owned. See {ref}`Revo 1 <robot-brainco-revo-1>`
 for variants, commands and physical defaults, and {ref}`W1 <robot-dexforce-w1>` for the
-host assembly.
+host assembly. The [dexterous grasp tutorial](../tutorial/dexterous_grasp_generator.rst)
+uses the standalone right hand with its model-specific contact calibration.
 
 The following hands are also available as standalone robot presets. The
 LEAP and Shadow presets share [task archives](task/manipulation/dexterous.md)

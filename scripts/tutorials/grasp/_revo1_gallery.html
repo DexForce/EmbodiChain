@@ -1,0 +1,157 @@
+<!--
+Copyright (c) 2021-2026 DexForce Technology Co., Ltd.
+
+Licensed under the Apache License, Version 2.0 (the "License");
+you may not use this file except in compliance with the License.
+You may obtain a copy of the License at
+
+    http://www.apache.org/licenses/LICENSE-2.0
+
+Unless required by applicable law or agreed to in writing, software
+distributed under the License is distributed on an "AS IS" BASIS,
+WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+See the License for the specific language governing permissions and
+limitations under the License.
+-->
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Revo1 grasp gallery · EmbodiChain</title>
+<style>
+* { box-sizing: border-box }
+body { margin: 0; background: #eff3f5; color: #142837; font: 16px/1.5 system-ui, sans-serif }
+main { max-width: 1500px; margin: auto; padding: 4vh 4vw }
+header, nav, footer, section { display: flex; align-items: center; flex-wrap: wrap; gap: 10px }
+header, footer { justify-content: space-between }
+h1 { font-size: clamp(24px, 4vw, 34px); letter-spacing: -.04em; margin: 3px 0 16px }
+h2 { margin: 0; font-size: 21px; letter-spacing: -.02em }
+small, p { color: #536977; font-size: 14px }
+strong { color: #086851; font-size: 12px; letter-spacing: .13em }
+button, article { background: white; border-radius: 12px; border: 1px solid #d2dde3 }
+button { color: inherit; font: inherit; cursor: pointer; padding: 8px 16px }
+button:hover { border-color: #008766 }
+button[aria-pressed=true] { background: #153447; color: white }
+button:disabled { opacity: .5; cursor: default }
+nav button { text-transform: capitalize }
+article { margin: 18px 0; overflow: hidden; display: grid; grid-template-columns: minmax(0,1fr) minmax(304px,26%) }
+video { display: block; width: 100%; height: 100%; aspect-ratio: auto 16/9; object-fit: contain; background: #132637 }
+aside { padding: 22px; min-width: 0 }
+#poses { display: grid; gap: 8px; max-height: 298px; overflow: auto }
+#title { text-transform: capitalize; overflow-wrap: anywhere }
+#poses button { display: flex; justify-content: space-between; align-items: center; border-radius: 8px }
+#poses span { font-variant-numeric: tabular-nums; font-size: 14px }
+#status { font-weight: 600; margin: 20px 0 4px; color: #07664d }
+#status.failed { color: #a33c22 }
+#detail { margin-top: 4px; overflow-wrap: anywhere }
+summary, label, input { cursor: pointer }
+pre { font: 13px/1.55 monospace; overflow-x: auto; margin-bottom: 0 }
+input { accent-color: #07664d }
+@media(max-width:980px) {
+  article { grid-template-columns: 1fr }
+  video { height: auto }
+  aside { padding: 16px }
+  #poses { grid-template-columns: repeat(auto-fit, minmax(115px,1fr)) }
+  #poses button { flex-wrap: wrap; gap: 4px; padding: 8px }
+}
+</style>
+<main>
+  <header><strong>EMBODICHAIN &nbsp; / &nbsp; GRASPKIT</strong><small>UR10 &nbsp;·&nbsp; Revo1 right hand</small></header>
+  <h1>Grasp gallery</h1>
+  <nav id="objects" aria-label="Object"></nav>
+  <article>
+    <video id="player" controls muted playsinline aria-label="Simulated pickup"></video>
+    <aside>
+      <h2 id="title"></h2>
+      <p id="count"></p>
+      <div id="poses" aria-label="Grasp candidate and lift height"></div>
+      <div id="status" aria-live="polite"></div>
+      <p id="detail"></p>
+      <details id="commands">
+        <summary>Palm pose and joint targets</summary>
+        <pre id="values"></pre>
+      </details>
+    </aside>
+  </article>
+  <footer>
+    <section>
+      <button id="prev" aria-label="Previous video">← Previous</button>
+      <button id="next" aria-label="Next video">Next →</button>
+      <small id="position"></small>
+    </section>
+    <label><input id="auto" type="checkbox" checked> Play all on repeat</label>
+  </footer>
+</main>
+<script>
+const objects = /* GALLERY_DATA */;
+const el = id => document.getElementById(id);
+const player = el('player');
+const playlist = objects.flatMap(obj => obj.clips.filter(clip => clip.video));
+let current;
+function button(text, action) {
+  const b = document.createElement('button');
+  b.textContent = text;
+  b.onclick = action;
+  return b;
+}
+if (objects.length > 1) {
+  objects.forEach(obj => el('objects').append(button(obj.name, () => select(obj, obj.clips[0]))));
+}
+function select(obj, clip) {
+  current = clip;
+  Array.from(el('objects').children).forEach((b, i) => b.setAttribute('aria-pressed', objects[i] === obj));
+  el('title').textContent = obj.name;
+  el('count').textContent = obj.clips.length + ' shown · ' + obj.total + ' hand-validated';
+  el('poses').replaceChildren();
+  for (const pose of obj.clips) {
+    const b = button('#' + pose.id, () => select(obj, pose));
+    const lift = document.createElement('span');
+    lift.textContent = !pose.video ? 'No clip' : !pose.success ? 'Failed' : pose.lift.toFixed(1) + ' mm';
+    b.append(lift);
+    b.setAttribute('aria-pressed', clip === pose);
+    el('poses').append(b);
+  }
+  const selected = el('poses').querySelector('[aria-pressed=true]');
+  if (selected) {
+    const list = el('poses');
+    list.scrollTop = selected.offsetTop - list.offsetTop - (list.clientHeight - selected.offsetHeight) / 2;
+  }
+  el('commands').hidden = !clip;
+  el('status').classList.toggle('failed', !clip?.success);
+  el('status').textContent = !clip ? 'No verified poses' : !clip.video ? 'Recording unavailable' :
+      clip.success ? 'Lift and hold passed' : 'Pickup failed';
+  el('detail').textContent = clip?.reason || (clip?.success && clip.video ?
+      'Lift height in mm. The 1.2 s hold is checked after recording.' : 'See the run log for details.');
+  el('position').textContent = clip?.video ? (playlist.indexOf(clip) + 1) + ' / ' + playlist.length : '';
+  if (clip) {
+    const format = n => n.toFixed(3).padStart(6);
+    el('values').textContent = 'object_from_palm (m)\n' +
+        clip.palm.map(row => row.map(format).join(' ')).join('\n') + '\n\ntarget_qpos (rad)\n' +
+        obj.joints.map((name, i) => name.replace(/^RIGHT_HAND_/, '').padEnd(12) + format(clip.qpos[i])).join('\n');
+  }
+  if (clip?.video) {
+    player.src = 'data:video/mp4;base64,' + clip.video;
+    player.currentTime = 1 / 50; // The renderer initializes its close-up after the first frame.
+    player.play().catch(() => {}); // Native controls remain usable if autoplay is disabled.
+  } else {
+    player.removeAttribute('src');
+    player.load();
+  }
+}
+function step(delta) {
+  const index = current?.video ? playlist.indexOf(current) : (delta > 0 ? -1 : 0);
+  const clip = playlist[(index + delta + playlist.length) % playlist.length];
+  select(objects.find(obj => obj.clips.includes(clip)), clip);
+}
+el('next').onclick = () => step(1);
+el('prev').onclick = () => step(-1);
+player.onended = () => { if (el('auto').checked) step(1); };
+player.onerror = () => { el('detail').textContent = 'This browser could not play the MP4 recording.'; };
+document.onkeydown = event => {
+  if (event.target === player || event.altKey || event.metaKey || event.ctrlKey) return;
+  if (event.key === 'ArrowRight') step(1);
+  if (event.key === 'ArrowLeft') step(-1);
+};
+step(1);
+</script>
+</html>

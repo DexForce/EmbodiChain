@@ -10,6 +10,7 @@ are new to joint targets and inverse kinematics.
 
    Compose Atomic Skills <../atomic_skills>
    Check workspace and grasp feasibility <../robot_workspace>
+   Generate dexterous grasps with Revo1 <../dexterous_grasp_generator>
 
 * Try antipodal annotation with ``scripts/tutorials/grasp/grasp_generator.py``.
 * Compare solutions with ``scripts/tutorials/sim/ik_manipulability_selection.py``.

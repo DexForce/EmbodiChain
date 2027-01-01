@@ -184,11 +184,14 @@ if TYPE_CHECKING:
 
 def _tutorial_physics_cfg(
     backend: Literal["default", "newton"],
+    *,
+    gripper: str | None = None,
 ) -> PhysicsBackendCfg:
     """Build the shared physics configuration for atomic-skill tutorials.
 
     DexUni owns collision detection. Rigid-only scenes let the solver resolve
     ownership from the scene unless a sample provides an explicit selector.
+    Revo1 uses the same two-way contact response for validation and playback.
     """
     physics_cfg = physics_cfg_for_backend(backend)
     if isinstance(physics_cfg, NewtonPhysicsCfg):
@@ -211,6 +214,17 @@ def _tutorial_physics_cfg(
                 "enable_multiccd": True,
             },
         }
+        if gripper == "revo1":
+            # Carry tangential contact history across steps during a held grasp.
+            physics_cfg.solver_cfg.update(
+                coupling="two_way",
+                vbd_options={
+                    "rigid_contact_history": True,
+                    "rigid_avbd_contact_alpha": 0.5,
+                    "friction_epsilon": 1e-4,
+                },
+                collision_options={"contact_matching": "latest"},
+            )
     return physics_cfg
 
 
@@ -247,7 +261,9 @@ def create_tutorial_simulation(
             "--auto_play records video and requires a renderer. "
             "Use --headless without --auto_play for playback with --renderer no-render."
         )
-    physics_cfg = _tutorial_physics_cfg(getattr(args, "physics", "newton"))
+    physics_cfg = _tutorial_physics_cfg(
+        getattr(args, "physics", "newton"), gripper=getattr(args, "gripper", None)
+    )
     if isinstance(physics_cfg, DefaultPhysicsCfg) and default_num_substeps is not None:
         physics_cfg.num_substeps = default_num_substeps
     elif getattr(args, "gripper", None) == "so101":

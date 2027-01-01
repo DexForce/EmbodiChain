@@ -196,6 +196,40 @@ def test_recording_cadence_retains_the_complete_long_replay_within_its_budget() 
     expected_bytes = (int(duration * fps) + 2) * RECORD_WIDTH * RECORD_HEIGHT * 3
     assert expected_bytes <= AUTO_PLAY_RECORD_MAX_MEMORY * 1024 * 1024
     assert _recording_fps(10.0) == AUTO_PLAY_RECORD_FPS
+    assert _recording_fps(10.0, 50) == 50
+    assert _recording_fps(duration, 50) == fps
+
+
+def test_record_size_controls_camera_and_budget_but_preserves_viewer() -> None:
+    from examples.sim.atomic_skill.__main__ import _create_parser, _resolve_sample
+    from examples.sim.atomic_skill.support import replay_trajectory
+
+    cli = _create_parser().parse_args(
+        ["--skill", "pickup", "--save-video", "--record-size", "2048", "1152"]
+    )
+    args = _scene_args(_resolve_sample(cli))
+    sim = Mock(is_newton_backend=False)
+    sim.sim_config = SimpleNamespace(width=1600, height=900, physics_dt=1.0)
+
+    def start_recording(**kwargs):
+        assert (sim.sim_config.width, sim.sim_config.height) == (2048, 1152)
+        # Each RGB frame uses 6.75 MiB. A 2 GiB buffer fits 30 fps for 10 s.
+        assert kwargs["fps"] == 30
+        return True
+
+    sim.start_window_record.side_effect = start_recording
+    replay_trajectory(
+        sim,
+        Mock(),
+        torch.zeros(1, 2, 1),
+        args,
+        video_prefix="pickup",
+        trajectory_sim_steps=10,
+        hold_steps=0,
+        record_fps=50,
+    )
+    sim.start_window_record.assert_called_once()
+    assert (sim.sim_config.width, sim.sim_config.height) == (1600, 900)
 
 
 def test_long_standalone_playback_does_not_validate_an_unused_recording_budget() -> (

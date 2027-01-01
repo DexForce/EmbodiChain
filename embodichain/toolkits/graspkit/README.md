@@ -292,3 +292,28 @@ the execution host's responsibility.
 `box_region.project_box_side_grasp()` projects input anchors onto declared
 opposed box-Y faces and chooses the nearest jaw-symmetric orientation. It does
 not establish physical grasp success or read a hidden reference trajectory.
+
+## Dexterous hands
+
+Use `embodichain.toolkits.graspkit.dex_grasp.DexterousGraspPoseGenerator` with
+an explicit URDF and `DexterousHandCfg`. Explicit preshapes give starting
+positions, signed stroke and optional palm offsets. For automatic preshapes
+specify a bounded, non-closing `sample_joint`, a `sample_count` and the signed
+strokes. Moving joints start at their open limits. FK rejects self-collisions
+and can estimate a second alignment from opposing finger pads. Revo1 samples
+eight thumb-base angles by default. Set `side_axis` and
+`include_top_down=True` to split the proposal budget across side and top
+approaches. Pass world directions shaped `(B, K, 3)` or `(1, K, 3)` to try
+each direction on the same pair instead. Set `approach_direction_samples` and
+`approach_deviation_angle` (radians) to pivot the palm around the pair axis.
+Use `pregrasp_clearance_m` for an open-hand gap throughout the approach.
+The solver expands mimic joints and checks the original collision
+surfaces. An empty `required_tip_groups` requires all tips. Otherwise one
+tip per group must reach the target. Unreached fingers remain open. Candidate IDs bind the TCP,
+contact posture and contact witnesses through ranking and deduplication.
+
+Use `object_from_tcp` and the same row's pregrasp, contact and preloaded
+commands for physical testing. The [Revo1 tutorial](../../../scripts/tutorials/grasp/dexterous_grasp_generator.py)
+runs the complete lift, disturbance and hold trial. The
+[usage guide](../../../docs/source/tutorial/dexterous_grasp_generator.rst)
+covers calibration, output frames, replay and failure diagnostics.

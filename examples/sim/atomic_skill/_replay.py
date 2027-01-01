@@ -40,9 +40,8 @@ from ._defaults import (
     DEFAULT_AUTO_PLAY_LOOK_AT,
     DEFAULT_AXIS_LEN,
     DEFAULT_AXIS_SIZE,
+    DEFAULT_RECORD_SIZE,
     NEWTON_NATIVE_CONTACT_SETTLE_DURATION,
-    RECORD_HEIGHT,
-    RECORD_WIDTH,
 )
 
 
@@ -60,6 +59,7 @@ def replay_trajectory(
     on_trajectory_step: Callable[[int, int], None] | None = None,
     look_at: tuple[Sequence[float], Sequence[float], Sequence[float]] | None = None,
     record: bool = True,
+    record_fps: int = AUTO_PLAY_RECORD_FPS,
     compiled: CompiledTrajectory | None = None,
 ) -> None:
     """Replay a trajectory, optionally record it, and hold its final pose.
@@ -80,6 +80,7 @@ def replay_trajectory(
         on_trajectory_step: Optional callback run after each trajectory update.
         look_at: Optional recorder camera pose for auto-play videos.
         record: Whether to start auto-play recording for this replay.
+        record_fps: Requested video cadence, capped by the recorder memory budget.
         compiled: Already transformed Atomic compilation owned by the sample
             host. Standalone example calls may omit it.
     """
@@ -145,8 +146,9 @@ def replay_trajectory(
         last = positions.shape[1] - 1
         holds[last] = holds.get(last, 0.0) + hold_steps * hold_sim_steps * physics_dt
     duration = float(dt.max(dim=0).values.sum()) + sum(holds.values())
+    record_size = getattr(args, "record_size", DEFAULT_RECORD_SIZE)
     video_fps = (
-        _recording_fps(duration)
+        _recording_fps(duration, record_fps, record_size)
         if record and getattr(args, "auto_play", False)
         else AUTO_PLAY_RECORD_FPS
     )
@@ -169,6 +171,7 @@ def replay_trajectory(
                 args,
                 video_prefix=video_prefix,
                 fps=video_fps,
+                size=record_size,
                 look_at=DEFAULT_AUTO_PLAY_LOOK_AT if look_at is None else look_at,
             )
         executed = play_joint_trajectory(
@@ -289,15 +292,21 @@ def should_wait_for_tutorial_input(args: argparse.Namespace) -> bool:
     return not (getattr(args, "auto_play", False) or _uses_noninteractive_display(args))
 
 
-def _recording_fps(duration: float) -> int:
+def _recording_fps(
+    duration: float,
+    requested: int = AUTO_PLAY_RECORD_FPS,
+    size: tuple[int, int] = DEFAULT_RECORD_SIZE,
+) -> int:
     """Fit the complete known-duration replay in the existing RGB frame budget."""
+    if type(requested) is not int or requested < 1:
+        raise ValueError("record_fps must be a positive integer")
     if not math.isfinite(duration) or duration < 0:
         raise ValueError("recording duration must be finite and nonnegative")
+    width, height = size
     frame_capacity = (
-        AUTO_PLAY_RECORD_MAX_MEMORY * 1024 * 1024 // (RECORD_WIDTH * RECORD_HEIGHT * 3)
-        - 2
+        AUTO_PLAY_RECORD_MAX_MEMORY * 1024 * 1024 // (width * height * 3) - 2
     )
-    fps = min(AUTO_PLAY_RECORD_FPS, int(frame_capacity / max(duration, 1.0)))
+    fps = min(requested, int(frame_capacity / max(duration, 1.0)))
     if fps < 1:
         raise ValueError(
             "replay exceeds the recording memory budget even at one frame per second"
@@ -316,6 +325,7 @@ def start_auto_play_recording(
     ] = DEFAULT_AUTO_PLAY_LOOK_AT,
     *,
     fps: int = AUTO_PLAY_RECORD_FPS,
+    size: tuple[int, int] = DEFAULT_RECORD_SIZE,
 ) -> bool:
     """Start recording for ``--auto_play`` tutorial runs.
 
@@ -325,6 +335,7 @@ def start_auto_play_recording(
         video_prefix: Default output filename prefix.
         look_at: Eye, target and up vectors for the recording camera.
         fps: Positive output cadence chosen to fit the complete replay.
+        size: Recording camera width and height in pixels.
 
     Returns:
         Whether a recorder was started.
@@ -354,8 +365,7 @@ def start_auto_play_recording(
     original_width = sim.sim_config.width
     original_height = sim.sim_config.height
     try:
-        sim.sim_config.width = RECORD_WIDTH
-        sim.sim_config.height = RECORD_HEIGHT
+        sim.sim_config.width, sim.sim_config.height = size
         if not sim.start_window_record(
             save_path=getattr(args, "auto_play_video_path", None),
             fps=fps,

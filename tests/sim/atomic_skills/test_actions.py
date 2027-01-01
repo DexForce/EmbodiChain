@@ -2604,6 +2604,99 @@ def test_pick_holds_fully_closed_before_lifting_when_configured() -> None:
     )
 
 
+@pytest.mark.parametrize("fixed", [False, True])
+def test_pick_preload_preserves_batched_contact_and_hold_commands(fixed: bool) -> None:
+    opened = torch.tensor([[0.1, 0.2], [0.4, 0.3]])
+    contact = torch.tensor([[0.3, 0.6], [0.8, 0.2]])
+    target = torch.tensor([[0.4, 0.6], [0.9, 0.1]])
+    profile = ControlPartCommandProfile.joint_positions(
+        open=opened, contact=contact, grasp=target
+    )
+    action = _bind_action(_motion_generator(), PickUp(), {"hand": profile})
+    poses = torch.eye(4).repeat(NUM_ENVS, 1, 1)
+    poses[:, 0, 3] = torch.tensor([0.02, -0.05])
+    goal = GraspGoal(
+        semantics=_semantics(entity_id="target"),
+        object_pose=poses if fixed else torch.eye(4),
+        grasp_xpos=None if fixed else poses,
+    )
+    invocation = replace(
+        _invocation(action, goal, sample_count=80),
+        skill_options=PickUpOptions(
+            # Explicit goals take precedence over fixed transforms. A rotation
+            # for explicit grasps has no effect on the fixed source either.
+            fixed_object_to_eef=torch.eye(4),
+            prefer_least_joint_motion=not fixed,
+            rotate_upright=math.pi / 2 if fixed else None,
+            hand_interp_steps=40,
+            preload_steps=8,
+            grasp_settle_steps=3,
+        ),
+    )
+    context = _context()
+    plan = _plan_action(action, invocation, context)
+    assert plan.plan_success.all()
+    close = plan.segment("close")
+    assert close.stop - close.start == 43
+    positions = _joint_command_positions(plan, "hand")[:, close.start :]
+    # The quintic reaches 53/512 of the travel at one quarter of each ramp.
+    torch.testing.assert_close(
+        positions[:, 7], opened + (contact - opened) * (53 / 512)
+    )
+    torch.testing.assert_close(positions[:, 31], contact)
+    torch.testing.assert_close(
+        positions[:, 33], contact + (target - contact) * (53 / 512)
+    )
+    torch.testing.assert_close(
+        positions[:, 39:], target[:, None].expand_as(positions[:, 39:])
+    )
+    held = plan.expected_effects.apply(context.task, plan.plan_success).get_held_object(
+        "arm"
+    )
+    assert held.grasp_joint_ids == tuple(range(ARM_DOF, ROBOT_DOF))
+    torch.testing.assert_close(held.grasp_qpos, target)
+    torch.testing.assert_close(held.grasp_xpos, poses)
+    conflict = replace(
+        invocation.skill_options,
+        prefer_least_joint_motion=fixed,
+        rotate_upright=None if fixed else math.pi / 2,
+    )
+    with pytest.raises(
+        ValueError, match="prefer_least_joint_motion" if fixed else "rotate_upright"
+    ):
+        _plan_action(action, replace(invocation, skill_options=conflict), context)
+
+
+def test_pick_preload_requires_a_native_rigid_grasp_with_contact_command() -> None:
+    from embodichain.lab.sim.atomic_skills import ContactGraspGoal, ContactPickUpGoal
+    from embodichain.lab.sim.atomic_skills.primitives.contact import ContactPhase
+
+    for invalid in (-1, True, 5):
+        with pytest.raises(ValueError, match="preload_steps"):
+            PickUpOptions(hand_interp_steps=5, preload_steps=invalid)
+    with pytest.raises(ValueError, match="hand_interp_steps"):
+        PickUpOptions(hand_interp_steps=5.5, preload_steps=1)
+    with pytest.raises(ValueError, match="preload_steps"):
+        AxisAlignOptions(preload_steps=1)
+    action = _bind_action(_motion_generator(), PickUp())
+    goal = GraspGoal(_semantics(entity_id="target"), object_pose=torch.eye(4))
+    invocation = replace(
+        _invocation(action, goal), skill_options=PickUpOptions(preload_steps=1)
+    )
+    for incompatible in (
+        goal,
+        ContactGraspGoal(torch.eye(4)),
+        ContactPickUpGoal("observed", (ContactPhase("grasp", "target"),)),
+    ):
+        with pytest.raises(ValueError, match="explicit or fixed rigid grasp"):
+            _plan_action(action, replace(invocation, goal=incompatible), _context())
+    explicit = replace(invocation, goal=replace(goal, grasp_xpos=torch.eye(4)))
+    with pytest.raises(ValueError, match="'contact' command"):
+        _plan_action(action, explicit, _context())
+    with pytest.raises(ValueError, match="external nominal motion"):
+        action.plan(action.resolve_request(explicit), _context(), nominal_source=Mock())
+
+
 @pytest.mark.parametrize("contact", [False, True])
 def test_pick_combined_motion_gen_preserves_backend_samples_before_split(
     contact,

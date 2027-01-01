@@ -109,7 +109,11 @@ def create_tutorial_argument_parser(
         "--robot",
         choices=robot_choices,
         default=default_robot,
-        help="Robot construction to use (default: %(default)s).",
+        help=(
+            "Robot construction to use (default: %(default)s)."
+            if default_robot is not None
+            else "Override the example's robot selection."
+        ),
     )
     parser.add_argument(
         "--planner",
