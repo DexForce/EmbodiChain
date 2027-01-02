@@ -40,6 +40,36 @@ embodichain benchmark model-based-rl audit-grad --suite dynamics_standard
 embodichain benchmark model-based-rl bench-perf --suite dynamics_standard
 ```
 
+## Checkpoint validation and optional early stopping
+
+Built-in suites train to the full budget. For comparable learning curves, set
+the same validation cadence and episode count for each method.
+
+```bash
+# Full curve, including any drop after a first pass.
+embodichain benchmark model-based-rl run --suite dynamics_standard --tasks diff_cartpole --methods ppo shac --curve-every-updates 5 --output outputs/full
+
+# Stop on the first validation pass.
+embodichain benchmark model-based-rl run --suite dynamics_standard --tasks diff_cartpole --methods ppo shac --curve-every-updates 5 --early-stop --output outputs/qualification
+```
+
+- `--curve-every-updates N` replaces in-process evaluation with a separate
+  evaluator at every Nth update and the final save, including a partial interval.
+  Without this option fixed-budget runs retain their agent's evaluation settings.
+- `--early-stop` selects `val_threshold_stop`. Without an explicit interval it
+  checks every 10 updates. `--no-early-stop` forces `fixed_budget` even for a
+  custom threshold suite. The first score at or above `success_threshold`
+  qualifies. The sustained-pass statistic remains a separate measurement.
+- Each validation uses `val_seed`. Training waits for the evaluator on the same
+  device. Allow memory for both processes. The final held-out evaluation uses
+  `eval_seed` and never participates in selection. By default it tests the last
+  checkpoint. `--checkpoint-selection best` uses the highest validation success
+  rate with the earliest tie. Isolated runs retain the latest and best checkpoints.
+- Per-run `eval_history` records actual training transitions and elapsed training
+  seconds (including saves). Isolated validation time is reported separately
+  as `validation_time_s`. The report records `stop_reason` and the actual sample
+  count. Evaluation errors fail the run instead of counting as zero success.
+
 ## Extending With New Tasks
 
 1. Place new benchmark-only `DifferentiableEnv` tasks under `tasks/<family>/<task>.py` and their configs/URDFs under `tasks/configs/<family>/<task>/` (with `gym_config: ../env.yaml` in every agent recipe).

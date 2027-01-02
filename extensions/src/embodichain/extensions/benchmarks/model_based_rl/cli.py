@@ -103,6 +103,17 @@ def build_parser() -> argparse.ArgumentParser:
         action="store_true",
         help="Skip training and re-evaluate existing runs under --output.",
     )
+    run_p.add_argument(
+        "--curve-every-updates",
+        type=int,
+        help="Run isolated validation every N updates and at the final checkpoint.",
+    )
+    run_p.add_argument(
+        "--early-stop",
+        action=argparse.BooleanOptionalAction,
+        default=None,
+        help="Stop at the first validation pass. Built-in suites default to full budget.",
+    )
     run_p.add_argument("--resume", action="store_true")
     run_p.add_argument("--save-traces", action="store_true")
     run_p.add_argument(
@@ -231,6 +242,8 @@ def main(argv: Sequence[str] | None = None) -> int:
             eval_episodes_override=args.eval_episodes,
             eval_envs=args.eval_envs,
             checkpoint_selection=args.checkpoint_selection,
+            curve_every_updates=args.curve_every_updates,
+            early_stop=args.early_stop,
             eval_only=args.eval_only,
             resume=args.resume,
             save_traces=args.save_traces,

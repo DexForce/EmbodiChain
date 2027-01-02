@@ -1032,3 +1032,101 @@ def test_rliable_statistics_hacking_gap_speedup_and_dof_scaling() -> None:
     md = format_markdown_report(aggs, rliable_summary=rl_sum)
     assert "Statistical Summary (rliable" in md
     assert "Scaling by Action Dimension (DoF)" in md
+
+
+@pytest.mark.parametrize(
+    "stop,expected", [(None, [16, 32, 48]), (True, [16, 32]), (False, [16, 32, 48])]
+)
+def test_isolated_validation_and_optional_stop(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    stop: bool | None,
+    expected: list[int],
+) -> None:
+    from embodichain.extensions.benchmarks.model_based_rl import runner
+    from embodichain.extensions.benchmarks.model_based_rl.contracts import SuiteSpec
+
+    suite = SuiteSpec(
+        suite_id="curves",
+        tier="smoke",
+        track="dynamics",
+        tasks=("diff_cartpole",),
+        methods=("shac",),
+        selection_protocol="val_threshold_stop" if stop is False else "fixed_budget",
+        eval_episodes=10,
+        val_seed=2731,
+        eval_seed=777,
+        success_threshold=0.8,
+    )
+    seeds = []
+
+    def worker(flag: str, path: Path) -> None:
+        spec = json.loads(path.read_text())
+        dest = Path(spec["result_path"])
+        if flag == "--_train-worker":
+            assert spec["curve_every_updates"] == 2
+            folder = dest.parent / "run" / "checkpoints"
+            folder.mkdir(parents=True)
+            validate = runner._CheckpointValidation(spec, Path(spec["agent_yaml"]), 0.0)
+            for step in (16, 32, 48):
+                checkpoint = folder / f"{step}.pt"
+                checkpoint.touch()
+                if validate(checkpoint, step):
+                    break
+            assert validate.best and validate.best.stem == "32"
+            assert {p.stem for p in folder.iterdir()} == {"32", str(expected[-1])}
+            data = dict(
+                selection_protocol=spec["selection_protocol"],
+                curve_every_updates=2,
+                checkpoint_path=str(checkpoint),
+                best_checkpoint_path=str(validate.best),
+                eval_history=validate.history,
+                total_steps=step,
+            )
+        else:
+            assert flag == "--_eval-worker"
+            seeds.append(spec["eval_seed"])
+            checkpoint = Path(spec["checkpoint_path"])
+            assert spec["eval_episodes"] == 10
+            score = {16: 0.2, 32: 0.8, 48: 0.4}[int(checkpoint.stem)]
+            if seeds[-1] == 777:
+                assert int(checkpoint.stem) == expected[-1]
+                score = 0.3
+            data = {"nominal": {"eval/success_rate": score}}
+        dest.write_text(json.dumps(data))
+
+    monkeypatch.setattr(runner, "_run_subprocess", worker)
+    report = runner.run_benchmark_suite(
+        suite, output_dir=tmp_path, curve_every_updates=2, early_stop=stop
+    )
+    record = report.runs[0]
+    assert record["status"] == "completed", record.get("error")
+    assert record["primary_success_rate"] == 0.3
+    assert [p["step"] for p in record["eval_history"]] == expected
+    assert record["total_steps"] == expected[-1]
+    assert seeds == [2731] * len(expected) + [777]
+    assert record["efficiency"]["steps_to_threshold_first_hit"] == 32
+    assert suite.selection_protocol == (
+        "val_threshold_stop" if stop is False else "fixed_budget"
+    )
+
+
+def test_curve_options_validate_inputs_and_keep_validation_independent(
+    tmp_path: Path,
+) -> None:
+    from embodichain.extensions.benchmarks.model_based_rl import run_benchmark_suite
+    from embodichain.extensions.benchmarks.model_based_rl.cli import build_parser
+
+    parser = build_parser()
+    assert parser.parse_args(["run", "--curve-every-updates", "2"]).early_stop is None
+    assert parser.parse_args(["run", "--early-stop"]).early_stop is True
+    assert parser.parse_args(["run", "--no-early-stop"]).early_stop is False
+    suite = load_suite("dynamics_smoke")
+    with pytest.raises(ValueError, match="positive"):
+        run_benchmark_suite(suite, output_dir=tmp_path, curve_every_updates=0)
+    with pytest.raises(ValueError, match="separate"):
+        run_benchmark_suite(
+            suite.replace(val_seed=suite.eval_seed),
+            output_dir=tmp_path,
+            early_stop=True,
+        )
