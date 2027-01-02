@@ -388,3 +388,145 @@ python examples/sim/gaussian_scenes.py --scene garden
 - **API Reference**: {doc}`/api_reference/embodichain/embodichain.lab.sim.cfg`
   (`GaussianRenderCfg`, `GaussianSplatCfg`, `VisualElementCfg`, `RenderCfg`) and
   {doc}`/api_reference/public_api` (`embodichain.lab.sim.diff.gaussian_capture`).
+
+## GS-World: observe, fit, then explicitly apply
+
+The engine-independent 4-layer contracts (`WorldState`, `RigidBodyState`,
+`ArticulationState`, `DeformableEntityState`, `LightState`, `CameraViews`,
+`RenderOptions`, `RenderCapabilities`, `RenderImages`, `DifferentiableDenoiser`,
+`MeshRenderState`, `HybridRenderState`), multi-modal scene bundle schemas,
+numerical Gaussian geometry kernels, point-table builder, and pose-fitting
+algorithms live in the shared
+[`gs-world-core`](https://github.com/gs-world/gs-world-core) package
+(`import gs_world`), which EmbodiChain depends on and re-exports lazily under
+`embodichain.lab.gs_world` alongside its DexSim-backed adapters. Importing the
+public contracts does not construct a World or load `dexsim` or `torch`. Motion
+and Physics advance state explicitly; rendering and pose fitting do not advance
+physics.
+
+After `sim.prepare()`, select managed physics-free visual roots with
+`GaussianTarget(object_uid, env_id)` and call
+`sim.create_gaussian_renderer(targets, state_mode="live")`. Supply
+`StateFrame[GaussianRenderState]` and `GaussianViews`; every camera row carries
+its environment, calibration, clipping distances and optional view ID.
+`views.select(indices)` preserves interleaved and duplicate rows and their
+parameter gradients. Root matrices are world-space; environment placement must
+be applied exactly once. `GaussianRigidBinding` validates fixed rigid mounts
+and incoming body poses while preserving autograd gradients.
+
+A live adapter observes published instance state. `renderer.snapshot()` asks the
+manager to finish staged visual publication, then freezes poses, visibility and
+appearance baselines while sharing scene-owned geometry. Keep the scene alive.
+Closure, replacement, topology changes or incompatible element-offset changes
+invalidate bindings. Binding-time initial poses remain initial poses; use an
+explicit state frame for current or predicted poses. Returned image tensors and
+retained snapshots have separate lifetimes from subsequent captures.
+
+`SceneToPointConverter(renderer)` snapshots its instance baseline, qualifies
+flat-PLY leaf geometry against DexSim native leaf buffers (no LOD parents, SH0
+only, positive uniform fixed scale), and delegates caching, per-attribute
+parameter sharing, and single (`to_points`) or dense batched
+(`to_batched_points`) placement to `gs_world.PointTableBuilder`. Conversion
+retains point order, per-environment row ranges and asset/object/element
+provenance while preserving supplied pose, scale and appearance gradients. Base
+parameters are independent per visual by default; explicit per-attribute sharing
+groups use the first visual's parameter tensor. Supplied per-frame color and
+opacity gains multiply the frozen instance gains, matching Scene capture and
+preserving their gradients. Conversion freezes the combined object and element
+visibility per environment, so hidden contributors retain zero opacity even if
+the live object is subsequently shown again.
+
+Point tables (`GaussianPointState` or dense `BatchedGaussianPointState`) can be
+rendered with either point backend discovered via `gs_world.renderers`:
+
+- **DexSim backend (`dexsim`)**: `TensorGaussianRenderer(world, budget_bytes=...)`
+  (or `create_point_renderer("dexsim", world=...)`) borrows the supplied World
+  and owns one Gaussian Session. Use it as a context manager, and keep the World
+  and inputs alive through the final backward call, including after Session
+  close. Native Session storage counters and its budget exclude Torch
+  allocation.
+- **Open-source batched backend (`gsplat`)**: install `gs-world-core[gsplat]`
+  and call `create_point_renderer("gsplat", device="cuda:0")` for single-launch
+  batched differentiable rendering across parallel environments or hypotheses
+  without needing a DexSim Session (note that `gsplat` does not declare
+  `"intrinsics"` gradients).
+
+Both `GaussianRenderer.render` and `TensorGaussianRenderer.render` accept an
+optional keyword-only `options: RenderOptions | None = None` while remaining
+fully compatible with 3-argument calls; deterministic splatting rejects
+non-default `spp != 1`, ReSTIR flags, dual-seed `adjoint_seed`, and non-pinhole
+or rolling-shutter `CameraViews`. `GaussianRenderer.capabilities` reports
+`input_representation="managed_scene"`, and `TensorGaussianRenderer.capabilities`
+reports `input_representation="gaussian_points"` and
+`supports_deformable_refit=True` while preserving `"intrinsics"` in
+`differentiable_fields`.
+
+Both point renderers return premultiplied RGB/alpha in the authored numeric
+domain plus `weighted_depth` (sum of camera-axis Z times compositing weight)
+and `expected_depth` (that sum divided by accumulated weight when
+`alpha > 1e-6`). Image `channel_info` records definitions, units and frames;
+`validity` contains depth masks. Check `capabilities` and
+`require(outputs=..., gradients=...)` before dispatch. Appearance derivatives
+require RGB. Unsupported depth definitions are rejected rather than mapped to
+another channel; the existing Camera depth API is unchanged.
+
+`fit_object_pose` and `fit_object_poses_batched` fit only local-frame SE(3)
+increments against fixed RGB/alpha observations. A pure `make_state` callback
+converts candidate poses for a point renderer; an unbound fit carries no
+managed write access. `fit_rows` keeps other contributors fixed.
+`PoseEstimate.to_dict()` exports diagnostics and source identity without
+serializing binding access. Photometric convergence alone does not establish
+geometric accuracy.
+
+Call `apply_visual_poses(sim, estimate, targets=...)` separately with an
+explicit selection of logical roots. `GaussianRenderer` implements
+`VisualPoseApplier` and enforces **`state_mode == "live"`**, explicitly
+rejecting pose writeback from snapshot bindings. Live writeback validates the
+originating binding, owning `SimulationManager`, and detached rigid matrices,
+preserves element offsets, and uses managed pose publication. Per-call
+scale/appearance overrides are not committed. Partial native failures raise
+`VisualPoseApplicationError` with per-element accepted/uncertain/unapplied
+outcomes and managed reconciliation status; global rollback is not implied.
+Rebind before continuing after a changed element relationship.
+
+### Ingesting calibrated `SceneBundle` assets (`load_scene_bundle`) & exporting `WorldState`
+
+To bring an upstream multi-modal `gs_world.scene.SceneBundle` (from
+`LocalSceneProvider` or an external generative/reconstruction provider) into
+`SimulationManager`, call
+`embodichain.lab.gs_world.load_scene_bundle(sim, bundle, ...)`:
+
+- **R1 frame & scale guardrail**: requires
+  `bundle.calibration.target_convention == "z_up_right_handed"` and verifies
+  SHA-256 digests for all referenced PLY layers, visual meshes, and collision
+  meshes before mutating `SimulationManager`. When
+  `bundle.calibration.scale_status == "arbitrary_up_to_scale"` and static
+  colliders (`load_colliders=True` with non-empty `bundle.colliders`),
+  `bundle.movable_objects`, or any `dynamic_class == "deformable"` asset are
+  present, `load_scene_bundle` raises `ValueError` by default; calibrate the
+  bundle first or explicitly opt in with `allow_approximate_physics=True`.
+- **Atomic multi-modal calibration**: applies `bundle.calibration` (uniform
+  scale and rigid rotation/translation) identically across static background
+  `VisualObject` 3DGS `layers`, static PBR `MeshCfg` `visual_meshes` (skipping
+  duplicate UIDs already claimed), optional static kinematic `RigidObject`
+  collision proxies (`render_enabled=False`), and calibrated `movable_objects`
+  supporting 3DGS-only, Mesh-only (`layer=None, visual_mesh=...`), or
+  3DGS+Mesh representations.
+- Returns a `LoadedSceneBundle` exposing `background_targets`,
+  `movable_targets`, `visual_targets`, `collider_uids`, `visual_mesh_uids`,
+  `visual_objects`, and `rigid_objects`, ready to pass directly into
+  `sim.create_gaussian_renderer(...)`.
+
+To snapshot simulator poses, joint states, and deformable geometry without
+stepping physics, call `embodichain.lab.gs_world.export_world_state(sim, ...)`
+to extract a canonical `StateFrame[WorldState]` (`RigidBodyState`,
+`ArticulationState`, and `DeformableEntityState`).
+
+The conversion profile currently qualifies configured flat-PLY SH0 assets and
+positive uniform fixed/instance scales. It explicitly rejects unsupported
+higher-order SH rotation and native USD transform reconstruction. Tensor
+rendering uses CUDA FP32 first-order gradients and the standard profile. See
+the [stereo example](https://github.com/DexForce/EmbodiChain/tree/main/examples/sim/gs_world/stereo_pose)
+(`--tensor-backend dexsim|gsplat`) for reproducible two-environment fits and
+selected-A writeback, and the [API reference](../api_reference/gs_world.rst)
+for the value contracts.

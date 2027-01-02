@@ -91,6 +91,11 @@ full_pr_if = [
   "extensions/src/embodichain/extensions/robots/**",
 ]
 "tests/sim/test_gaussian_visuals_e2e.py" = [
+  "embodichain/lab/gs_world/**",
+  "embodichain/lab/sim/diff/gaussian_capture.py",
+  "embodichain/compute/geometry/gaussian.py",
+  "embodichain/compute/geometry/lie.py",
+  "examples/sim/gs_world/**",
   "embodichain/lab/sim/sensors/**",
   "embodichain/lab/sim/cfg/*render*",
   "embodichain/lab/sim/cfg/*visual*",
@@ -219,6 +224,18 @@ full_pr_if = [
   "embodichain/lab/gym/envs/managers/dataset*",
   "embodichain/data_pipeline/recording/**",
   "embodichain/lab/sim/spawn/**",
+]
+
+[topics."gs-world"]
+tests = [
+  "tests/lab/gs_world/**",
+  "tests/compute/geometry/test_gaussian.py",
+  "tests/sim/test_gaussian_visuals_e2e.py",
+]
+contracts = [
+  "tests/lab/gs_world/test_protocols.py",
+  "tests/lab/gs_world/test_pose_fit.py",
+  "tests/sim/test_gaussian_visuals_e2e.py",
 ]
 
 [topics."simulation-system"]

@@ -4060,6 +4060,53 @@
           "label": "Core SDK vs Official Extensions architecture"
         }
       ]
+    },
+    {
+      "id": "gs-world",
+      "label": "GS-World adapters",
+      "kind": "package",
+      "topic_ids": [
+        "gs-world"
+      ],
+      "summary": "Adapts SimulationManager Gaussian capture, flat-PLY point tables, pose fitting, and calibrated SceneBundle ingestion behind gs-world-core contracts.",
+      "details": "EmbodiChain depends on gs-world-core for engine-independent contracts, scene bundle schemas, numerical Gaussian geometry, point-table building, and pose fitting, re-exporting them lazily under embodichain.lab.gs_world. This package implements the DexSim-backed adapters: GaussianRenderer for managed live/snapshot capture and live VisualPoseApplier writeback, SceneToPointConverter for flat-PLY leaf qualification, TensorGaussianRenderer for CUDA point-table rendering (registered as the dexsim plugin), and load_scene_bundle for calibrated SceneBundle ingestion with R1 scale guardrails.",
+      "boundaries": [
+        "Importing the public protocols does not construct a World or load torch or dexsim.",
+        "Rendering and pose fitting are read-only; live writeback requires an explicit live GaussianRenderer binding and target selection, and uncalibrated arbitrary_up_to_scale bundles are rejected for physics unless allow_approximate_physics=True."
+      ],
+      "evidence": [
+        {
+          "path": "embodichain/lab/gs_world/__init__.py",
+          "symbol": "<module>",
+          "start_line": 3,
+          "end_line": 3,
+          "excerpt": "\"\"\"Engine-independent GS-World contracts and EmbodiChain adapters.\"\"\""
+        },
+        {
+          "path": "embodichain/lab/gs_world/gaussian.py",
+          "symbol": "GaussianRenderer",
+          "start_line": 47,
+          "end_line": 47,
+          "excerpt": "class GaussianRenderer:"
+        },
+        {
+          "path": "embodichain/lab/gs_world/scene_ingest.py",
+          "symbol": "load_scene_bundle",
+          "start_line": 130,
+          "end_line": 130,
+          "excerpt": "def load_scene_bundle("
+        }
+      ],
+      "documentation": [
+        {
+          "docname": "features/gaussian_splatting",
+          "label": "Gaussian Splatting & GS-World guide"
+        },
+        {
+          "docname": "api_reference/gs_world",
+          "label": "GS-World API reference"
+        }
+      ]
     }
   ],
   "edges": [
@@ -6632,6 +6679,24 @@
           "excerpt": "        from embodichain.lab.sim.scene.gym_adapter import resolve_scene_for_gym\n\n        resolved_scene = resolve_scene_for_gym(\n            scene_id,"
         }
       ]
+    },
+    {
+      "id": "simulation-manager-creates-gs-world",
+      "source": "simulation-manager",
+      "target": "gs-world",
+      "relation": "constructs",
+      "description": "Binds prepared physics-free Gaussian visual roots into a managed GaussianRenderer adapter.",
+      "scope": "SimulationManager.create_gaussian_renderer creates live or snapshot bindings after prepare().",
+      "provenance": "source-reviewed",
+      "evidence": [
+        {
+          "path": "embodichain/lab/sim/sim_manager.py",
+          "symbol": "SimulationManager.create_gaussian_renderer",
+          "start_line": 3056,
+          "end_line": 3056,
+          "excerpt": "        return GaussianRenderer.from_simulation(self, targets, state_mode=state_mode)"
+        }
+      ]
     }
   ],
   "views": [
@@ -6742,7 +6807,8 @@
         "scene-catalog",
         "extensions-scenes",
         "playground-runtime",
-        "extensions-playground"
+        "extensions-playground",
+        "gs-world"
       ],
       "edge_ids": [
         "adapter-calls-compiler",
@@ -6841,7 +6907,8 @@
         "playground-runtime-reads-scene-catalog",
         "playground-runtime-uses-scene-services",
         "extensions-playground-extends-playground-runtime",
-        "components-calls-scene-services-gym-adapter"
+        "components-calls-scene-services-gym-adapter",
+        "simulation-manager-creates-gs-world"
       ],
       "groups": [
         {
@@ -6913,7 +6980,8 @@
             "gizmo",
             "scene-services",
             "scene-catalog",
-            "extensions-scenes"
+            "extensions-scenes",
+            "gs-world"
           ]
         },
         {
@@ -7038,7 +7106,8 @@
         "step-clock",
         "embodied-env",
         "base-env",
-        "simulation-manager"
+        "simulation-manager",
+        "gs-world"
       ],
       "edge_ids": [
         "compiler-reads-config",
@@ -7070,7 +7139,8 @@
         "mllm-imports-program-input",
         "mllm-calls-environment-adapter",
         "scene-attempt-imports-scene-contracts",
-        "scene-attempt-calls-task-program-segments"
+        "scene-attempt-calls-task-program-segments",
+        "simulation-manager-creates-gs-world"
       ],
       "groups": [
         {
@@ -7131,7 +7201,8 @@
             "step-clock",
             "embodied-env",
             "base-env",
-            "simulation-manager"
+            "simulation-manager",
+            "gs-world"
           ]
         }
       ]
@@ -7184,7 +7255,8 @@
         "pose-fk",
         "robot-asset",
         "scene-catalog",
-        "extensions-scenes"
+        "extensions-scenes",
+        "gs-world"
       ],
       "edge_ids": [
         "engine-holds-motion",
@@ -7225,7 +7297,8 @@
         "motion-uses-planner-registry",
         "neural-creates-provider",
         "scene-services-imports-scene-catalog",
-        "extensions-scenes-implements-scene-services"
+        "extensions-scenes-implements-scene-services",
+        "simulation-manager-creates-gs-world"
       ],
       "groups": [
         {
@@ -7238,7 +7311,8 @@
             "visualization",
             "scene-services",
             "scene-catalog",
-            "extensions-scenes"
+            "extensions-scenes",
+            "gs-world"
           ]
         },
         {
@@ -7493,7 +7567,8 @@
         "compute",
         "scene-expansion",
         "task-spec",
-        "task-engine"
+        "task-engine",
+        "gs-world"
       ],
       "edge_ids": [
         "simulation-constructs-robot",
@@ -7517,7 +7592,8 @@
         "scene-services-declares-manager-entities",
         "scene-services-references-manager",
         "scene-recipes-import-expansion-contracts",
-        "task-engine-constructs-task-spec"
+        "task-engine-constructs-task-spec",
+        "simulation-manager-creates-gs-world"
       ],
       "groups": [
         {
@@ -7574,7 +7650,8 @@
           "node_ids": [
             "simulation-manager",
             "robot",
-            "workspace-analyzer"
+            "workspace-analyzer",
+            "gs-world"
           ]
         },
         {

@@ -372,11 +372,12 @@ jobs:
         shell: bash
         run: |
           dexsim_wheel="$(grep '^dexsim-engine @ ' docker/profiles/py311.in)"
+          gs_world_core_pkg="$(grep '^gs-world-core @ ' docker/profiles/py311.in)"
           # The private index redirects public packages to a mirror with missing
           # msgspec wheel metadata. Resolve viser's dependency from PyPI first.
           python -m pip --isolated install --index-url https://pypi.org/simple \
             'msgspec>=0.18.6,<1.0.0'
-          python scripts/install_dev.py --extra gensim -- "$dexsim_wheel" \
+          python scripts/install_dev.py --extra gensim -- "$dexsim_wheel" "$gs_world_core_pkg" \
             --index-url https://pypi.org/simple \
             --extra-index-url http://pyp.open3dv.site:2345/simple/ \
             --trusted-host pyp.open3dv.site \
@@ -463,11 +464,12 @@ jobs:
             dev_args+=(--extra gensim)
           fi
           dexsim_wheel="$(grep '^dexsim-engine @ ' "docker/profiles/$EMBODICHAIN_ENV.in")"
+          gs_world_core_pkg="$(grep '^gs-world-core @ ' "docker/profiles/$EMBODICHAIN_ENV.in")"
           # The private index redirects public packages to a mirror with missing
           # msgspec wheel metadata. Resolve viser's dependency from PyPI first.
           python -m pip --isolated install --index-url https://pypi.org/simple \
             'msgspec>=0.18.6,<1.0.0'
-          python scripts/install_dev.py "${dev_args[@]}" -- "$dexsim_wheel" \
+          python scripts/install_dev.py "${dev_args[@]}" -- "$dexsim_wheel" "$gs_world_core_pkg" \
             --index-url https://pypi.org/simple \
             --extra-index-url http://pyp.open3dv.site:2345/simple/ \
             --trusted-host pyp.open3dv.site \
@@ -631,11 +633,12 @@ jobs:
             dev_args+=(--extra gensim)
           fi
           dexsim_wheel="$(grep '^dexsim-engine @ ' "docker/profiles/$EMBODICHAIN_ENV.in")"
+          gs_world_core_pkg="$(grep '^gs-world-core @ ' "docker/profiles/$EMBODICHAIN_ENV.in")"
           # The private index redirects public packages to a mirror with missing
           # msgspec wheel metadata. Resolve viser's dependency from PyPI first.
           python -m pip --isolated install --index-url https://pypi.org/simple \
             'msgspec>=0.18.6,<1.0.0'
-          python scripts/install_dev.py "${dev_args[@]}" -- "$dexsim_wheel" \
+          python scripts/install_dev.py "${dev_args[@]}" -- "$dexsim_wheel" "$gs_world_core_pkg" \
             --index-url https://pypi.org/simple \
             --extra-index-url http://pyp.open3dv.site:2345/simple/ \
             --trusted-host pyp.open3dv.site \

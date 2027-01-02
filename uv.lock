@@ -999,6 +999,7 @@ dependencies = [
     { name = "fsspec", version = "2026.9.0", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version == '3.12.*'" },
     { name = "fvcore" },
     { name = "greenlet" },
+    { name = "gs-world-core" },
     { name = "gymnasium" },
     { name = "h5py" },
     { name = "huggingface-hub", version = "0.35.3", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version != '3.12.*'" },
@@ -1118,6 +1119,7 @@ requires-dist = [
     { name = "gradio", marker = "python_full_version >= '3.12' and extra == 'gensim'", specifier = ">=6.33.1,<6.34" },
     { name = "gradio", marker = "python_full_version < '3.12' and extra == 'gensim'", specifier = ">=6.17.3,<6.18" },
     { name = "greenlet", specifier = ">=3.2,<4" },
+    { name = "gs-world-core", git = "https://github.com/gs-world/gs-world-core.git?rev=612305787c91a53dcdcf3ea9f64e87f898c7f653" },
     { name = "gymnasium", specifier = ">=0.29.1" },
     { name = "h5py" },
     { name = "huggingface-hub", marker = "python_full_version < '3.12'", specifier = ">=0.35.3,<0.36" },
@@ -1622,6 +1624,16 @@ wheels = [
     { url = "https://files.pythonhosted.org/packages/12/2c/321eb1eee7931d4f51ec3ee3c36ac1ae7a8dcaed26d8b20e63a005d2ce21/grpcio-1.86.0-cp314-cp314-musllinux_1_2_x86_64.whl", hash = "sha256:5a4bce60490d6a89fd519d864c1109162b9d10ddab7e2d59f1d8df1e78519f4a", size = 8315828, upload-time = "2026-11-30T12:20:16.107Z" },
     { url = "https://files.pythonhosted.org/packages/a3/2e/655a89da34ea0153e46fa714c816cac587743f298673f5e622ae7edb6f74/grpcio-1.86.0-cp315-cp315-manylinux2014_x86_64.manylinux_2_17_x86_64.whl", hash = "sha256:8e77318897f99c91a1169bd563a69aa99de55ff75a2b6f1e4602593d5b3e7261", size = 7434494, upload-time = "2026-11-30T12:20:33.118Z" },
     { url = "https://files.pythonhosted.org/packages/1f/59/b1fc861c67638b6f1f0978c40359b3aaf9998f3d923c72aaae642744b5da/grpcio-1.86.0-cp315-cp315-musllinux_1_2_x86_64.whl", hash = "sha256:c3b041af9830f9433eeca3bba534e2001a17be64b5d48786773be2818c99c174", size = 8346311, upload-time = "2026-11-30T12:20:39.543Z" },
+]
+
+[[package]]
+name = "gs-world-core"
+version = "0.1.0"
+source = { git = "https://github.com/gs-world/gs-world-core.git?rev=612305787c91a53dcdcf3ea9f64e87f898c7f653#612305787c91a53dcdcf3ea9f64e87f898c7f653" }
+dependencies = [
+    { name = "numpy" },
+    { name = "torch", version = "2.10.0", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version != '3.12.*'" },
+    { name = "torch", version = "2.11.0", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version == '3.12.*'" },
 ]
 
 [[package]]

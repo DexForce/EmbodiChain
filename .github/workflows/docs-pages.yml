@@ -247,7 +247,14 @@ jobs:
           if [[ -f scripts/install_dev.py ]]; then
             install=(python scripts/install_dev.py --extra gensim --)
           fi
-          "${install[@]}" \
+          extra_pkgs=()
+          if [[ -f docker/profiles/py311.in ]]; then
+            gs_world_core_pkg="$(grep '^gs-world-core @ ' docker/profiles/py311.in || true)"
+            if [[ -n "${gs_world_core_pkg}" ]]; then
+              extra_pkgs+=("${gs_world_core_pkg}")
+            fi
+          fi
+          "${install[@]}" "${extra_pkgs[@]}" \
             --index-url https://pypi.org/simple \
             --extra-index-url http://pyp.open3dv.site:2345/simple/ \
             --trusted-host pyp.open3dv.site \

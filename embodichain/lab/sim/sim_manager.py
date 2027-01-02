@@ -201,6 +201,8 @@ from embodichain.utils.math import (
 )
 
 if TYPE_CHECKING:
+    from embodichain.lab.gs_world.gaussian import GaussianRenderer
+    from embodichain.lab.gs_world.gaussian_types import GaussianTarget
     from dexsim.spawn import GeometryDesc, NewtonCollisionDesc
     from dexsim.engine import PhysicsScene
     from dexsim.engine.newton_physics import (
@@ -3033,6 +3035,25 @@ class SimulationManager:
                 targets, env_ids=env_ids, element_id=element_id
             )
         )
+
+    def create_gaussian_renderer(
+        self,
+        targets: Sequence[GaussianTarget] = (),
+        *,
+        state_mode: str = "live",
+    ) -> GaussianRenderer:
+        """Bind a read-only GS-World renderer to prepared Gaussian visual roots.
+
+        Args:
+            targets: Ordered logical visual UIDs and environment IDs.
+            state_mode: ``live`` for published state or ``snapshot`` to freeze it.
+
+        Returns:
+            A renderer preserving source frames and requested camera row order.
+        """
+        from embodichain.lab.gs_world.gaussian import GaussianRenderer
+
+        return GaussianRenderer.from_simulation(self, targets, state_mode=state_mode)
 
     def bind_gaussian_capture(
         self,
