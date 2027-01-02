@@ -1150,6 +1150,9 @@ def test_isolated_validation_and_optional_stop(
     assert record["total_steps"] == expected[-1]
     assert seeds == [2731] * len(expected) + [777]
     assert record["efficiency"]["steps_to_threshold_first_hit"] == 32
+    assert record["efficiency"]["train_only_wall_time_s"] is not None
+    assert record["efficiency"]["fixed_wall_time_budget_s"] is not None
+    assert record["efficiency"]["fixed_wall_time_auc"] is not None
     assert suite.selection_protocol == (
         "val_threshold_stop" if stop is False else "fixed_budget"
     )

@@ -46,6 +46,7 @@ from .contracts import (
 from .evaluators.efficiency import (
     compute_efficiency_summary,
     compute_stability_summary,
+    fixed_horizon_auc,
 )
 from .evaluators.fidelity import build_unrun_fidelity_record
 from .registry import (
@@ -403,6 +404,7 @@ class _CheckpointValidation:
             "eval_seed": self.spec["val_seed"],
             "eval_episodes": self.spec["eval_episodes"],
             "eval_envs": self.spec["eval_envs"],
+            "gym_config_override": self.spec.get("gym_config_override"),
             "result_path": str(result_path),
         }
         spec_path.write_text(json.dumps(request, indent=2), encoding="utf-8")
@@ -414,9 +416,11 @@ class _CheckpointValidation:
                 f"Invalid validation success rate at step {step}: {score!r}"
             )
         score = float(score)
+        elapsed_train_s = max(0.0, started - self.start - self.eval_seconds)
         point = {
             "step": step,
-            "wall_time_s": started - self.start - self.eval_seconds,
+            "wall_time_s": elapsed_train_s,
+            "train_only_wall_time_s": elapsed_train_s,
             "success_rate": score,
         }
         for key in ("avg_reward", "avg_length"):
@@ -590,6 +594,7 @@ def _train_worker(spec_path: Path) -> None:
         "obs_normalization": trainer.get("normalize_observations"),
         "action_clipping": trainer.get("clip_actions_to_space"),
         "wall_time_s": wall_time_s,
+        "train_only_wall_time_s": wall_time_s if validation is not None else None,
         "training_sps": total_steps / max(wall_time_s, 1.0e-9),
         "peak_vram_mb": peak_vram_mb,
         "eval_history": eval_history,
@@ -626,6 +631,7 @@ def _task_from_eval_spec(spec: Mapping[str, Any]) -> tuple[TaskSpec, Path]:
             ),
             sim_prerequisites=tuple(raw.get("sim_prerequisites", ("rigid_only",))),
             grad_tags=tuple(raw.get("grad_tags", ())),
+            action_dim=raw.get("action_dim"),
             isaac_reference_id=raw.get("isaac_reference_id"),
             notes=str(raw.get("notes", "")),
         )
@@ -697,6 +703,42 @@ def _throughput_worker(spec_path: Path) -> None:
     Path(spec["result_path"]).write_text(
         json.dumps(json_safe(asdict(record)), indent=2), encoding="utf-8"
     )
+
+
+def _attach_common_fixed_wall_time_auc(run_records: list[dict[str, Any]]) -> None:
+    """Attach per-task shared-horizon ``fixed_wall_time_auc`` across runs."""
+    by_task: dict[str, list[tuple[dict[str, Any], list[float], list[float]]]] = {}
+    for rec in run_records:
+        if rec.get("status") not in ("completed", "passed"):
+            continue
+        hist = rec.get("eval_history") or []
+        xs: list[float] = []
+        ys: list[float] = []
+        for pt in hist:
+            raw_t = pt.get(
+                "train_only_wall_time_s",
+                pt.get("train_wall_sec", pt.get("wall_time_s")),
+            )
+            raw_y = pt.get("success_rate")
+            if raw_t is None or raw_y is None:
+                continue
+            tf, yf = float(raw_t), float(raw_y)
+            if math.isfinite(tf) and math.isfinite(yf) and tf >= 0.0:
+                xs.append(tf)
+                ys.append(yf)
+        if xs and max(xs) > 0.0:
+            by_task.setdefault(str(rec["task_id"]), []).append((rec, xs, ys))
+
+    for entries in by_task.values():
+        common_budget = min(max(xs) for _, xs, _ in entries)
+        if common_budget <= 0.0:
+            continue
+        for rec, xs, ys in entries:
+            eff = rec.get("efficiency")
+            if not isinstance(eff, dict):
+                continue
+            eff["fixed_wall_time_budget_s"] = float(common_budget)
+            eff["fixed_wall_time_auc"] = fixed_horizon_auc(xs, ys, budget=common_budget)
 
 
 def run_benchmark_suite(
@@ -1138,6 +1180,7 @@ def run_benchmark_suite(
                 (run_root / "run_record.json").write_text(serialized, encoding="utf-8")
                 run_records.append(rec_dict)
 
+    _attach_common_fixed_wall_time_auc(run_records)
     aggregates = aggregate_records(run_records)
     metadata["rliable_summary"] = compute_rliable_summary(run_records)
     report = BenchmarkReport(
