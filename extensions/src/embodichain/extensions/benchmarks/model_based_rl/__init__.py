@@ -19,6 +19,7 @@
 from __future__ import annotations
 
 from .contracts import (
+    ActionDimBucket,
     BenchmarkReport,
     CriterionSpec,
     EfficiencySummary,
@@ -33,6 +34,7 @@ from .contracts import (
     SuiteSpec,
     TaskSpec,
     ThroughputRecord,
+    action_dim_bucket,
 )
 from .registry import (
     METHOD_REGISTRY,
@@ -43,11 +45,17 @@ from .registry import (
     resolve_method,
     resolve_task_config_dir,
 )
-from .reporting import aggregate_records, format_markdown_report, write_report_bundle
+from .reporting import (
+    aggregate_records,
+    compute_rliable_summary,
+    format_markdown_report,
+    write_report_bundle,
+)
 from .runner import run_benchmark_suite
 from .validation import ValidationIssue, validate_suite, validate_task_contract
 
 __all__ = [
+    "ActionDimBucket",
     "BenchmarkReport",
     "CriterionSpec",
     "EfficiencySummary",
@@ -64,7 +72,9 @@ __all__ = [
     "TaskSpec",
     "ThroughputRecord",
     "ValidationIssue",
+    "action_dim_bucket",
     "aggregate_records",
+    "compute_rliable_summary",
     "format_markdown_report",
     "list_suites",
     "load_suite",

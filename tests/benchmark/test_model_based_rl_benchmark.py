@@ -91,9 +91,111 @@ def test_registry_covers_all_five_families_and_built_in_suites() -> None:
 
 
 def test_validate_suite_passes_for_all_builtin_dynamics_suites() -> None:
-    for suite_id in ("dynamics_smoke", "dynamics_standard", "dynamics_full"):
+    for suite_id in (
+        "dynamics_smoke",
+        "dynamics_standard",
+        "dynamics_full",
+        "dynamics_isaaclab",
+    ):
         issues = validate_suite(suite_id)
         assert issues == [], f"Unexpected validation issues in {suite_id}: {issues}"
+
+
+def test_isaaclab_ports_pure_fo_hybrid_and_dense_variants_contract() -> None:
+    import yaml
+
+    from embodichain.extensions.benchmarks.model_based_rl.registry import (
+        METHOD_REGISTRY,
+    )
+    from embodichain.lab.gym.utils.gym_utils import config_to_cfg, get_manager_modules
+    from embodichain.utils.config_paths import resolve_config_path
+
+    registry = load_task_registry()
+    assert len(registry) >= 25
+    assert METHOD_REGISTRY["hybrid"].family == "hybrid"
+
+    cfg_root = (
+        Path(__file__).resolve().parents[2]
+        / "extensions"
+        / "src"
+        / "embodichain"
+        / "extensions"
+        / "benchmarks"
+        / "model_based_rl"
+        / "tasks"
+        / "configs"
+    )
+    for task_dir in sorted(p.parent for p in cfg_root.glob("*/*/env.yaml")):
+        assert not (
+            task_dir / "catalog.yaml"
+        ).exists(), f"Benchmark task must not ship catalog.yaml: {task_dir}"
+
+    for env_yaml in sorted(cfg_root.glob("*/*/env*.yaml")):
+        raw = yaml.safe_load(env_yaml.read_text(encoding="utf-8"))
+        cfg = config_to_cfg(
+            raw, manager_modules=get_manager_modules(), source_path=env_yaml
+        )
+        assert cfg.differentiation is not None
+        cfg.differentiation.validate()
+
+    from embodichain.learning.rl.algo import _ALGO_REGISTRY, _normalize_algo_cfg_kwargs
+
+    for agent_yaml in sorted(cfg_root.glob("*/*/agents/*.yaml")):
+        cfg = yaml.safe_load(agent_yaml.read_text(encoding="utf-8"))
+        resolved_gym = resolve_config_path(
+            cfg["trainer"]["gym_config"], base_dir=agent_yaml.parent
+        ).resolve()
+        assert resolved_gym.is_file()
+        algo_name = str(cfg.get("algorithm", {}).get("name", "")).lower()
+        assert (
+            algo_name in _ALGO_REGISTRY
+        ), f"Unknown algorithm {algo_name!r} in {agent_yaml}"
+        cfg_cls, _ = _ALGO_REGISTRY[algo_name]
+        # Validate algorithm.cfg schema strictly against its registered Cfg class.
+        algo_cfg_obj = cfg_cls(
+            device="cpu",
+            **_normalize_algo_cfg_kwargs(dict(cfg["algorithm"].get("cfg", {}))),
+        )
+        if agent_yaml.stem.startswith("shac"):
+            assert (
+                algo_name == "apg_actor_critic"
+            ), f"Expected pure FO apg_actor_critic in {agent_yaml}"
+        if agent_yaml.stem.startswith("hybrid"):
+            assert algo_name == "hybrid_apg", f"Expected hybrid_apg in {agent_yaml}"
+            assert (
+                float(algo_cfg_obj.ppo_actor_coef) > 0.0
+            ), f"Hybrid recipe missing ppo_actor_coef: {agent_yaml}"
+
+    # Verify targeted recipe bug fixes stay intact.
+    cartpole_cam_shac = yaml.safe_load(
+        (cfg_root / "balance_flight/diff_cartpole_camera/agents/shac.yaml").read_text(
+            encoding="utf-8"
+        )
+    )
+    assert cartpole_cam_shac["policy"]["critic_obs_normalization"] is False
+
+    openarm_apg_clamp = yaml.safe_load(
+        (
+            cfg_root
+            / "articulated_manipulation/diff_openarm_drawer/agents/apg.clamp.yaml"
+        ).read_text(encoding="utf-8")
+    )
+    assert not openarm_apg_clamp["trainer"].get("use_cuda_graph", False)
+
+    # Dense shaping remains opt-in on env.dense.yaml, keeping stock env.yaml unchanged.
+    for rel_dir, ext_key in (
+        ("free_object_manipulation/diff_shadow_handover", "dense_handover"),
+        ("free_object_manipulation/diff_kuka_allegro_lift", "dense_lift"),
+        ("free_object_manipulation/diff_shadow_reorient", "dense_orient"),
+    ):
+        stock = yaml.safe_load(
+            (cfg_root / rel_dir / "env.yaml").read_text(encoding="utf-8")
+        )
+        dense = yaml.safe_load(
+            (cfg_root / rel_dir / "env.dense.yaml").read_text(encoding="utf-8")
+        )
+        assert not (stock.get("env", {}).get("extensions") or {}).get(ext_key, False)
+        assert (dense.get("env", {}).get("extensions") or {}).get(ext_key) is True
 
 
 def test_efficiency_stability_and_bootstrap_metrics() -> None:
@@ -276,6 +378,50 @@ def test_cli_list_validate_and_report(
     )
     assert cli_main(["report", "--input", str(results_json)]) == 0
     assert (tmp_path / "report.md").is_file()
+
+
+def test_learning_curves_preserve_measured_endpoints_and_gaps(tmp_path: Path) -> None:
+    pytest.importorskip("matplotlib")
+    from embodichain.extensions.benchmarks.model_based_rl._plotting import _figure
+
+    short = dict(
+        task_id="pole",
+        method_id="shac",
+        seed=1,
+        status="passed",
+        stop_reason="validation_threshold",
+        primary_success_rate=0.6,
+        eval_history=[{"step": 12, "wall_time_s": 3.2, "success_rate": 0.9}],
+    )
+    full = dict(
+        task_id="pole",
+        method_id="ppo",
+        seed=1,
+        status="completed",
+        eval_history=[
+            {"step": 8, "wall_time_s": 2.0, "success_rate": 0.0},
+            {"step": 16, "success_rate": 0.85},
+            {"step": 24, "wall_time_s": 7.0, "success_rate": 0.2},
+        ],
+    )
+    figure = _figure("pole", [short, full], {"shac": "blue", "ppo": "red"})
+    samples, seconds = figure.axes
+    assert samples.get_ylim() == seconds.get_ylim()
+    assert list(samples.lines[0].get_xdata()) == [12]
+    assert list(samples.lines[0].get_ydata()) == [0.9]
+    assert list(samples.lines[1].get_ydata()) == [0, 0.85, 0.2]
+    assert list(seconds.lines[0].get_xdata()) == [3.2]
+    assert math.isnan(seconds.lines[1].get_xdata()[1])
+    assert list(seconds.collections[0].get_offsets()[0]) == [3.2, 0.9]
+    report = tmp_path / "results.json"
+    report.write_text(
+        json.dumps(
+            {"runs": [short, full, dict(full, task_id="other", status="crashed")]}
+        )
+    )
+    assert cli_main(["plot", "--input", str(report), "--format", "svg"]) == 0
+    assert [f.name for f in (tmp_path / "curves").iterdir()] == ["pole.svg"]
+    assert "threshold stop" in samples.lines[0].get_label()
 
 
 def test_yaml_specs_follow_configclass_with_missing_validation() -> None:
@@ -740,3 +886,294 @@ def test_eval_only_exact_seed_matching_and_legacy_pre_shim_runs(
     assert rep.runs[0]["training_sps"] == pytest.approx(512.0)
     assert seen_eval_specs[0]["gym_config_override"] is not None
     assert Path(seen_eval_specs[0]["gym_config_override"]).is_file()
+
+
+def test_fixed_horizon_auc_and_train_only_wall_time_efficiency() -> None:
+    """Verify fixed-horizon interpolation and pure train-only wall-time separation."""
+    from embodichain.extensions.benchmarks.model_based_rl.evaluators.efficiency import (
+        compute_efficiency_summary,
+        fixed_horizon_auc,
+    )
+
+    # Linear ramp from 0 at t=0 to 1.0 at t=100; over budget=50, area = 0.5*50*0.5 / 50 = 0.25.
+    assert fixed_horizon_auc([0.0, 100.0], [0.0, 1.0], budget=50.0) == pytest.approx(
+        0.25
+    )
+    # Over budget=200 with carry_final=True: [0,100] area=50 + [100,200] area=100 -> 150/200 = 0.75.
+    assert fixed_horizon_auc([0.0, 100.0], [0.0, 1.0], budget=200.0) == pytest.approx(
+        0.75
+    )
+    assert (
+        fixed_horizon_auc([0.0, 100.0], [0.0, 1.0], budget=200.0, carry_final=False)
+        is None
+    )
+
+    history = [
+        {"step": 0, "wall_time_s": 10.0, "train_wall_sec": 0.0, "success_rate": 0.0},
+        {
+            "step": 100,
+            "wall_time_s": 60.0,
+            "train_wall_sec": 20.0,
+            "success_rate": 0.85,
+        },
+        {
+            "step": 200,
+            "wall_time_s": 110.0,
+            "train_wall_sec": 40.0,
+            "success_rate": 0.90,
+        },
+        {
+            "step": 300,
+            "wall_time_s": 160.0,
+            "train_wall_sec": 60.0,
+            "success_rate": 0.95,
+        },
+    ]
+    eff = compute_efficiency_summary(
+        history,
+        threshold=0.80,
+        sustain_evals=3,
+        fixed_wall_time_budget_s=60.0,
+    )
+    assert eff.steps_to_threshold_sustained == 100
+    assert eff.wall_time_to_threshold_s == pytest.approx(60.0)
+    assert eff.train_only_wall_time_to_threshold_s == pytest.approx(20.0)
+    assert eff.train_only_wall_time_s == pytest.approx(60.0)
+    assert eff.fixed_wall_time_budget_s == pytest.approx(60.0)
+    assert eff.fixed_wall_time_auc is not None
+    assert eff.fixed_wall_time_auc > 0.70
+
+
+def test_rliable_statistics_hacking_gap_speedup_and_dof_scaling() -> None:
+    """Verify IQM, P(FO > PPO), Performance Profile, hacking gap, and DoF buckets."""
+    from embodichain.extensions.benchmarks.model_based_rl.contracts import (
+        EfficiencySummary,
+        RunProvenance,
+        RunRecord,
+        action_dim_bucket,
+    )
+    from embodichain.extensions.benchmarks.model_based_rl.evaluators.efficiency import (
+        bootstrap_iqm,
+        interquartile_mean,
+        performance_profile,
+        probability_of_improvement,
+    )
+    from embodichain.extensions.benchmarks.model_based_rl.reporting import (
+        aggregate_records,
+        compute_rliable_summary,
+        format_markdown_report,
+    )
+
+    assert action_dim_bucket(6) == "low_1_7"
+    assert action_dim_bucket(19) == "mid_8_19"
+    assert action_dim_bucket(29) == "high_20_plus"
+    assert interquartile_mean([0.0, 0.5, 0.7, 1.0]) == pytest.approx(0.6)
+
+    prov = RunProvenance(
+        gpu_name="PRO5000", dexsim_version="0.7.1", num_envs=4096, deterministic=False
+    )
+    records = []
+    # 2 tasks: mid-DoF (19) and high-DoF (29), 3 seeds each.
+    specs = [
+        (
+            "h1_rough",
+            19,
+            "shac",
+            [0.92, 0.94, 0.90],
+            [0.90, 0.92, 0.88],
+            120.0,
+            18_000_000,
+        ),
+        (
+            "h1_rough",
+            19,
+            "ppo",
+            [0.89, 0.88, 0.90],
+            [0.88, 0.87, 0.89],
+            240.0,
+            36_000_000,
+        ),
+        (
+            "g1_29dof_rough",
+            29,
+            "shac",
+            [0.91, 0.90, 0.92],
+            [0.91, 0.90, 0.92],
+            150.0,
+            20_000_000,
+        ),
+        (
+            "g1_29dof_rough",
+            29,
+            "ppo",
+            [0.80, 0.78, 0.82],
+            [0.10, 0.08, 0.12],
+            300.0,
+            40_000_000,
+        ),
+    ]
+    for task_id, dof, method, prims, stricts, train_t, steps_th in specs:
+        for idx, (p, st) in enumerate(zip(prims, stricts)):
+            records.append(
+                RunRecord(
+                    task_id=task_id,
+                    env_id=task_id,
+                    family="locomotion",
+                    track="dynamics",
+                    method_id=method,
+                    method_family="analytic" if method == "shac" else "model_free",
+                    runtime_backend="cuda_graph" if method == "shac" else "eager",
+                    seed=idx,
+                    status="completed",
+                    provenance=prov,
+                    total_steps=41_287_680,
+                    wall_time_s=train_t * 1.5,
+                    train_only_wall_time_s=train_t,
+                    training_sps=200_000.0,
+                    primary_success_rate=p,
+                    strict_success_rate=st,
+                    avg_return=80.0,
+                    raw_return=35.0,
+                    action_dim=dof,
+                    efficiency=EfficiencySummary(
+                        sample_auc=0.7 if method == "shac" else 0.4,
+                        steps_to_threshold_sustained=steps_th,
+                        train_only_wall_time_s=train_t,
+                        train_only_wall_time_to_threshold_s=train_t,
+                        fixed_wall_time_budget_s=200.0,
+                        fixed_wall_time_auc=0.65 if method == "shac" else 0.35,
+                    ),
+                ).to_dict()
+            )
+
+    aggs = aggregate_records(records)
+    g1_ppo = next(
+        a for a in aggs if a["task_id"] == "g1_29dof_rough" and a["method_id"] == "ppo"
+    )
+    g1_shac = next(
+        a for a in aggs if a["task_id"] == "g1_29dof_rough" and a["method_id"] == "shac"
+    )
+    assert g1_ppo["hacking_gap_mean"] == pytest.approx(0.70)
+    assert g1_shac["hacking_gap_mean"] == pytest.approx(0.0)
+    assert g1_shac["sample_speedup_vs_ppo"] == pytest.approx(2.0)
+    assert g1_shac["wall_time_speedup_vs_ppo"] == pytest.approx(2.0)
+
+    rl_sum = compute_rliable_summary(
+        records, baseline_method="ppo", num_resamples=200, seed=0
+    )
+    assert rl_sum["methods"]["shac"]["iqm"] > 0.88
+    assert rl_sum["methods"]["shac"]["prob_improvement_vs_baseline"][
+        "prob"
+    ] == pytest.approx(11.0 / 12.0)
+    assert "mid_8_19" in rl_sum["by_action_dim_bucket"]
+    assert "high_20_plus" in rl_sum["by_action_dim_bucket"]
+    prof = performance_profile(
+        {"t1": [0.9, 0.95], "t2": [0.5, 0.85]}, thresholds=(0.5, 0.8, 0.9)
+    )
+    assert prof[0]["fraction"] == pytest.approx(1.0)
+    assert prof[1]["fraction"] == pytest.approx(0.75)
+
+    md = format_markdown_report(aggs, rliable_summary=rl_sum)
+    assert "Statistical Summary (rliable" in md
+    assert "Scaling by Action Dimension (DoF)" in md
+
+
+@pytest.mark.parametrize(
+    "stop,expected", [(None, [16, 32, 48]), (True, [16, 32]), (False, [16, 32, 48])]
+)
+def test_isolated_validation_and_optional_stop(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    stop: bool | None,
+    expected: list[int],
+) -> None:
+    from embodichain.extensions.benchmarks.model_based_rl import runner
+    from embodichain.extensions.benchmarks.model_based_rl.contracts import SuiteSpec
+
+    suite = SuiteSpec(
+        suite_id="curves",
+        tier="smoke",
+        track="dynamics",
+        tasks=("diff_cartpole",),
+        methods=("shac",),
+        selection_protocol="val_threshold_stop" if stop is False else "fixed_budget",
+        eval_episodes=10,
+        val_seed=2731,
+        eval_seed=777,
+        success_threshold=0.8,
+    )
+    seeds = []
+
+    def worker(flag: str, path: Path) -> None:
+        spec = json.loads(path.read_text())
+        dest = Path(spec["result_path"])
+        if flag == "--_train-worker":
+            assert spec["curve_every_updates"] == 2
+            folder = dest.parent / "run" / "checkpoints"
+            folder.mkdir(parents=True)
+            validate = runner._CheckpointValidation(spec, Path(spec["agent_yaml"]), 0.0)
+            for step in (16, 32, 48):
+                checkpoint = folder / f"{step}.pt"
+                checkpoint.touch()
+                if validate(checkpoint, step):
+                    break
+            assert validate.best and validate.best.stem == "32"
+            assert {p.stem for p in folder.iterdir()} == {"32", str(expected[-1])}
+            data = dict(
+                selection_protocol=spec["selection_protocol"],
+                curve_every_updates=2,
+                checkpoint_path=str(checkpoint),
+                best_checkpoint_path=str(validate.best),
+                eval_history=validate.history,
+                total_steps=step,
+            )
+        else:
+            assert flag == "--_eval-worker"
+            seeds.append(spec["eval_seed"])
+            checkpoint = Path(spec["checkpoint_path"])
+            assert spec["eval_episodes"] == 10
+            score = {16: 0.2, 32: 0.8, 48: 0.4}[int(checkpoint.stem)]
+            if seeds[-1] == 777:
+                assert int(checkpoint.stem) == expected[-1]
+                score = 0.3
+            data = {"nominal": {"eval/success_rate": score}}
+        dest.write_text(json.dumps(data))
+
+    monkeypatch.setattr(runner, "_run_subprocess", worker)
+    report = runner.run_benchmark_suite(
+        suite, output_dir=tmp_path, curve_every_updates=2, early_stop=stop
+    )
+    record = report.runs[0]
+    assert record["status"] == "completed", record.get("error")
+    assert record["primary_success_rate"] == 0.3
+    assert [p["step"] for p in record["eval_history"]] == expected
+    assert record["total_steps"] == expected[-1]
+    assert seeds == [2731] * len(expected) + [777]
+    assert record["efficiency"]["steps_to_threshold_first_hit"] == 32
+    assert record["efficiency"]["train_only_wall_time_s"] is not None
+    assert record["efficiency"]["fixed_wall_time_budget_s"] is not None
+    assert record["efficiency"]["fixed_wall_time_auc"] is not None
+    assert suite.selection_protocol == (
+        "val_threshold_stop" if stop is False else "fixed_budget"
+    )
+
+
+def test_curve_options_validate_inputs_and_keep_validation_independent(
+    tmp_path: Path,
+) -> None:
+    from embodichain.extensions.benchmarks.model_based_rl import run_benchmark_suite
+    from embodichain.extensions.benchmarks.model_based_rl.cli import build_parser
+
+    parser = build_parser()
+    assert parser.parse_args(["run", "--curve-every-updates", "2"]).early_stop is None
+    assert parser.parse_args(["run", "--early-stop"]).early_stop is True
+    assert parser.parse_args(["run", "--no-early-stop"]).early_stop is False
+    suite = load_suite("dynamics_smoke")
+    with pytest.raises(ValueError, match="positive"):
+        run_benchmark_suite(suite, output_dir=tmp_path, curve_every_updates=0)
+    with pytest.raises(ValueError, match="separate"):
+        run_benchmark_suite(
+            suite.replace(val_seed=suite.eval_seed),
+            output_dir=tmp_path,
+            early_stop=True,
+        )

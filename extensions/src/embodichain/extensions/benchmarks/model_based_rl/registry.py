@@ -43,7 +43,12 @@ _SUITES_DIR = _PACKAGE_ROOT / "suites"
 _TASKS_DIR = _SUITES_DIR / "tasks"
 
 _CG_BPTT_OPTION_KEYS = frozenset(
-    {"warmup_steps", "capture_critic_update", "track_episode_stats"}
+    {
+        "warmup_steps",
+        "capture_critic_update",
+        "track_episode_stats",
+        "graph_chunk_steps",
+    }
 )
 
 METHOD_REGISTRY: dict[str, MethodSpec] = {
@@ -110,6 +115,16 @@ METHOD_REGISTRY: dict[str, MethodSpec] = {
         value_bootstrap=True,
         uses_physics_gradient=True,
         agent_config_key="grad_advdr",
+    ),
+    "hybrid": MethodSpec(
+        method_id="hybrid",
+        algorithm="hybrid_apg",
+        family="hybrid",
+        role="candidate",
+        runtime_backend="cuda_graph",
+        value_bootstrap=True,
+        uses_physics_gradient=True,
+        agent_config_key="hybrid",
     ),
     "channel_hybrid": MethodSpec(
         method_id="channel_hybrid",
@@ -191,6 +206,11 @@ def load_task_registry() -> dict[str, TaskSpec]:
                 ),
                 specialist_metrics=tuple(
                     str(k) for k in entry.get("specialist_metrics", ())
+                ),
+                action_dim=(
+                    int(entry["action_dim"])
+                    if entry.get("action_dim") is not None
+                    else None
                 ),
                 supports_ood_corners=bool(entry.get("supports_ood_corners", False)),
                 robustness_perturbation_scale=float(

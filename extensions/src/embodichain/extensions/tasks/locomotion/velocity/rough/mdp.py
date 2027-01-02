@@ -23,6 +23,8 @@ from typing import TYPE_CHECKING
 
 import torch
 
+from .. import terms as velocity
+
 if TYPE_CHECKING:
     from .config import RoughVelocityConfig
 
@@ -130,7 +132,7 @@ def action_target(
         if constants is None
         else constants.default_joint_position
     )
-    return action * scale + default
+    return velocity.joint_target(action, scale, default)
 
 
 def observation_terms(
@@ -145,15 +147,15 @@ def observation_terms(
         if constants is None
         else constants.default_joint_position
     )
-    terms = {
-        "base_lin_vel": state.base_lin_vel_b,
-        "base_ang_vel": state.base_ang_vel_b,
-        "projected_gravity": state.projected_gravity_b,
-        "velocity_commands": state.command,
-        "joint_pos": state.joint_pos - default,
-        "joint_vel": state.joint_vel,
-        "actions": state.action,
-    }
+    terms = velocity.policy_observations(
+        state.base_lin_vel_b,
+        state.base_ang_vel_b,
+        state.projected_gravity_b,
+        state.command,
+        state.joint_pos - default,
+        state.joint_vel,
+        state.action,
+    )
     if config.action_dim == 37:
         terms["height_scan"] = state.height_scan
     return terms
@@ -228,32 +230,31 @@ def compute_rewards(
             spec["joint_ids"] if constants is None else constants.reward_joint_ids[name]
         )
         if function.startswith("track_lin_vel"):
-            velocity = (
+            measured = (
                 state.base_lin_vel_yaw
                 if "yaw_frame" in function
                 else state.base_lin_vel_b
             )
-            value = torch.exp(
-                -(state.command[:, :2] - velocity[:, :2]).square().sum(-1)
-                / params["std"] ** 2
+            value, _ = velocity.linear_tracking(
+                state.command, measured[:, :2], params["std"]
             )
         elif function.startswith("track_ang_vel"):
-            velocity = (
+            measured = (
                 state.base_ang_vel_w if "world" in function else state.base_ang_vel_b
             )
-            value = torch.exp(
-                -(state.command[:, 2] - velocity[:, 2]).square() / params["std"] ** 2
+            value, _ = velocity.angular_tracking(
+                state.command, measured[:, 2], params["std"]
             )
         elif function == "lin_vel_z_l2":
             value = state.base_lin_vel_b[:, 2].square()
         elif function == "ang_vel_xy_l2":
-            value = state.base_ang_vel_b[:, :2].square().sum(-1)
+            value = velocity.planar_l2(state.base_ang_vel_b)
         elif function == "joint_torques_l2":
-            value = state.applied_torque[:, joints].square().sum(-1)
+            value = velocity.joint_l2(state.applied_torque, joints)
         elif function == "joint_acc_l2":
-            value = state.joint_acc[:, joints].square().sum(-1)
+            value = velocity.joint_l2(state.joint_acc, joints)
         elif function == "action_rate_l2":
-            value = (state.action - state.previous_action).square().sum(-1)
+            value = velocity.action_rate_l2(state.action, state.previous_action)
         elif function == "feet_air_time":
             first = (state.current_contact_time > 0.0) & (
                 state.current_contact_time < config.control_dt + config.physics_dt * 0.5
@@ -273,7 +274,7 @@ def compute_rewards(
             )
             value = value * (state.command[:, :2].norm(dim=-1) > 0.1)
         elif function == "flat_orientation_l2":
-            value = state.projected_gravity_b[:, :2].square().sum(-1)
+            value = velocity.planar_l2(state.projected_gravity_b)
         elif function == "joint_pos_limits":
             value = (
                 (limits[:, 0] - state.joint_pos).clamp(min=0.0)

@@ -103,6 +103,17 @@ def build_parser() -> argparse.ArgumentParser:
         action="store_true",
         help="Skip training and re-evaluate existing runs under --output.",
     )
+    run_p.add_argument(
+        "--curve-every-updates",
+        type=int,
+        help="Run isolated validation every N updates and at the final checkpoint.",
+    )
+    run_p.add_argument(
+        "--early-stop",
+        action=argparse.BooleanOptionalAction,
+        default=None,
+        help="Stop at the first validation pass. Built-in suites default to full budget.",
+    )
     run_p.add_argument("--resume", action="store_true")
     run_p.add_argument("--save-traces", action="store_true")
     run_p.add_argument(
@@ -145,6 +156,11 @@ def build_parser() -> argparse.ArgumentParser:
     )
     rep_p.add_argument("--input", type=Path, required=True)
     rep_p.add_argument("--output", type=Path, default=None)
+
+    plot = sub.add_parser("plot", help="Plot validation curves from results.json.")
+    plot.add_argument("--input", type=Path, required=True)
+    plot.add_argument("--output", type=Path, default=None)
+    plot.add_argument("--format", choices=("png", "pdf", "svg"), default="png")
 
     return parser
 
@@ -231,6 +247,8 @@ def main(argv: Sequence[str] | None = None) -> int:
             eval_episodes_override=args.eval_episodes,
             eval_envs=args.eval_envs,
             checkpoint_selection=args.checkpoint_selection,
+            curve_every_updates=args.curve_every_updates,
+            early_stop=args.early_stop,
             eval_only=args.eval_only,
             resume=args.resume,
             save_traces=args.save_traces,
@@ -300,6 +318,24 @@ def main(argv: Sequence[str] | None = None) -> int:
             args.output.write_text(text, encoding="utf-8")
         else:
             print(text)
+        return 0
+
+    if args.subcommand == "plot":
+        from ._plotting import write_learning_curves
+
+        raw = json.loads(args.input.read_text(encoding="utf-8"))
+        out_dir = args.output or args.input.parent / "curves"
+        try:
+            paths = write_learning_curves(raw, out_dir, image_format=args.format)
+        except ModuleNotFoundError as exc:
+            if exc.name != "matplotlib":
+                raise
+            parser.error(
+                "Plotting requires matplotlib. Install with pip install matplotlib."
+            )
+        if not paths:
+            parser.error("No measured validation success curves found in this report.")
+        print(f"Wrote {len(paths)} learning curve figures to {out_dir.resolve()}")
         return 0
 
     if args.subcommand == "report":

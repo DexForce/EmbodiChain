@@ -1426,3 +1426,31 @@ def test_checkpoint_resume_ignores_ppo_execution_toggles(tmp_path):
     restored.algorithm.cfg.amp_dtype = "bf16"
     restored.load_checkpoint(ckpt)
     assert restored.global_step == 16
+
+
+@pytest.mark.parametrize("algorithm", ["ppo", "apg"])
+@pytest.mark.parametrize("stop,steps", [(False, [32, 64, 80]), (True, [32])])
+def test_checkpoint_decision_preserves_final_save_and_budget(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    algorithm: str,
+    stop: bool,
+    steps: list[int],
+) -> None:
+    monkeypatch.chdir(tmp_path)
+    config = _config(algorithm)
+    config["trainer"].update(iterations=5, save_frequency_updates=2)
+    path = tmp_path / "train.json"
+    path.write_text(json.dumps(config))
+    seen = []
+
+    def decide(checkpoint: Path, step: int) -> bool:
+        run = RunManifest.load(checkpoint.parent.parent)
+        assert run.checkpoints["latest"] == checkpoint
+        assert torch.load(checkpoint, weights_only=True)["global_step"] == step
+        seen.append(step)
+        return stop
+
+    result = train_from_config(str(path), stop_on_checkpoint=decide)
+    assert seen == steps
+    assert result["global_step"] == steps[-1]

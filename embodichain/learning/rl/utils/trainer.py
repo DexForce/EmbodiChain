@@ -375,6 +375,8 @@ class Trainer:
             if periodic:
                 while self._next_save_step <= self.global_step:
                     self._next_save_step += self.save_freq
+            if getattr(self, "_checkpoint_stop_requested", False):
+                break
         return self.get_summary()
 
     @torch.no_grad()

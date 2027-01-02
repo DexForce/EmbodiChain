@@ -1,0 +1,235 @@
+<?xml version="1.0"?>
+<!-- Converted from IsaacGymEnvs assets/mjcf/nv_ant.xml (BSD-3-Clause, licenses/IsaacGymEnvs-BSD-3-Clause.txt), the ant model of the Isaac Lab v3.0.0 ant task. -->
+<robot name="lab_ant">
+  <link name="torso">
+    <inertial>
+      <origin xyz="0 0 0" rpy="0 0 0"/>
+      <mass value="0.4838802497"/>
+      <inertia ixx="0.01112035698" ixy="0" ixz="0" iyy="0.01112035698" iyz="0" izz="0.0135857155"/>
+    </inertial>
+    <visual>
+      <origin xyz="0 0 0" rpy="0 -0 0"/>
+      <geometry><sphere radius="0.25"/></geometry>
+    </visual>
+    <collision>
+      <origin xyz="0 0 0" rpy="0 -0 0"/>
+      <geometry><sphere radius="0.25"/></geometry>
+    </collision>
+    <visual>
+      <origin xyz="0.1 0.1 0" rpy="1.570796327 -0.7853981634 -0.7853981634"/>
+      <geometry><capsule radius="0.08" length="0.4428427125"/></geometry>
+    </visual>
+    <collision>
+      <origin xyz="0.1 0.1 0" rpy="1.570796327 -0.7853981634 -0.7853981634"/>
+      <geometry><capsule radius="0.08" length="0.4428427125"/></geometry>
+    </collision>
+    <visual>
+      <origin xyz="-0.1 0.1 0" rpy="1.570796327 0.7853981634 0.7853981634"/>
+      <geometry><capsule radius="0.08" length="0.4428427125"/></geometry>
+    </visual>
+    <collision>
+      <origin xyz="-0.1 0.1 0" rpy="1.570796327 0.7853981634 0.7853981634"/>
+      <geometry><capsule radius="0.08" length="0.4428427125"/></geometry>
+    </collision>
+    <visual>
+      <origin xyz="-0.1 -0.1 0" rpy="-1.570796327 0.7853981634 -0.7853981634"/>
+      <geometry><capsule radius="0.08" length="0.4428427125"/></geometry>
+    </visual>
+    <collision>
+      <origin xyz="-0.1 -0.1 0" rpy="-1.570796327 0.7853981634 -0.7853981634"/>
+      <geometry><capsule radius="0.08" length="0.4428427125"/></geometry>
+    </collision>
+    <visual>
+      <origin xyz="0.1 -0.1 0" rpy="-1.570796327 -0.7853981634 0.7853981634"/>
+      <geometry><capsule radius="0.08" length="0.4428427125"/></geometry>
+    </visual>
+    <collision>
+      <origin xyz="0.1 -0.1 0" rpy="-1.570796327 -0.7853981634 0.7853981634"/>
+      <geometry><capsule radius="0.08" length="0.4428427125"/></geometry>
+    </collision>
+  </link>
+  <link name="front_left_leg">
+    <inertial>
+      <origin xyz="0.1 0.1 0" rpy="0 0 0"/>
+      <mass value="0.03915775373"/>
+      <inertia ixx="0.0003432039906" ixy="-0.0002247620926" ixz="8.60672819e-20" iyy="0.0003432039906" iyz="8.156052232e-20" izz="0.0005679660832"/>
+    </inertial>
+    <visual>
+      <origin xyz="0.1 0.1 0" rpy="1.570796327 -0.7853981634 -0.7853981634"/>
+      <geometry><capsule radius="0.08" length="0.4428427125"/></geometry>
+    </visual>
+    <collision>
+      <origin xyz="0.1 0.1 0" rpy="1.570796327 -0.7853981634 -0.7853981634"/>
+      <geometry><capsule radius="0.08" length="0.4428427125"/></geometry>
+    </collision>
+  </link>
+  <joint name="hip_1" type="revolute">
+    <parent link="torso"/>
+    <child link="front_left_leg"/>
+    <origin xyz="0.2 0.2 0" rpy="0 -0 0"/>
+    <axis xyz="0 0 1"/>
+    <limit lower="-0.6981317008" upper="0.6981317008" effort="1000" velocity="100"/>
+    <dynamics damping="0" friction="0"/>
+  </joint>
+  <link name="front_left_foot">
+    <inertial>
+      <origin xyz="0.2 0.2 0" rpy="0 0 0"/>
+      <mass value="0.06759220453"/>
+      <inertia ixx="0.0014421114" ixy="-0.00123267926" ixz="5.655759849e-19" iyy="0.0014421114" iyz="5.996143379e-19" izz="0.00267479066"/>
+    </inertial>
+    <visual>
+      <origin xyz="0.2 0.2 0" rpy="1.570796327 -0.7853981634 -0.7853981634"/>
+      <geometry><capsule radius="0.08" length="0.7256854249"/></geometry>
+    </visual>
+    <collision>
+      <origin xyz="0.2 0.2 0" rpy="1.570796327 -0.7853981634 -0.7853981634"/>
+      <geometry><capsule radius="0.08" length="0.7256854249"/></geometry>
+    </collision>
+  </link>
+  <joint name="ankle_1" type="revolute">
+    <parent link="front_left_leg"/>
+    <child link="front_left_foot"/>
+    <origin xyz="0.2 0.2 0" rpy="0 -0 0"/>
+    <axis xyz="-0.7071067812 0.7071067812 0"/>
+    <limit lower="0.5235987756" upper="1.745329252" effort="1000" velocity="100"/>
+    <dynamics damping="0" friction="0"/>
+  </joint>
+  <link name="front_right_leg">
+    <inertial>
+      <origin xyz="-0.1 0.1 0" rpy="0 0 0"/>
+      <mass value="0.03915775373"/>
+      <inertia ixx="0.0003432039906" ixy="0.0002247620926" ixz="-8.60672819e-20" iyy="0.0003432039906" iyz="8.156052232e-20" izz="0.0005679660832"/>
+    </inertial>
+    <visual>
+      <origin xyz="-0.1 0.1 0" rpy="1.570796327 0.7853981634 0.7853981634"/>
+      <geometry><capsule radius="0.08" length="0.4428427125"/></geometry>
+    </visual>
+    <collision>
+      <origin xyz="-0.1 0.1 0" rpy="1.570796327 0.7853981634 0.7853981634"/>
+      <geometry><capsule radius="0.08" length="0.4428427125"/></geometry>
+    </collision>
+  </link>
+  <joint name="hip_2" type="revolute">
+    <parent link="torso"/>
+    <child link="front_right_leg"/>
+    <origin xyz="-0.2 0.2 0" rpy="0 -0 0"/>
+    <axis xyz="0 0 1"/>
+    <limit lower="-0.6981317008" upper="0.6981317008" effort="1000" velocity="100"/>
+    <dynamics damping="0" friction="0"/>
+  </joint>
+  <link name="front_right_foot">
+    <inertial>
+      <origin xyz="-0.2 0.2 0" rpy="0 0 0"/>
+      <mass value="0.06759220453"/>
+      <inertia ixx="0.0014421114" ixy="0.00123267926" ixz="-5.655759849e-19" iyy="0.0014421114" iyz="5.996143379e-19" izz="0.00267479066"/>
+    </inertial>
+    <visual>
+      <origin xyz="-0.2 0.2 0" rpy="1.570796327 0.7853981634 0.7853981634"/>
+      <geometry><capsule radius="0.08" length="0.7256854249"/></geometry>
+    </visual>
+    <collision>
+      <origin xyz="-0.2 0.2 0" rpy="1.570796327 0.7853981634 0.7853981634"/>
+      <geometry><capsule radius="0.08" length="0.7256854249"/></geometry>
+    </collision>
+  </link>
+  <joint name="ankle_2" type="revolute">
+    <parent link="front_right_leg"/>
+    <child link="front_right_foot"/>
+    <origin xyz="-0.2 0.2 0" rpy="0 -0 0"/>
+    <axis xyz="0.7071067812 0.7071067812 0"/>
+    <limit lower="-1.745329252" upper="-0.5235987756" effort="1000" velocity="100"/>
+    <dynamics damping="0" friction="0"/>
+  </joint>
+  <link name="left_back_leg">
+    <inertial>
+      <origin xyz="-0.1 -0.1 0" rpy="0 0 0"/>
+      <mass value="0.03915775373"/>
+      <inertia ixx="0.0003432039906" ixy="-0.0002247620926" ixz="-8.60672819e-20" iyy="0.0003432039906" iyz="-8.156052232e-20" izz="0.0005679660832"/>
+    </inertial>
+    <visual>
+      <origin xyz="-0.1 -0.1 0" rpy="-1.570796327 0.7853981634 -0.7853981634"/>
+      <geometry><capsule radius="0.08" length="0.4428427125"/></geometry>
+    </visual>
+    <collision>
+      <origin xyz="-0.1 -0.1 0" rpy="-1.570796327 0.7853981634 -0.7853981634"/>
+      <geometry><capsule radius="0.08" length="0.4428427125"/></geometry>
+    </collision>
+  </link>
+  <joint name="hip_3" type="revolute">
+    <parent link="torso"/>
+    <child link="left_back_leg"/>
+    <origin xyz="-0.2 -0.2 0" rpy="0 -0 0"/>
+    <axis xyz="0 0 1"/>
+    <limit lower="-0.6981317008" upper="0.6981317008" effort="1000" velocity="100"/>
+    <dynamics damping="0" friction="0"/>
+  </joint>
+  <link name="left_back_foot">
+    <inertial>
+      <origin xyz="-0.2 -0.2 0" rpy="0 0 0"/>
+      <mass value="0.06759220453"/>
+      <inertia ixx="0.0014421114" ixy="-0.00123267926" ixz="-5.655759849e-19" iyy="0.0014421114" iyz="-5.996143379e-19" izz="0.00267479066"/>
+    </inertial>
+    <visual>
+      <origin xyz="-0.2 -0.2 0" rpy="-1.570796327 0.7853981634 -0.7853981634"/>
+      <geometry><capsule radius="0.08" length="0.7256854249"/></geometry>
+    </visual>
+    <collision>
+      <origin xyz="-0.2 -0.2 0" rpy="-1.570796327 0.7853981634 -0.7853981634"/>
+      <geometry><capsule radius="0.08" length="0.7256854249"/></geometry>
+    </collision>
+  </link>
+  <joint name="ankle_3" type="revolute">
+    <parent link="left_back_leg"/>
+    <child link="left_back_foot"/>
+    <origin xyz="-0.2 -0.2 0" rpy="0 -0 0"/>
+    <axis xyz="-0.7071067812 0.7071067812 0"/>
+    <limit lower="-1.745329252" upper="-0.5235987756" effort="1000" velocity="100"/>
+    <dynamics damping="0" friction="0"/>
+  </joint>
+  <link name="right_back_leg">
+    <inertial>
+      <origin xyz="0.1 -0.1 0" rpy="0 0 0"/>
+      <mass value="0.03915775373"/>
+      <inertia ixx="0.0003432039906" ixy="0.0002247620926" ixz="8.60672819e-20" iyy="0.0003432039906" iyz="-8.156052232e-20" izz="0.0005679660832"/>
+    </inertial>
+    <visual>
+      <origin xyz="0.1 -0.1 0" rpy="-1.570796327 -0.7853981634 0.7853981634"/>
+      <geometry><capsule radius="0.08" length="0.4428427125"/></geometry>
+    </visual>
+    <collision>
+      <origin xyz="0.1 -0.1 0" rpy="-1.570796327 -0.7853981634 0.7853981634"/>
+      <geometry><capsule radius="0.08" length="0.4428427125"/></geometry>
+    </collision>
+  </link>
+  <joint name="hip_4" type="revolute">
+    <parent link="torso"/>
+    <child link="right_back_leg"/>
+    <origin xyz="0.2 -0.2 0" rpy="0 -0 0"/>
+    <axis xyz="0 0 1"/>
+    <limit lower="-0.6981317008" upper="0.6981317008" effort="1000" velocity="100"/>
+    <dynamics damping="0" friction="0"/>
+  </joint>
+  <link name="right_back_foot">
+    <inertial>
+      <origin xyz="0.2 -0.2 0" rpy="0 0 0"/>
+      <mass value="0.06759220453"/>
+      <inertia ixx="0.0014421114" ixy="0.00123267926" ixz="5.655759849e-19" iyy="0.0014421114" iyz="-5.996143379e-19" izz="0.00267479066"/>
+    </inertial>
+    <visual>
+      <origin xyz="0.2 -0.2 0" rpy="-1.570796327 -0.7853981634 0.7853981634"/>
+      <geometry><capsule radius="0.08" length="0.7256854249"/></geometry>
+    </visual>
+    <collision>
+      <origin xyz="0.2 -0.2 0" rpy="-1.570796327 -0.7853981634 0.7853981634"/>
+      <geometry><capsule radius="0.08" length="0.7256854249"/></geometry>
+    </collision>
+  </link>
+  <joint name="ankle_4" type="revolute">
+    <parent link="right_back_leg"/>
+    <child link="right_back_foot"/>
+    <origin xyz="0.2 -0.2 0" rpy="0 -0 0"/>
+    <axis xyz="0.7071067812 0.7071067812 0"/>
+    <limit lower="0.5235987756" upper="1.745329252" effort="1000" velocity="100"/>
+    <dynamics damping="0" friction="0"/>
+  </joint>
+</robot>

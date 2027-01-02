@@ -46,6 +46,7 @@ from .contracts import (
 from .evaluators.efficiency import (
     compute_efficiency_summary,
     compute_stability_summary,
+    fixed_horizon_auc,
 )
 from .evaluators.fidelity import build_unrun_fidelity_record
 from .registry import (
@@ -55,7 +56,11 @@ from .registry import (
     resolve_method,
     resolve_task_config_dir,
 )
-from .reporting import aggregate_records, write_report_bundle
+from .reporting import (
+    aggregate_records,
+    compute_rliable_summary,
+    write_report_bundle,
+)
 
 __all__ = [
     "collect_environment_metadata",
@@ -259,6 +264,12 @@ def _select_run_checkpoint(
     ``best_checkpoint_path``) and legacy pre-shim ``differentiable_rl.py``
     outputs (``manifest_dir``, ``latest_checkpoint``, ``best_checkpoint``).
     """
+    # Isolated validation ranks checkpoints by success outside the trainer.
+    if checkpoint_selection == "best" and train_out.get("curve_every_updates"):
+        best = train_out.get("best_checkpoint_path")
+        if not best or not Path(best).is_file():
+            raise FileNotFoundError("Missing best validation checkpoint.")
+        return "best", Path(best)
     for dir_key in ("manifest_dir", "run_dir"):
         raw_dir = train_out.get(dir_key)
         if not raw_dir:
@@ -364,6 +375,76 @@ def _run_subprocess(worker_flag: str, spec_path: Path) -> None:
         )
 
 
+class _CheckpointValidation:
+    """Block at a checkpoint until a fresh process finishes validation."""
+
+    def __init__(self, spec: Mapping[str, Any], agent: Path, start: float) -> None:
+        self.spec = spec
+        self.agent = agent
+        self.start = start
+        self.eval_seconds = 0.0
+        self.history: list[dict[str, Any]] = []
+        self.best: Path | None = None
+        self.best_score = -math.inf
+        self.stopped = False
+        self.latest: Path | None = None
+
+    def __call__(self, checkpoint: Path, step: int) -> bool:
+        started = time.perf_counter()
+        folder = checkpoint.parent.parent / "validation"
+        folder.mkdir(exist_ok=True)
+        spec_path = folder / f"step_{step}_spec.json"
+        result_path = folder / f"step_{step}.json"
+        request = {
+            "task_id": self.spec["task_id"],
+            "task_spec": self.spec["task_spec"],
+            "resolved_yaml": str(self.agent),
+            "checkpoint_path": str(checkpoint),
+            "device": self.spec["device"],
+            "eval_seed": self.spec["val_seed"],
+            "eval_episodes": self.spec["eval_episodes"],
+            "eval_envs": self.spec["eval_envs"],
+            "gym_config_override": self.spec.get("gym_config_override"),
+            "result_path": str(result_path),
+        }
+        spec_path.write_text(json.dumps(request, indent=2), encoding="utf-8")
+        _run_subprocess("--_eval-worker", spec_path)
+        nominal = json.loads(result_path.read_text(encoding="utf-8"))["nominal"]
+        score = nominal.get("eval/success_rate")
+        if score is None or not 0.0 <= float(score) <= 1.0:
+            raise ValueError(
+                f"Invalid validation success rate at step {step}: {score!r}"
+            )
+        score = float(score)
+        elapsed_train_s = max(0.0, started - self.start - self.eval_seconds)
+        point = {
+            "step": step,
+            "wall_time_s": elapsed_train_s,
+            "train_only_wall_time_s": elapsed_train_s,
+            "success_rate": score,
+        }
+        for key in ("avg_reward", "avg_length"):
+            if nominal.get(f"eval/{key}") is not None:
+                point[key] = nominal[f"eval/{key}"]
+        self.history.append(point)
+        previous_best = self.best
+        if score > self.best_score:
+            self.best_score, self.best = score, checkpoint
+        # The manifest already points to the new checkpoint. Only retire
+        # intermediate files created during this validation run.
+        obsolete = {self.latest, previous_best} - {None, checkpoint, self.best}
+        for old in obsolete:
+            if old is not None and old.parent == checkpoint.parent:
+                old.unlink(missing_ok=True)
+        self.latest = checkpoint
+        self.eval_seconds += time.perf_counter() - started
+        self.stopped = (
+            self.spec["selection_protocol"] == "val_threshold_stop"
+            and score >= self.spec["success_threshold"]
+        )
+        return self.stopped
+
+
 def _train_worker(spec_path: Path) -> None:
     import torch
 
@@ -403,18 +484,37 @@ def _train_worker(spec_path: Path) -> None:
         resolve_config_path(trainer["gym_config"], base_dir=agent_yaml.parent).resolve()
     )
 
+    overrides = dict(spec.get("trainer_overrides") or {})
     if spec.get("iterations") is not None:
         trainer["iterations"] = int(spec["iterations"])
     if spec.get("num_envs") is not None:
         trainer["num_envs"] = int(spec["num_envs"])
-
-    overrides = dict(spec.get("trainer_overrides") or {})
+    if (
+        spec.get("iterations") is not None or spec.get("num_envs") is not None
+    ) and "total_timesteps" not in overrides:
+        num_envs_eff = int(trainer.get("num_envs", 64))
+        iters_eff = int(trainer.get("iterations", 1))
+        step_mult = int(trainer.get("update_horizon", trainer.get("buffer_size", 1)))
+        if "total_timesteps" in trainer:
+            trainer["total_timesteps"] = iters_eff * step_mult * num_envs_eff
     strip_cg = bool(overrides.pop("__strip_cg_bptt_options__", False))
     for k, v in overrides.items():
         trainer[k] = v
     if strip_cg and isinstance(trainer.get("bptt_options"), dict):
         for k in _CG_BPTT_OPTION_KEYS:
             trainer["bptt_options"].pop(k, None)
+    alg_overrides = spec.get("algorithm_overrides")
+    if isinstance(alg_overrides, Mapping):
+        alg_cfg = cfg.setdefault("algorithm", {}).setdefault("cfg", {})
+        for k, v in alg_overrides.items():
+            alg_cfg[k] = v
+
+    curve_every = spec.get("curve_every_updates")
+    if curve_every:
+        # The trainer still owns periodic and final checkpoint saves.
+        trainer.update(
+            enable_eval=False, save_freq=0, save_frequency_updates=curve_every
+        )
 
     resolved_yaml = work_dir / "resolved_agent.yaml"
     resolved_yaml.write_text(yaml.safe_dump(cfg, sort_keys=False), encoding="utf-8")
@@ -436,8 +536,9 @@ def _train_worker(spec_path: Path) -> None:
     t0_epoch = time.time()
     t0 = time.perf_counter()
     train_summary: Any = None
+    validation = _CheckpointValidation(spec, resolved_yaml, t0) if curve_every else None
     try:
-        train_summary = train_from_config(resolved_yaml)
+        train_summary = train_from_config(resolved_yaml, stop_on_checkpoint=validation)
     finally:
         if dev.type == "cuda":
             torch.cuda.synchronize(dev)
@@ -478,7 +579,22 @@ def _train_worker(spec_path: Path) -> None:
         start_epoch_s=t0_epoch,
     )
 
+    if validation is not None:
+        if not validation.history:
+            raise RuntimeError("No validation checkpoints were produced.")
+        eval_history = validation.history
+        total_steps = int(eval_history[-1]["step"])
+        wall_time_s -= validation.eval_seconds
+        best_ckpt = validation.best
+
     payload = {
+        "selection_protocol": spec.get("selection_protocol", "fixed_budget"),
+        "validation_seed": spec.get("val_seed"),
+        "curve_every_updates": curve_every,
+        "validation_time_s": validation.eval_seconds if validation else None,
+        "stop_reason": (
+            "validation_threshold" if validation and validation.stopped else "budget"
+        ),
         "run_dir": str(run_dir),
         "checkpoint_path": str(latest_ckpt),
         "best_checkpoint_path": str(best_ckpt) if best_ckpt is not None else None,
@@ -490,6 +606,7 @@ def _train_worker(spec_path: Path) -> None:
         "obs_normalization": trainer.get("normalize_observations"),
         "action_clipping": trainer.get("clip_actions_to_space"),
         "wall_time_s": wall_time_s,
+        "train_only_wall_time_s": wall_time_s if validation is not None else None,
         "training_sps": total_steps / max(wall_time_s, 1.0e-9),
         "peak_vram_mb": peak_vram_mb,
         "eval_history": eval_history,
@@ -526,6 +643,7 @@ def _task_from_eval_spec(spec: Mapping[str, Any]) -> tuple[TaskSpec, Path]:
             ),
             sim_prerequisites=tuple(raw.get("sim_prerequisites", ("rigid_only",))),
             grad_tags=tuple(raw.get("grad_tags", ())),
+            action_dim=raw.get("action_dim"),
             isaac_reference_id=raw.get("isaac_reference_id"),
             notes=str(raw.get("notes", "")),
         )
@@ -599,6 +717,42 @@ def _throughput_worker(spec_path: Path) -> None:
     )
 
 
+def _attach_common_fixed_wall_time_auc(run_records: list[dict[str, Any]]) -> None:
+    """Attach per-task shared-horizon ``fixed_wall_time_auc`` across runs."""
+    by_task: dict[str, list[tuple[dict[str, Any], list[float], list[float]]]] = {}
+    for rec in run_records:
+        if rec.get("status") not in ("completed", "passed"):
+            continue
+        hist = rec.get("eval_history") or []
+        xs: list[float] = []
+        ys: list[float] = []
+        for pt in hist:
+            raw_t = pt.get(
+                "train_only_wall_time_s",
+                pt.get("train_wall_sec", pt.get("wall_time_s")),
+            )
+            raw_y = pt.get("success_rate")
+            if raw_t is None or raw_y is None:
+                continue
+            tf, yf = float(raw_t), float(raw_y)
+            if math.isfinite(tf) and math.isfinite(yf) and tf >= 0.0:
+                xs.append(tf)
+                ys.append(yf)
+        if xs and max(xs) > 0.0:
+            by_task.setdefault(str(rec["task_id"]), []).append((rec, xs, ys))
+
+    for entries in by_task.values():
+        common_budget = min(max(xs) for _, xs, _ in entries)
+        if common_budget <= 0.0:
+            continue
+        for rec, xs, ys in entries:
+            eff = rec.get("efficiency")
+            if not isinstance(eff, dict):
+                continue
+            eff["fixed_wall_time_budget_s"] = float(common_budget)
+            eff["fixed_wall_time_auc"] = fixed_horizon_auc(xs, ys, budget=common_budget)
+
+
 def run_benchmark_suite(
     suite: str | Path | SuiteSpec,
     *,
@@ -614,17 +768,41 @@ def run_benchmark_suite(
     eval_episodes_override: int | None = None,
     eval_envs: int = 32,
     checkpoint_selection: Literal["latest", "best"] = "latest",
+    curve_every_updates: int | None = None,
+    early_stop: bool | None = None,
     eval_only: bool = False,
     resume: bool = False,
     save_traces: bool = False,
 ) -> BenchmarkReport:
-    """Execute one Model-Based RL benchmark suite in isolated worker processes."""
+    """Execute a suite with separate validation and held-out evaluation.
+
+    Set ``curve_every_updates`` to validate periodic checkpoints out of process.
+    ``early_stop`` overrides the suite selection protocol without mutating it.
+    Fixed-budget runs never stop on a validation score.
+    """
     if checkpoint_selection not in ("latest", "best"):
         raise ValueError(
             f"checkpoint_selection must be 'latest' or 'best', got {checkpoint_selection!r}."
         )
     suite_spec = suite if isinstance(suite, SuiteSpec) else load_suite(suite)
+    if early_stop is not None:
+        suite_spec = suite_spec.replace(
+            selection_protocol="val_threshold_stop" if early_stop else "fixed_budget"
+        )
     suite_spec.validate()
+    if curve_every_updates is not None and curve_every_updates <= 0:
+        raise ValueError("curve_every_updates must be positive.")
+    if (
+        suite_spec.selection_protocol == "val_threshold_stop"
+        and curve_every_updates is None
+    ):
+        curve_every_updates = 10
+    if curve_every_updates and suite_spec.val_seed == suite_spec.eval_seed:
+        raise ValueError(
+            "Isolated validation requires separate validation and held-out seeds."
+        )
+    if not 0 <= suite_spec.success_threshold <= 1:
+        raise ValueError("success_threshold must be in [0, 1].")
     registry: dict[str, TaskSpec] = dict(load_task_registry())
     if extra_tasks:
         for tid, tspec in extra_tasks.items():
@@ -659,6 +837,19 @@ def run_benchmark_suite(
         suite=suite_spec,
         checkpoint_selection=checkpoint_selection,
     )
+
+    if curve_every_updates and (eval_episodes <= 0 or eval_envs <= 0):
+        raise ValueError("Validation requires positive episode and environment counts.")
+    metadata["curve_every_updates"] = curve_every_updates
+    metadata["eval_episodes"] = eval_episodes
+    validation_settings: dict[str, Any] = {}
+    if curve_every_updates:
+        validation_settings = {
+            "curve_every_updates": curve_every_updates,
+            "eval_episodes": eval_episodes,
+            "eval_envs": eval_envs,
+            "success_threshold": suite_spec.success_threshold,
+        }
 
     gradient_audits: list[dict[str, Any]] = []
     throughput_records: list[dict[str, Any]] = []
@@ -755,6 +946,7 @@ def run_benchmark_suite(
                         "val_seed": suite_spec.val_seed,
                         "selection_protocol": suite_spec.selection_protocol,
                         "dexsim": metadata.get("dexsim_version"),
+                        **validation_settings,
                     }
                 )
                 eval_ood_corners = (
@@ -808,6 +1000,9 @@ def run_benchmark_suite(
                                         "task_id": task_id,
                                         "method_id": method_id,
                                         "agent_yaml": str(agent_yaml),
+                                        "task_spec": task_spec_payload,
+                                        "selection_protocol": suite_spec.selection_protocol,
+                                        **validation_settings,
                                         "trainer_overrides": overrides,
                                         "work_dir": str(run_root),
                                         "result_path": str(train_res_path),
@@ -824,6 +1019,19 @@ def run_benchmark_suite(
                             _run_subprocess("--_train-worker", train_spec_path)
 
                     train_out = json.loads(train_res_path.read_text(encoding="utf-8"))
+                    if (
+                        train_out.get("curve_every_updates")
+                        and train_out.get("validation_seed", suite_spec.val_seed)
+                        != suite_spec.val_seed
+                    ):
+                        raise ValueError("Saved run uses a different validation seed.")
+                    if (
+                        train_out.get("selection_protocol", "fixed_budget")
+                        != suite_spec.selection_protocol
+                    ):
+                        raise ValueError(
+                            "Saved run uses a different selection protocol."
+                        )
                     selected_tag, selected_ckpt = _select_run_checkpoint(
                         train_out, checkpoint_selection
                     )
@@ -915,6 +1123,11 @@ def run_benchmark_suite(
                         provenance=provenance,
                         total_steps=int(train_out.get("total_steps", 0)),
                         wall_time_s=float(train_out.get("wall_time_s", 0.0)),
+                        train_only_wall_time_s=(
+                            float(train_out["train_only_wall_time_s"])
+                            if train_out.get("train_only_wall_time_s") is not None
+                            else efficiency.train_only_wall_time_s
+                        ),
                         training_sps=(float(raw_sps) if raw_sps is not None else None),
                         peak_vram_mb=(
                             float(train_out["peak_vram_mb"])
@@ -925,14 +1138,21 @@ def run_benchmark_suite(
                         strict_success_rate=eval_out.get("strict_success_rate"),
                         avg_return=(
                             float(nom["eval/avg_reward"])
-                            if "eval/avg_reward" in nom
+                            if nom.get("eval/avg_reward") is not None
                             else None
                         ),
                         avg_episode_length=(
                             float(nom["eval/avg_length"])
-                            if "eval/avg_length" in nom
+                            if nom.get("eval/avg_length") is not None
                             else None
                         ),
+                        raw_return=(
+                            float(nom["eval/raw_reward"])
+                            if nom.get("eval/raw_reward") is not None
+                            else None
+                        ),
+                        action_dim=task.action_dim,
+                        physical_quality=eval_out.get("physical_quality") or {},
                         specialist_metrics=eval_out.get("specialist_metrics") or {},
                         efficiency=efficiency,
                         stability=stability,
@@ -944,6 +1164,13 @@ def run_benchmark_suite(
                         rec_dict["robustness"] = eval_out["robustness"]
                     rec_dict["eval"] = eval_out
                     rec_dict["eval_history"] = eval_history
+                    for key in (
+                        "stop_reason",
+                        "curve_every_updates",
+                        "validation_time_s",
+                    ):
+                        if key in train_out:
+                            rec_dict[key] = train_out[key]
                 except Exception as exc:
                     run_root.mkdir(parents=True, exist_ok=True)
                     rec_dict = RunRecord(
@@ -965,7 +1192,9 @@ def run_benchmark_suite(
                 (run_root / "run_record.json").write_text(serialized, encoding="utf-8")
                 run_records.append(rec_dict)
 
+    _attach_common_fixed_wall_time_auc(run_records)
     aggregates = aggregate_records(run_records)
+    metadata["rliable_summary"] = compute_rliable_summary(run_records)
     report = BenchmarkReport(
         schema_version=SCHEMA_VERSION,
         suite_id=suite_spec.suite_id,

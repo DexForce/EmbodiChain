@@ -1,0 +1,1 @@
+../../licenses/Drake-BSD-3-Clause.txt

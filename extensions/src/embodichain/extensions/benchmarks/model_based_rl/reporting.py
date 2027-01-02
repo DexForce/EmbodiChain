@@ -26,10 +26,16 @@ import math
 from pathlib import Path
 from typing import Any
 
-from .contracts import VALID_TASK_FAMILIES, json_safe
+from .contracts import VALID_TASK_FAMILIES, action_dim_bucket, json_safe
+from .evaluators.efficiency import (
+    bootstrap_iqm,
+    performance_profile,
+    probability_of_improvement,
+)
 
 __all__ = [
     "aggregate_records",
+    "compute_rliable_summary",
     "format_markdown_report",
     "write_report_bundle",
 ]
@@ -137,6 +143,16 @@ def aggregate_records(records: Sequence[Mapping[str, Any]]) -> list[dict[str, An
         wall_m, wall_s = _mean_std(
             [_finite_float(r.get("wall_time_s")) for r in scored_items]
         )
+        train_wall_m, train_wall_s = _mean_std(
+            [
+                _finite_float(
+                    r.get("train_only_wall_time_s")
+                    if r.get("train_only_wall_time_s") is not None
+                    else (r.get("efficiency") or {}).get("train_only_wall_time_s")
+                )
+                for r in scored_items
+            ]
+        )
         sps_m, sps_s = _mean_std(
             [
                 _finite_float(
@@ -151,8 +167,17 @@ def aggregate_records(records: Sequence[Mapping[str, Any]]) -> list[dict[str, An
 
         extracted = [_extract_nominal_eval(r) for r in scored_items]
         ret_m, ret_s = _mean_std([x[0] for x in extracted])
+        raw_ret_m, raw_ret_s = _mean_std(
+            [_finite_float(r.get("raw_return")) for r in scored_items]
+        )
         suc_m, suc_s = _mean_std([x[1] for x in extracted])
         strict_m, strict_s = _mean_std([x[2] for x in extracted])
+        hacking_gaps = [
+            x[1] - x[2]
+            for x in extracted
+            if math.isfinite(x[1]) and math.isfinite(x[2])
+        ]
+        hack_m, hack_s = _mean_std(hacking_gaps)
 
         # Efficiency & stability summaries if present.
         sample_aucs = [
@@ -160,12 +185,56 @@ def aggregate_records(records: Sequence[Mapping[str, Any]]) -> list[dict[str, An
             for r in scored_items
         ]
         auc_m, auc_s = _mean_std(sample_aucs)
+        fixed_wall_auc_m, fixed_wall_auc_s = _mean_std(
+            [
+                _finite_float((r.get("efficiency") or {}).get("fixed_wall_time_auc"))
+                for r in scored_items
+            ]
+        )
+        steps_to_th_m, steps_to_th_s = _mean_std(
+            [
+                _finite_float(
+                    (r.get("efficiency") or {}).get("steps_to_threshold_sustained")
+                )
+                for r in scored_items
+            ]
+        )
+        train_wall_to_th_m, train_wall_to_th_s = _mean_std(
+            [
+                _finite_float(
+                    (r.get("efficiency") or {}).get(
+                        "train_only_wall_time_to_threshold_s"
+                    )
+                    if (r.get("efficiency") or {}).get(
+                        "train_only_wall_time_to_threshold_s"
+                    )
+                    is not None
+                    else (r.get("efficiency") or {}).get("wall_time_to_threshold_s")
+                )
+                for r in scored_items
+            ]
+        )
         nan_total = sum(
             int((r.get("stability") or {}).get("nan_count", 0)) for r in scored_items
         )
         oom_total = sum(
             int((r.get("stability") or {}).get("oom_count", 0)) for r in scored_items
         )
+
+        # Continuous physical-quality & specialist metrics.
+        phys_buckets: dict[str, list[float]] = defaultdict(list)
+        for r in scored_items:
+            pq = r.get("physical_quality")
+            if isinstance(pq, Mapping):
+                for k, v in pq.items():
+                    fv = _finite_float(v)
+                    if math.isfinite(fv):
+                        phys_buckets[str(k)].append(fv)
+        physical_quality_agg = {
+            k: _mean_std(vals)[0] for k, vals in sorted(phys_buckets.items())
+        }
+        raw_act_dim = sample.get("action_dim")
+        act_dim = int(raw_act_dim) if raw_act_dim is not None else None
 
         # Specialist metrics.
         spec_buckets: dict[str, list[float]] = defaultdict(list)
@@ -320,22 +389,37 @@ def aggregate_records(records: Sequence[Mapping[str, Any]]) -> list[dict[str, An
                 "total_steps": int(
                     (scored_items[0] if scored_items else sample).get("total_steps", 0)
                 ),
+                "action_dim": act_dim,
+                "action_dim_bucket": action_dim_bucket(act_dim),
                 "wall_time_s_mean": wall_m,
                 "wall_time_s_std": wall_s,
+                "train_only_wall_time_s_mean": train_wall_m,
+                "train_only_wall_time_s_std": train_wall_s,
                 "sps_mean": sps_m,
                 "sps_std": sps_s,
                 "peak_vram_mb_mean": vram_m,
                 "peak_vram_mb_std": vram_s,
                 "nominal_return_mean": ret_m,
                 "nominal_return_std": ret_s,
+                "raw_return_mean": raw_ret_m,
+                "raw_return_std": raw_ret_s,
                 "nominal_success_mean": suc_m,
                 "nominal_success_std": suc_s,
                 "strict_success_mean": strict_m,
                 "strict_success_std": strict_s,
+                "hacking_gap_mean": hack_m,
+                "hacking_gap_std": hack_s,
                 "sample_auc_mean": auc_m,
                 "sample_auc_std": auc_s,
+                "fixed_wall_time_auc_mean": fixed_wall_auc_m,
+                "fixed_wall_time_auc_std": fixed_wall_auc_s,
+                "steps_to_threshold_sustained_mean": steps_to_th_m,
+                "steps_to_threshold_sustained_std": steps_to_th_s,
+                "train_only_wall_time_to_threshold_s_mean": train_wall_to_th_m,
+                "train_only_wall_time_to_threshold_s_std": train_wall_to_th_s,
                 "nan_count": nan_total,
                 "oom_count": oom_total,
+                "physical_quality": physical_quality_agg,
                 "specialist_metrics": specialist_agg,
                 "ood": ood_agg,
                 "_provenance_key": prov_key,
@@ -370,9 +454,170 @@ def aggregate_records(records: Sequence[Mapping[str, Any]]) -> list[dict[str, An
         else:
             s["cg_speedup_vs_eager"] = float("nan")
             s["cg_speedup_sps"] = float("nan")
+
+    # Compute provenance-matched Sample & Train-Only Wall-Time Speedup vs PPO.
+    ppo_base: dict[str, tuple[float, float, tuple[Any, ...] | None]] = {
+        s["task"]: (
+            s["steps_to_threshold_sustained_mean"],
+            s["train_only_wall_time_to_threshold_s_mean"],
+            s["_provenance_key"],
+        )
+        for s in summaries
+        if s["algorithm"] == "ppo"
+    }
+    for s in summaries:
+        pbase = ppo_base.get(s["task"])
+        if pbase is not None and pbase[2] == s["_provenance_key"]:
+            ppo_steps, ppo_wall, _ = pbase
+            cur_steps = s["steps_to_threshold_sustained_mean"]
+            cur_wall = s["train_only_wall_time_to_threshold_s_mean"]
+            s["sample_speedup_vs_ppo"] = (
+                ppo_steps / cur_steps
+                if math.isfinite(ppo_steps)
+                and math.isfinite(cur_steps)
+                and cur_steps > 0.0
+                else float("nan")
+            )
+            s["wall_time_speedup_vs_ppo"] = (
+                ppo_wall / cur_wall
+                if math.isfinite(ppo_wall)
+                and math.isfinite(cur_wall)
+                and cur_wall > 0.0
+                else float("nan")
+            )
+        else:
+            s["sample_speedup_vs_ppo"] = float("nan")
+            s["wall_time_speedup_vs_ppo"] = float("nan")
         s.pop("_provenance_key", None)
 
     return summaries
+
+
+def compute_rliable_summary(
+    records: Sequence[Mapping[str, Any]],
+    *,
+    baseline_method: str = "ppo",
+    metric: str = "strict_or_primary",
+    num_resamples: int = 1000,
+    confidence: float = 0.95,
+    seed: int = 0,
+) -> dict[str, Any]:
+    """Compute rliable-style IQM, 95% CI, P(method > baseline), and DoF scaling.
+
+    Args:
+        records: Per-seed :class:`RunRecord` mappings.
+        baseline_method: Reference method ID for probability of improvement.
+        metric: Score selector — ``"strict_or_primary"`` (default),
+            ``"primary"``, ``"strict"``, ``"sample_auc"``, or ``"fixed_wall_time_auc"``.
+        num_resamples: Stratified bootstrap replicates.
+        confidence: Confidence interval level.
+        seed: Deterministic bootstrap RNG seed.
+    """
+    by_method: dict[str, dict[str, list[float]]] = defaultdict(
+        lambda: defaultdict(list)
+    )
+    by_bucket: dict[str, dict[str, dict[str, list[float]]]] = defaultdict(
+        lambda: defaultdict(lambda: defaultdict(list))
+    )
+    hacking_by_method: dict[str, list[float]] = defaultdict(list)
+
+    for rec in records:
+        status = str(rec.get("status", "completed"))
+        if status in ("not_run", "skipped", "crashed"):
+            continue
+        task_id = str(rec.get("task_id") or rec.get("task"))
+        method_id = str(rec.get("method_id") or rec.get("algorithm"))
+        _, prim, strict = _extract_nominal_eval(rec)
+        if math.isfinite(prim) and math.isfinite(strict):
+            hacking_by_method[method_id].append(prim - strict)
+        if metric == "primary":
+            score = prim
+        elif metric == "strict":
+            score = strict
+        elif metric == "sample_auc":
+            score = _finite_float((rec.get("efficiency") or {}).get("sample_auc"))
+        elif metric == "fixed_wall_time_auc":
+            score = _finite_float(
+                (rec.get("efficiency") or {}).get("fixed_wall_time_auc")
+            )
+        else:
+            score = strict if math.isfinite(strict) else prim
+        if not math.isfinite(score):
+            continue
+        by_method[method_id][task_id].append(score)
+        bucket = action_dim_bucket(rec.get("action_dim"))
+        if bucket is not None:
+            by_bucket[bucket][method_id][task_id].append(score)
+
+    baseline_scores = by_method.get(baseline_method, {})
+    methods_summary: dict[str, dict[str, Any]] = {}
+    for m_id in sorted(by_method):
+        tmap = by_method[m_id]
+        iqm_stats = bootstrap_iqm(
+            tmap, num_resamples=num_resamples, confidence=confidence, seed=seed
+        )
+        poi = (
+            probability_of_improvement(
+                tmap,
+                baseline_scores,
+                num_resamples=num_resamples,
+                confidence=confidence,
+                seed=seed,
+            )
+            if m_id != baseline_method and baseline_scores
+            else None
+        )
+        gaps = hacking_by_method.get(m_id, ())
+        methods_summary[m_id] = {
+            "num_tasks": len(tmap),
+            "num_runs": sum(len(v) for v in tmap.values()),
+            "iqm": iqm_stats["iqm"],
+            "iqm_ci_low": iqm_stats["ci_low"],
+            "iqm_ci_high": iqm_stats["ci_high"],
+            "mean": iqm_stats["mean"],
+            "mean_hacking_gap": (sum(gaps) / len(gaps) if gaps else None),
+            "prob_improvement_vs_baseline": poi,
+            "performance_profile": performance_profile(tmap),
+        }
+
+    bucket_summary: dict[str, dict[str, Any]] = {}
+    for b_name in ("low_1_7", "mid_8_19", "high_20_plus"):
+        if b_name not in by_bucket:
+            continue
+        b_base = by_bucket[b_name].get(baseline_method, {})
+        bucket_summary[b_name] = {}
+        for m_id in sorted(by_bucket[b_name]):
+            tmap = by_bucket[b_name][m_id]
+            iqm_stats = bootstrap_iqm(
+                tmap, num_resamples=num_resamples, confidence=confidence, seed=seed
+            )
+            poi = (
+                probability_of_improvement(
+                    tmap,
+                    b_base,
+                    num_resamples=num_resamples,
+                    confidence=confidence,
+                    seed=seed,
+                )
+                if m_id != baseline_method and b_base
+                else None
+            )
+            bucket_summary[b_name][m_id] = {
+                "num_tasks": len(tmap),
+                "iqm": iqm_stats["iqm"],
+                "iqm_ci_low": iqm_stats["ci_low"],
+                "iqm_ci_high": iqm_stats["ci_high"],
+                "mean": iqm_stats["mean"],
+                "prob_improvement_vs_baseline": poi,
+            }
+
+    return {
+        "metric": metric,
+        "baseline_method": baseline_method,
+        "confidence": confidence,
+        "methods": methods_summary,
+        "by_action_dim_bucket": bucket_summary,
+    }
 
 
 def format_markdown_report(
@@ -381,6 +626,7 @@ def format_markdown_report(
     metadata: Mapping[str, Any] | None = None,
     gradient_audits: Sequence[Mapping[str, Any]] | None = None,
     throughput_records: Sequence[Mapping[str, Any]] | None = None,
+    rliable_summary: Mapping[str, Any] | None = None,
 ) -> str:
     """Render a publication-grade Markdown report grouped by the 5 task families."""
     meta = metadata or {}
@@ -546,6 +792,71 @@ def format_markdown_report(
             )
         lines.append("")
 
+    rl_sum = rliable_summary or meta.get("rliable_summary")
+    if isinstance(rl_sum, Mapping) and rl_sum.get("methods"):
+        base_name = str(rl_sum.get("baseline_method", "ppo"))
+        lines.append(
+            f"## Statistical Summary (rliable: IQM, 95% CI & P(Method > `{base_name}`))"
+        )
+        lines.append("")
+        lines.append(
+            f"| Method | Tasks | Runs | IQM (95% CI) | Equal-Task Mean | Hacking Gap (Prim−Strict) | P(> `{base_name}`) (95% CI) |"
+        )
+        lines.append("| :--- | ---: | ---: | ---: | ---: | ---: | ---: |")
+        for m_id, st in rl_sum["methods"].items():
+            iqm = _finite_float(st.get("iqm"))
+            lo = _finite_float(st.get("iqm_ci_low"))
+            hi = _finite_float(st.get("iqm_ci_high"))
+            iqm_str = (
+                f"{100.0 * iqm:.1f}% [{100.0 * lo:.1f}%, {100.0 * hi:.1f}%]"
+                if math.isfinite(iqm) and math.isfinite(lo) and math.isfinite(hi)
+                else _fmt_pct(iqm)
+            )
+            gap = _finite_float(st.get("mean_hacking_gap"))
+            gap_str = f"{100.0 * gap:+.1f} pp" if math.isfinite(gap) else "—"
+            poi = st.get("prob_improvement_vs_baseline") or {}
+            p_val = _finite_float(poi.get("prob"))
+            p_lo = _finite_float(poi.get("ci_low"))
+            p_hi = _finite_float(poi.get("ci_high"))
+            poi_str = (
+                f"{100.0 * p_val:.1f}% [{100.0 * p_lo:.1f}%, {100.0 * p_hi:.1f}%]"
+                if math.isfinite(p_val) and math.isfinite(p_lo) and math.isfinite(p_hi)
+                else "—"
+            )
+            lines.append(
+                f"| `{m_id}` | {int(st.get('num_tasks', 0))} | {int(st.get('num_runs', 0))} "
+                f"| {iqm_str} | {_fmt_pct(_finite_float(st.get('mean')))} | {gap_str} | {poi_str} |"
+            )
+        lines.append("")
+        buckets = rl_sum.get("by_action_dim_bucket") or {}
+        if buckets:
+            lines.append("## Scaling by Action Dimension (DoF)")
+            lines.append("")
+            lines.append(
+                f"| Action DoF Bucket | Method | Tasks | IQM (95% CI) | Mean | P(> `{base_name}`) |"
+            )
+            lines.append("| :--- | :--- | ---: | ---: | ---: | ---: |")
+            for b_name, m_map in buckets.items():
+                for m_id, st in m_map.items():
+                    iqm = _finite_float(st.get("iqm"))
+                    lo = _finite_float(st.get("iqm_ci_low"))
+                    hi = _finite_float(st.get("iqm_ci_high"))
+                    iqm_str = (
+                        f"{100.0 * iqm:.1f}% [{100.0 * lo:.1f}%, {100.0 * hi:.1f}%]"
+                        if math.isfinite(iqm)
+                        and math.isfinite(lo)
+                        and math.isfinite(hi)
+                        else _fmt_pct(iqm)
+                    )
+                    poi = st.get("prob_improvement_vs_baseline") or {}
+                    p_val = _finite_float(poi.get("prob"))
+                    poi_str = f"{100.0 * p_val:.1f}%" if math.isfinite(p_val) else "—"
+                    lines.append(
+                        f"| `{b_name}` | `{m_id}` | {int(st.get('num_tasks', 0))} "
+                        f"| {iqm_str} | {_fmt_pct(_finite_float(st.get('mean')))} | {poi_str} |"
+                    )
+            lines.append("")
+
     return "\n".join(lines).rstrip() + "\n"
 
 
@@ -574,12 +885,20 @@ def write_report_bundle(
         "not_run_count",
         "crash_count",
         "total_steps",
+        "action_dim",
         "wall_time_s_mean",
+        "train_only_wall_time_s_mean",
         "sps_mean",
         "cg_speedup_vs_eager",
+        "sample_speedup_vs_ppo",
+        "wall_time_speedup_vs_ppo",
         "nominal_success_mean",
         "strict_success_mean",
+        "hacking_gap_mean",
+        "sample_auc_mean",
+        "fixed_wall_time_auc_mean",
         "nominal_return_mean",
+        "raw_return_mean",
         "peak_vram_mb_mean",
     ]
     with csv_path.open("w", newline="", encoding="utf-8") as handle:
@@ -593,6 +912,7 @@ def write_report_bundle(
         metadata=safe_payload.get("metadata"),
         gradient_audits=safe_payload.get("gradient_audits"),
         throughput_records=safe_payload.get("throughput_records"),
+        rliable_summary=(safe_payload.get("metadata") or {}).get("rliable_summary"),
     )
     md_path.write_text(md_text, encoding="utf-8")
     return json_path, csv_path, md_path

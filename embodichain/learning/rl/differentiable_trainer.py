@@ -395,6 +395,8 @@ class DifferentiableTrainer:
                 and self.num_updates % self.cfg.save_frequency_updates == 0
             ):
                 self.save_checkpoint()
+            if getattr(self, "_checkpoint_stop_requested", False):
+                break
 
         return self.get_summary()
 

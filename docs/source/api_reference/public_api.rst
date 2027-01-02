@@ -7886,6 +7886,21 @@ different velocity and force control laws.
 Differentiable quadruped velocity tracking task
 -----------------------------------------------
 
+
+.. currentmodule:: embodichain.extensions.tasks.locomotion.velocity.terms
+
+.. autosummary::
+   :nosignatures:
+
+   action_rate_l2
+   angular_tracking
+   joint_l2
+   joint_limit_cost
+   joint_target
+   linear_tracking
+   planar_l2
+   policy_observations
+
 .. currentmodule:: embodichain.extensions.tasks.locomotion.velocity.diff_quadruped
 
 An 18-DOF floating-base quadruped velocity tracking task on DexUni MuJoCo
@@ -7926,6 +7941,7 @@ families and seven metric categories.
 
 .. autosummary::
 
+   ActionDimBucket
    BenchmarkReport
    CriterionSpec
    EfficiencySummary
@@ -7942,7 +7958,9 @@ families and seven metric categories.
    TaskSpec
    ThroughputRecord
    ValidationIssue
+   action_dim_bucket
    aggregate_records
+   compute_rliable_summary
    format_markdown_report
    list_suites
    load_suite
@@ -7959,6 +7977,7 @@ families and seven metric categories.
 
 .. autosummary::
 
+   ActionDimBucket
    BenchmarkReport
    ContactStratum
    CriterionKind
@@ -7991,6 +8010,7 @@ families and seven metric categories.
    VALID_SELECTION_PROTOCOLS
    VALID_TASK_FAMILIES
    VALID_TRANSITION_TRACKS
+   action_dim_bucket
    json_safe
 
 .. currentmodule:: embodichain.extensions.benchmarks.model_based_rl.registry
@@ -8011,6 +8031,7 @@ families and seven metric categories.
 
    EpisodeTraceCollector
    audit_task_gradients
+   bootstrap_iqm
    bootstrap_paired_difference
    build_mass_friction_perturbation_grid
    build_physics_corner_grid
@@ -8019,7 +8040,11 @@ families and seven metric categories.
    compute_efficiency_summary
    compute_stability_summary
    evaluate_policy_checkpoint
+   fixed_horizon_auc
+   interquartile_mean
    measure_task_throughput
+   performance_profile
+   probability_of_improvement
    rescore_episode_traces
    summarize_ood_regimes
    summarize_robustness_regimes
@@ -8029,9 +8054,14 @@ families and seven metric categories.
 
 .. autosummary::
 
+   bootstrap_iqm
    bootstrap_paired_difference
    compute_efficiency_summary
    compute_stability_summary
+   fixed_horizon_auc
+   interquartile_mean
+   performance_profile
+   probability_of_improvement
    trapezoidal_auc
 
 .. currentmodule:: embodichain.extensions.benchmarks.model_based_rl.evaluators.fidelity
@@ -8075,6 +8105,7 @@ families and seven metric categories.
 .. autosummary::
 
    aggregate_records
+   compute_rliable_summary
    format_markdown_report
    write_report_bundle
 
@@ -8108,23 +8139,41 @@ families and seven metric categories.
 
    register_tasks
 
+.. currentmodule:: embodichain.extensions.benchmarks.model_based_rl.tasks.articulated_manipulation.diff_franka_drawer
+
+.. autosummary::
+
+   DiffFrankaDrawerEnv
+
+.. currentmodule:: embodichain.extensions.benchmarks.model_based_rl.tasks.articulated_manipulation.diff_openarm_drawer
+
+.. autosummary::
+
+   DiffOpenArmDrawerEnv
+
+.. currentmodule:: embodichain.extensions.benchmarks.model_based_rl.tasks.articulated_manipulation.diff_so101_keyboard
+
+.. autosummary::
+
+   DiffSo101KeyboardEnv
+
 .. currentmodule:: embodichain.extensions.benchmarks.model_based_rl.tasks.assembly.diff_peg_insert
 
 .. autosummary::
 
    DiffPegInsertEnv
 
-.. currentmodule:: embodichain.extensions.benchmarks.model_based_rl.tasks.free_object_manipulation.diff_inhand_cube
+.. currentmodule:: embodichain.extensions.benchmarks.model_based_rl.tasks.balance_flight.diff_arl_hover
 
 .. autosummary::
 
-   DiffDexInHandCubeEnv
+   DiffArlHoverEnv
 
-.. currentmodule:: embodichain.extensions.benchmarks.model_based_rl.tasks.free_object_manipulation.diff_bimanual_flip
+.. currentmodule:: embodichain.extensions.benchmarks.model_based_rl.tasks.balance_flight.diff_arl_nav
 
 .. autosummary::
 
-   DiffBimanualFlipEnv
+   DiffArlNavEnv
 
 .. currentmodule:: embodichain.extensions.benchmarks.model_based_rl.tasks.balance_flight.diff_cartpole
 
@@ -8132,8 +8181,262 @@ families and seven metric categories.
 
    DiffCartPoleEnv
 
-.. currentmodule:: embodichain.extensions.benchmarks.model_based_rl.tasks.articulated_manipulation.diff_openarm_drawer
+.. currentmodule:: embodichain.extensions.benchmarks.model_based_rl.tasks.balance_flight.diff_cartpole_camera
 
 .. autosummary::
 
-   DiffOpenArmDrawerEnv
+   DiffCartPoleCameraEnv
+
+.. currentmodule:: embodichain.extensions.benchmarks.model_based_rl.tasks.balance_flight.diff_cartpole_showcase
+
+.. autosummary::
+
+   DiffCartPoleShowcaseEnv
+
+.. currentmodule:: embodichain.extensions.benchmarks.model_based_rl.tasks.balance_flight.diff_double_pendulum
+
+.. autosummary::
+
+   DiffCartDoublePendulumEnv
+
+.. currentmodule:: embodichain.extensions.benchmarks.model_based_rl.tasks.balance_flight.diff_fourbar_pole
+
+.. autosummary::
+
+   DiffFourbarPoleEnv
+
+.. currentmodule:: embodichain.extensions.benchmarks.model_based_rl.tasks.free_object_manipulation.diff_allegro_reorient
+
+.. autosummary::
+
+   DiffAllegroReorientEnv
+
+.. currentmodule:: embodichain.extensions.benchmarks.model_based_rl.tasks.free_object_manipulation.diff_bimanual_flip
+
+.. autosummary::
+
+   DiffBimanualFlipEnv
+
+.. currentmodule:: embodichain.extensions.benchmarks.model_based_rl.tasks.free_object_manipulation.diff_inhand_cube
+
+.. autosummary::
+
+   DiffDexInHandCubeEnv
+
+.. currentmodule:: embodichain.extensions.benchmarks.model_based_rl.tasks.free_object_manipulation.diff_kuka_allegro_lift
+
+.. autosummary::
+
+   DiffKukaAllegroLiftEnv
+
+.. currentmodule:: embodichain.extensions.benchmarks.model_based_rl.tasks.free_object_manipulation.diff_kuka_allegro_lift_camera
+
+.. autosummary::
+
+   DiffKukaAllegroLiftCameraEnv
+
+.. currentmodule:: embodichain.extensions.benchmarks.model_based_rl.tasks.free_object_manipulation.diff_kuka_allegro_reorient
+
+.. autosummary::
+
+   DiffKukaAllegroReorientEnv
+
+.. currentmodule:: embodichain.extensions.benchmarks.model_based_rl.tasks.free_object_manipulation.diff_kuka_allegro_reorient_camera
+
+.. autosummary::
+
+   DiffKukaAllegroReorientCameraEnv
+
+.. currentmodule:: embodichain.extensions.benchmarks.model_based_rl.tasks.free_object_manipulation.diff_shadow_handover
+
+.. autosummary::
+
+   DiffShadowHandoverEnv
+
+.. currentmodule:: embodichain.extensions.benchmarks.model_based_rl.tasks.free_object_manipulation.diff_shadow_reorient
+
+.. autosummary::
+
+   DiffShadowReorientEnv
+
+.. currentmodule:: embodichain.extensions.benchmarks.model_based_rl.tasks.free_object_manipulation.diff_shadow_reorient_camera
+
+.. autosummary::
+
+   DiffShadowReorientCameraEnv
+
+.. currentmodule:: embodichain.extensions.benchmarks.model_based_rl.tasks.locomotion.diff_ant
+
+.. autosummary::
+
+   DiffAntEnv
+
+.. currentmodule:: embodichain.extensions.benchmarks.model_based_rl.tasks.locomotion.diff_humanoid
+
+.. autosummary::
+
+   DiffHumanoidEnv
+
+.. currentmodule:: embodichain.extensions.benchmarks.model_based_rl.tasks.locomotion
+
+.. autosummary::
+   :nosignatures:
+
+   velocity
+
+.. currentmodule:: embodichain.extensions.benchmarks.model_based_rl.tasks.locomotion.velocity
+
+.. autosummary::
+   :nosignatures:
+
+   CommandSpec
+   DEFAULT_EVAL_INTERVAL_STEPS
+   DEFAULT_TOTAL_STEPS
+   DRSpec
+   IsaacVelocityDiffEnv
+   LocoTaskSpec
+   RewardSpec
+   TASK_REGISTRY
+   compute_diff_smooth_v2_terms
+   compute_smooth_reward
+   get_task_spec
+   list_tasks
+   resolve_quad_diagonal_pairs
+
+.. currentmodule:: embodichain.extensions.benchmarks.model_based_rl.tasks.locomotion.velocity.actuator_nets
+
+.. autosummary::
+   :nosignatures:
+
+   ActuatorNetMLPActuator
+   ActuatorNetLSTMActuator
+
+.. currentmodule:: embodichain.extensions.benchmarks.model_based_rl.tasks.locomotion.velocity.actuators
+
+.. autosummary::
+   :nosignatures:
+
+   DiffActuator
+   IdealPDActuator
+   DCMotorActuator
+   DelayedPDActuator
+   RemotizedPDActuator
+   ActuatorNetMLPActuator
+   ActuatorNetLSTMActuator
+   CompositeDiffActuator
+   build_diff_actuator
+
+.. currentmodule:: embodichain.extensions.benchmarks.model_based_rl.tasks.locomotion.velocity.drives
+
+.. autosummary::
+   :nosignatures:
+
+   A1_MOTOR
+   ANYDRIVE
+   GO1_NETWORK
+   GO2_MOTOR
+   GO2_PD
+   SPOT
+
+.. currentmodule:: embodichain.extensions.benchmarks.model_based_rl.tasks.locomotion.velocity.gait
+
+.. autosummary::
+   :nosignatures:
+
+   FootHistory
+   Gait
+
+.. currentmodule:: embodichain.extensions.benchmarks.model_based_rl.tasks.locomotion.velocity.isaac
+
+.. autosummary::
+   :nosignatures:
+
+   ISAACLAB_TASK_MAP
+   build_env_and_agent_cfgs
+   prepare_evaluation
+   stratify_rough_terrain
+
+.. currentmodule:: embodichain.extensions.benchmarks.model_based_rl.tasks.locomotion.velocity.motors
+
+.. autosummary::
+   :nosignatures:
+
+   DiffActuator
+   IdealPDActuator
+   DCMotorActuator
+   DelayedPDActuator
+   RemotizedPDActuator
+
+.. currentmodule:: embodichain.extensions.benchmarks.model_based_rl.tasks.locomotion.velocity.reward_terms
+
+.. autosummary::
+   :nosignatures:
+
+   Joints
+   Gait
+   joint_regularization
+   contact_terms
+   spot_terms
+
+.. currentmodule:: embodichain.extensions.benchmarks.model_based_rl.tasks.locomotion.velocity.rewards
+
+.. autosummary::
+   :nosignatures:
+
+   compute_diff_smooth_v2_terms
+   compute_smooth_reward
+   resolve_quad_diagonal_pairs
+
+.. currentmodule:: embodichain.extensions.benchmarks.model_based_rl.tasks.locomotion.velocity.robots
+
+.. autosummary::
+   :nosignatures:
+
+   CommandSpec
+   RewardSpec
+   DRSpec
+   LocoTaskSpec
+   DEFAULT_TOTAL_STEPS
+   DEFAULT_EVAL_INTERVAL_STEPS
+   TASK_REGISTRY
+   find_matching_indices
+   match_regex_map
+   resolve_asset_path
+   get_task_spec
+   list_tasks
+
+.. currentmodule:: embodichain.extensions.benchmarks.model_based_rl.tasks.locomotion.velocity.rotations
+
+.. autosummary::
+   :nosignatures:
+
+   quat_wxyz_to_mat
+   quat_normalize
+   quat_conj
+   quat_mul
+   quat_exp
+   quat_log
+
+.. currentmodule:: embodichain.extensions.benchmarks.model_based_rl.tasks.locomotion.velocity.runtime
+
+.. autosummary::
+   :nosignatures:
+
+   build_adjoint
+   is_cuda_oom
+   runtime_versions
+
+.. currentmodule:: embodichain.extensions.benchmarks.model_based_rl.tasks.locomotion.velocity.spec
+
+.. autosummary::
+   :nosignatures:
+
+   CommandSpec
+   RewardSpec
+   DRSpec
+   LocoTaskSpec
+   DEFAULT_TOTAL_STEPS
+   DEFAULT_EVAL_INTERVAL_STEPS
+   find_matching_indices
+   match_regex_map
+   resolve_asset_path

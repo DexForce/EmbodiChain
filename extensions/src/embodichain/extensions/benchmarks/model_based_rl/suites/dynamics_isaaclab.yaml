@@ -1,0 +1,40 @@
+suite_id: dynamics_isaaclab
+tier: full
+track: dynamics
+description: Complete 20-task Isaac Lab differentiable physics port suite (including closed-loop four-bar swing-up) across balance/flight, locomotion, articulated manipulation, and dexterous manipulation.
+selection_protocol: fixed_budget
+eval_episodes: 256
+eval_seed: 777
+val_seed: 2731
+success_threshold: 0.80
+sustain_evals: 3
+enable_gradient_audit: true
+enable_throughput_bench: true
+enable_robustness: false
+enable_fidelity: false
+tasks:
+  - diff_cartpole
+  - diff_cartpole_camera
+  - diff_cartpole_showcase
+  - diff_double_pendulum
+  - diff_fourbar_pole
+  - diff_arl_hover
+  - diff_arl_nav
+  - diff_ant
+  - diff_humanoid
+  - diff_openarm_drawer
+  - diff_franka_drawer
+  - diff_so101_keyboard
+  - diff_allegro_reorient
+  - diff_shadow_reorient
+  - diff_shadow_reorient_camera
+  - diff_shadow_handover
+  - diff_kuka_allegro_lift
+  - diff_kuka_allegro_lift_camera
+  - diff_kuka_allegro_reorient
+  - diff_kuka_allegro_reorient_camera
+methods:
+  - shac
+  - apg
+  - ppo
+seeds: [0]
