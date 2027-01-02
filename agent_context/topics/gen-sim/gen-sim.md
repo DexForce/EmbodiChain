@@ -25,6 +25,7 @@ Paths are relative to `embodichain/gen_sim/` unless qualified.
 | Baseline cache, saved runs and pose playback | `scene_engine/randomization/baseline.py`, `persistence.py`, `loading.py` |
 | Whole-scene USD package | `scene_engine/pipeline/utils/scene_usd.py`: `build_scene_usd()`, direct preview loading; `usd_scene.py`: entity index |
 | DexSim AssetRevision delivery | `scene_engine/pipeline/utils/scene_package.py`: SDK packaging, semantic package validation and workspace recovery; [output contract](../../../embodichain/gen_sim/README.md#relocate-and-reopen-a-scene-engine-package) |
+| Blender or GLB → one physical USD asset | `asset_engine/cli/blender.py`: `gensim asset from-blender`. `asset_engine/pipeline/_blender_export.py` runs in the Blender worker. `_blender.py` owns physics, measurement checks, DexSim audit and publication. |
 | General asset ingest | `asset_engine/pipeline/ingest.py`: `ingest_one_asset()` |
 | Standalone asset generation | `asset_engine/cli/start.py` dispatches to `asset_engine/pipeline/_generation.py`; `asset_engine/pipeline/_delivery.py` prepares local USD and optional packages. [Usage](../../../embodichain/gen_sim/README.md#generate-one-rigid-mesh) |
 | Asset orientation and scaling orchestration | `asset_engine/utils/_simready_pipeline.py`; `simready_utils.py` and `full_blender.py` retain geometry/render/export adapters and entry points |
@@ -46,9 +47,14 @@ materialization, while GenSim owns task requirements, qualification and deployme
 validity. Task plans, generated scenes, qualification reports and prepared
 deployments use separate immutable manifests. Expected scene incompatibility is a
 structured qualification result; artifact corruption and transport failure remain
-errors. These operations reserve the durable identity and feedback boundary needed
-by a later bounded agent loop, but do not implement an agent runtime, MCP transport
-or automatic retry loop.
+errors. The optional Blender provider lives in `tools/blender_provider/`. Its local
+and sample-adapter modes use pinned recipes, audit each part group and publish
+a rigid scene. `feedback` opts a Blender run into `_feedback.py` for bounded
+single-environment E1 on-placement correction. `_placement_capture.py` acquires
+native pair support and geometry before reset. The outer verdict requires
+independent TaskSpec evaluation and a verified attempt inventory. Reuse frozen
+plans, preserve failed attempts and keep ordinary runs single pass. See the
+[tray repair example](../../../examples/gensim/blender_pick_place/README.md).
 
 Run configuration forwards provider options into the hashed request and records
 the job reference before waiting. The command guide covers timeouts, completed

@@ -94,6 +94,175 @@ and the matching task inputs.
 | Repository | Provider ID | Available integration |
 | --- | --- | --- |
 | [Roboparty/RoboHome](https://github.com/Roboparty/RoboHome) | `robohome` | The optional `embodichain-robohome` adapter calls RoboHome's CLI in a local worker and publishes rigid scenes. The `shell` workflow has a verified dual-UR5 example. The `furnished` workflow requires a matching external asset release. |
+| [3DCodeFactory/3DCodeFactory](https://github.com/3DCodeFactory/3DCodeFactory) | `blender` | Packed local Blender projects, GLBs, or a user-supplied sample adapter. Optional physical feedback for a single placement. |
+
+### Blender and 3DCodeFactory
+
+Install the optional Blender provider on Linux, in the GenSim environment.
+The offline example builds its own tray and cube, uses scripted model responses,
+and exercises real robot simulation. Use a fresh output directory.
+
+```bash
+python -m pip install ./tools/blender_provider
+export EMBODICHAIN_BLENDER_EXECUTABLE=/opt/blender/blender
+python -m examples.gensim.blender_pick_place --output outputs/tray-repair
+```
+
+#### Select assets and pin a job
+
+Create a worker YAML file. Its paths resolve relative to that file. Keep the
+job store private on a local filesystem with POSIX locking.
+
+```yaml
+jobs_root: jobs
+recipe: recipe.yaml
+```
+
+Use [the asset converter](../overview/generative_sim/asset_engine.md#blender-to-simready-usd)
+with `--list-objects` to find exact names. This sample recipe keeps the original
+layout. Use your own part names, measured masses and verified source image.
+
+```yaml
+sources:
+  desk: scene.blend
+objects:
+  - uid: table
+    source: desk
+    members: ["Table"]
+    body: static
+  - uid: cup
+    source: desk
+    members: ["Cup body", "Cup handle"]
+    body: dynamic
+    mass_kg: 0.10
+    category: cup
+    affordances: [graspable, placeable]
+  - uid: tray
+    source: desk
+    members: ["Tray", "Rim"]
+    body: static
+    collision: triangle_mesh
+```
+
+Use packed Blender projects without linked libraries or self-contained GLBs.
+Source paths must be relative to the recipe, without symlinks or parent
+traversal. Each part can belong to one body. Only listed parts are included.
+Each body gets a unique ASCII identifier, an independent USD prim, one local
+measurement GLB and a physics declaration. Optional `description`, `category`
+and `affordances` describe the object. The converter applies `friction`,
+`restitution` and `collision`. The provider uses the measured center unless
+`position_m` overrides it. Positions and `rotation_euler_xyz_degrees` are in
+the Z-up runtime frame. World transforms have already been baked into the
+local vertices. Leave rotation at zero to retain source orientation.
+
+Run `python -m embodichain_blender /absolute/path/worker.yaml` and copy the
+printed options into your [GenSim run](../overview/generative_sim/task_engine.md#continue-to-execution).
+Use a reference image that corresponds to the requested scene and task.
+Recompute pins when the recipe, files or installed converter change.
+
+```yaml
+scene_provider:
+  id: blender
+  profile:
+    worker_config: /absolute/path/worker.yaml
+  options:
+    mode: local
+    recipe_sha256: "<printed digest>"
+    source_bundle_sha256: "<printed digest>"
+    converter_profile_sha256: "<printed digest>"
+    seed: 42
+scene_wait_timeout_s: 900
+```
+
+Submit with `embodichain gensim run --config run.yaml`. Completed jobs retain
+an immutable scene with a USDZ, hashed GLBs and per-object provenance.
+An identical submission reopens its job. Inspect the job's `worker.log` on failure.
+Cancellation is cooperative at stage boundaries. Resume reconnects to a running
+worker or restarts an interrupted worker from checked cached assets.
+Failed and cancelled submissions keep their keys. Change the seed for a new job.
+
+#### Supply generated geometry
+
+To call a trusted [3DCodeFactory sample adapter](https://github.com/3DCodeFactory/3DCodeFactory/blob/0782d245449231eb74358cf941eb15c30ff1e38c/docs/adapters.md),
+use one recipe source named `scene.glb` and add the following fields to the
+**worker** YAML. Recompute pins, including `mode: generator`.
+
+```yaml
+command: [/opt/scene-service/sample-adapter]
+generator_revision: "deployment-v1"
+timeout_s: 600
+max_bytes: 536870912
+```
+
+The executable receives `--job PATH` with a protocol v1 `sample` request.
+The input includes a read-only reference path, `backend: blender`, and a
+JSON task prompt containing the scene requirements, recipe, seed and delivery
+instruction. The adapter must write the requested result file with an absolute
+`artifact` directory inside the job output and a self-contained `scene.glb`
+there. Model and harness IDs are optional. Generated Python is never executed
+by GenSim. The worker passes only path and locale environment variables.
+Configure model endpoints, credentials, paid-call quotas, sandboxing and
+disk limits in the trusted launcher. The worker checks the returned file size
+and limits the launcher runtime. Generated geometry is cached across corrections
+to avoid paying for the same sample twice.
+
+#### Enable physical feedback
+
+Add this optional section at the top level of a Blender run config. Omit it
+for the ordinary single pass. Feedback requires a new provider request and
+a single environment with one E1 pick and place **on** a static support.
+Select a verified policy and either prepare the grasp cache or specify a
+calibrated pickup pose. Other goals, moving targets and unsupported evidence
+cannot receive an acceptance certificate from this controller.
+
+```yaml
+feedback:
+  max_attempts: 4
+  timeout_s: 1800
+  stable_steps: 4
+  support_gap_m: 0.004
+  resume: false
+```
+
+The first attempt counts toward the limit. The time budget controls admission
+of new attempts and scene waits. Active simulation and model calls retain
+their own timeouts. The task, bindings, runtime settings, declared thresholds
+and execution policy remain fixed. The controller verifies that the payload
+starts at rest away from the goal, is lifted by more than 1 cm, acquired and
+released in order, and remains inside the target footprint with native support.
+The final window must cover consecutive post-release steps. A missing or
+inconsistent observation leaves acceptance unavailable.
+
+When a convex support fills a cavity and the measured height gap fails, the
+controller can rebuild just the static support with triangle collision.
+For a failed pickup, optionally supply `feedback.pick_poses`, a prioritized
+list of **calibrated** row-major 4 × 4 object-to-TCP transforms, each flattened
+into 16 numbers. A grasp-only revision reuses the previous scene. For binding,
+layout and planning failures, authorize exact replacements in
+`feedback.alternatives`. Always include the old value. For example, if the
+recipe explicitly declares the original tray center, a permitted move is
+
+```yaml
+feedback:
+  alternatives:
+    - operation: set_position
+      uid: tray
+      expected: [0.60, 0.18, 0.758]
+      value: [0.55, 0.18, 0.758]
+```
+
+Use `set_members` with two lists of exact part names for an approved part
+regrouping. These changes must respect the frozen task and source image.
+Scale, mass and verification limits are never correction actions.
+Unrecognized failures and exhausted alternatives stop the loop.
+
+Read the **outer** `run_manifest.json` first. It lists attempts, content
+digests, corrections and the accepted directory, if any. Each attempt
+retains the native report, available `physical_report.json` with contact and
+pose samples, and `decision.json`. A successful native episode can still fail
+the independent physical check. Use `resume: true` with the same output to
+verify recorded attempts and continue a pre-execution interruption. Review
+any unsealed attempt that may already have executed before starting a new run.
 
 ### RoboHome configuration
 

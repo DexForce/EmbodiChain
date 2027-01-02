@@ -28,6 +28,7 @@ __all__ = []
 _SCENE_RENDERING = "scene_engine/pipeline/utils/_blender_rendering.py"
 _ASSET_OPERATIONS = "_blender_operations.py"
 _OPERATIONS = {
+    "export_asset": ("asset_engine/pipeline/_blender_export.py", "_export_asset"),
     "front_top": (_SCENE_RENDERING, "_render_object_front_top_views"),
     "pose_candidate": (_SCENE_RENDERING, "_render_grounded_pose_candidate"),
     "asset_posture": (_SCENE_RENDERING, "_render_asset_posture"),

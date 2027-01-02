@@ -21,6 +21,7 @@ configuration owners:
 
 | Entry point | Input and output | Owner under `embodichain/gen_sim/` |
 | --- | --- | --- |
+| [`embodichain gensim asset from-blender`](#blender-to-simready-usd) | Blender project or GLB selection → one physical USD and local GLB | `asset_engine/cli/blender.py`, `asset_engine/pipeline/_blender.py` |
 | `embodichain asset-engine` | One local asset directory → UUID asset directory and registry entry | `asset_engine/cli/start.py`, `asset_engine/pipeline/ingest.py` |
 | SimReady browser workflow | Uploaded mesh/material files → the same CLI conversion and a downloadable mesh | `gradio_ui/app_asset_engine.py` |
 | Scene Engine asset preparation | Generated meshes and graph-conditioned placement inputs → scene-owned prepared assets | `scene_engine/pipeline/utils/simready_processor.py` |
@@ -31,6 +32,86 @@ flows. The general CLI does not generate a scene graph, choose task roles, or
 build a runnable Gym deployment. A physics-mode annotation of `articulation`
 also does not synthesize links or joints; use the separate generation service
 under [articulated asset generation](#articulated-asset-generation).
+
+## Blender to SimReady USD
+
+Use `embodichain gensim asset from-blender` to prepare **one rigid asset**
+offline. The converter snapshots the active scene at its saved frame. You can
+group a cup and its handle, or export a fixed room as one static object.
+Convert independently moving objects separately. The command does not infer
+joints or task roles, call model services, or register the result in a catalog.
+
+Use the GenSim installation with DexSim's SimReady USD auditor and a Blender
+worker with USD and glTF support. Blender 4.5 LTS was tested. Select the
+application with `EMBODICHAIN_BLENDER_EXECUTABLE` or the isolated bpy interpreter
+with `EMBODICHAIN_BLENDER_PYTHON`. The application takes precedence.
+Only open trusted assets. The worker disables embedded script execution on
+open but can still read linked project resources. Keep external dependencies
+available or pack them in Blender. A GLB input must be self-contained.
+
+```bash
+export EMBODICHAIN_BLENDER_EXECUTABLE=/opt/blender/blender
+embodichain gensim asset from-blender --input kitchen.blend --list-objects
+
+# Adapt the exact names to the listing. Supply the measured mass in kilograms.
+embodichain gensim asset from-blender --input kitchen.blend \
+    --object "Cup" --object "Handle" --body dynamic --mass-kg 0.1 \
+    --output outputs/cup --package
+
+embodichain gensim asset from-blender --input kitchen.glb \
+    --object "Tray" --object "Rim" --output outputs/tray
+```
+
+| Choice | Effect |
+| --- | --- |
+| `--object NAME` | Repeat for each part. Omit to snapshot all visible geometry. Meshes, curves, text and surfaces are evaluated as meshes. Hidden, missing or faceless requested parts fail conversion. Lights and cameras are excluded. |
+| `--origin center` (default) | Subtract the combined axis-aligned bounds center. Add `selection.pivot_m` in Z-up meters to restore the original scaled placement. Use `--origin world` to keep world coordinates. |
+| `--scale` | Positive uniform multiplier after Blender units are converted to meters. Defaults to 1. Parent transforms and scale are baked once. |
+| `--body static` (default) | Uses `--collision triangle_mesh` per mesh to retain cavities. You can explicitly choose `convex_hull` for volumetric meshes. |
+| `--body dynamic` | Requires positive `--mass-kg` for the whole body. Uses one convex hull per mesh. Split hollow objects into volumetric parts to avoid closing openings. Planar parts cannot provide a hull. |
+| `--friction`, `--restitution` | Static and dynamic friction share a nonnegative value (default 0.5). Restitution ranges from 0 to 1 (default 0). |
+
+Choose a fresh output directory. Publication follows a geometry check, local
+dependency check and DexSim source audit. If packaging is requested it must
+also succeed. Move the directory together to keep texture references valid.
+
+| File | Use |
+| --- | --- |
+| `usd/asset.usda` | Z-up meters, default prim `/Asset`, physical colliders and USD Preview Surface materials. |
+| `asset.glb` | Y-up, metric, geometry-only mesh for measurement. Do not use this proxy to verify color or other visual properties. |
+| `manifest.json` | Input file digest, selected names, Blender version and frame, bounds, pivot, physics, material substitutions and output hashes. The source digest covers the main file only. |
+| `audit.json` | DexSim source checks and parser warnings. Runtime contacts, task success and certification require separate evaluation. |
+| `asset_package.zip` | Optional validated DexSim AssetRevision archive from `--package`. |
+
+Review `selection.default_material_objects` and `selection.fallback_surfaces`
+in the manifest. Missing slots receive a default material. A material with
+no exported Preview Surface receives neutral gray. Bake procedural materials
+before conversion when their appearance matters.
+
+Load the asset using the regular [rigid object](../sim/sim_rigid_object.md)
+configuration in an existing simulation. The example assumes the centered
+cup export above.
+
+```python
+from embodichain.lab.sim.cfg import RigidObjectCfg, UsdSourceCfg
+
+cup = sim.add_rigid_object(
+    RigidObjectCfg(
+        uid="cup",
+        source=UsdSourceCfg(
+            file_path="outputs/cup/usd/asset.usda", source_prim_path="/Asset"
+        ),
+        asset_physics_mode="preserve",
+        source_pose_mode="config",
+        init_pos=[0.45, 0.02, 0.85],
+    )
+)
+sim.prepare()
+```
+
+For a task-conditioned scene, a [scene provider](../../guides/scene_providers.md)
+must additionally compose the rigid assets, identify their roles and publish
+a scene manifest and runtime USDZ.
 
 ## Model-service ownership
 
