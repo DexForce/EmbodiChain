@@ -17,8 +17,11 @@
 
 Exposes task-defined Newton kinematics Warp bridges (:class:`NewtonStepFunc`,
 :class:`tape_context`), the read-only :class:`DifferentiableDynamicsView` for
-DexUni rigid-body dynamics, and the managed differentiable CUDA 3D Gaussian
-Splatting capture API (:class:`GaussianCameras`, :class:`GaussianCaptureInputs`,
+DexUni rigid-body dynamics, the Gym-free :class:`DifferentiableDynamicsSession`
+and :class:`~embodichain.lab.sim.diff.session.DifferentiableRollout` rollout runner, the batched contact-implicit
+:class:`DifferentiableTrajectoryOptimizer` with :func:`verify_trajectory_parity`,
+and the managed differentiable CUDA 3D Gaussian Splatting capture API
+(:class:`GaussianCameras`, :class:`GaussianCaptureInputs`,
 :class:`GaussianAttributeOverride`, :class:`GaussianCaptureBinding`,
 :class:`GaussianPoseBinding`, :func:`se3_exp`).
 """
@@ -38,15 +41,37 @@ from .gaussian_capture import (
     GaussianPoseBinding,
     se3_exp,
 )
+from .session import (
+    DifferentiableDynamicsSession,
+    DifferentiableRollout,
+)
+from .traj_opt import (
+    BatchedOptGuardCfg,
+    DifferentiableTrajOptCfg,
+    DifferentiableTrajectoryOptimizer,
+    ParityReport,
+    TrajOptProblem,
+    TrajOptResult,
+    verify_trajectory_parity,
+)
 
 __all__ = [
+    "BatchedOptGuardCfg",
+    "DifferentiableDynamicsSession",
     "DifferentiableDynamicsView",
+    "DifferentiableRollout",
+    "DifferentiableTrajOptCfg",
+    "DifferentiableTrajectoryOptimizer",
     "GaussianAttributeOverride",
     "GaussianCameras",
     "GaussianCaptureBinding",
     "GaussianCaptureInputs",
     "GaussianPoseBinding",
     "NewtonStepFunc",
+    "ParityReport",
+    "TrajOptProblem",
+    "TrajOptResult",
     "se3_exp",
     "tape_context",
+    "verify_trajectory_parity",
 ]

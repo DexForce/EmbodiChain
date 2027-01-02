@@ -443,6 +443,58 @@ class DifferentiableDynamicsView:
                 pos = pos - origin
         return pos, selected[..., 3:7]
 
+    def body_velocities(
+        self,
+        state: FunctionalSolverState,
+        bodies: int | str | Sequence[int | str] | torch.Tensor,
+    ) -> tuple[torch.Tensor, torch.Tensor]:
+        """Return differentiable ``(lin_vel, ang_vel)`` for one or more bodies.
+
+        Args:
+            state: Current functional solver state.
+            bodies: Single body index/name or sequence/tensor of per-world local
+                body indices.
+
+        Returns:
+            ``(lin_vel, ang_vel)`` shaped ``(B, 3)`` / ``(B, 3)`` for a single
+            body, or ``(B, K, 3)`` / ``(B, K, 3)`` for multiple bodies.
+        """
+        body_qd = state.physical["body_qd"].reshape(
+            self._num_envs, self.bodies_per_world, 6
+        )
+        if isinstance(bodies, str):
+            sel: int | torch.Tensor = self.body_local_index(bodies)
+        elif isinstance(bodies, int):
+            sel = bodies
+        elif isinstance(bodies, torch.Tensor):
+            sel = bodies
+        else:
+            sel = torch.tensor(
+                [
+                    self.body_local_index(b) if isinstance(b, str) else int(b)
+                    for b in bodies
+                ],
+                dtype=torch.long,
+                device=self._device,
+            )
+        selected = body_qd[:, sel]
+        return selected[..., :3], selected[..., 3:6]
+
+    def adjoint_valid(self, state: FunctionalSolverState) -> torch.Tensor:
+        """Return per-environment ``(num_envs,)`` boolean adjoint validity mask.
+
+        Args:
+            state: Functional solver state produced by a differentiable step.
+
+        Returns:
+            Boolean tensor of shape ``(num_envs,)`` on ``device``. Defaults to
+            all ``True`` when the solver does not emit ``adjoint_valid`` history.
+        """
+        raw = state.history.get("adjoint_valid")
+        if raw is None:
+            return torch.ones((self._num_envs,), dtype=torch.bool, device=self._device)
+        return raw.to(device=self._device, dtype=torch.bool)
+
     def body_wrench_tensor(self, body: int | str, wrench: torch.Tensor) -> torch.Tensor:
         """Pack a ``(B, 6)`` wrench onto ``body``'s slot in ``(B, num_movable_bodies, 6)``."""
         slot = self.body_wrench_slot(body) if isinstance(body, str) else int(body)

@@ -32,7 +32,9 @@ private DexSim/MuJoCo solver handles. It then invokes task hooks
 controller writes, ordinary manager terms, native sensors, recording or a
 second `sim.update` in a functional trajectory.
 
-The Scene binding in `lab/sim/diff/_transition.py` selects:
+The Scene binding in `lab/sim/diff/session.py` (`DifferentiableDynamicsSession`,
+re-exported in `lab/sim/diff/_transition.py` as `_SceneTransition` for internal
+compatibility) selects:
 
 - `kinematics` uses `semi_implicit` for model preparation and owned Warp FK
   for the control step. No native integration runs.
@@ -76,6 +78,41 @@ seeds. Imported connect/weld/joint equalities do not enable live dynamic
 weld edits in gradient mode. See the
 [DexUni adjoint guide](../../../docs/source/overview/sim/sim_manager/physics/newton/dexuni.md#differentiable-rigid-dynamics-mujoco-adjoint)
 for the complete parameter and coverage boundary.
+
+## Gym-free differentiable session and trajectory optimization
+
+Non-Gym workloads (contact-implicit trajectory optimization, system
+identification, MPC) use `DifferentiableDynamicsSession` and
+`DifferentiableTrajectoryOptimizer` directly from `embodichain.lab.sim.diff`
+against any prepared `SimulationManager` configured with `NewtonPhysicsCfg` and
+`requires_grad=True`:
+
+- `DifferentiableDynamicsSession(sim, cfg, intervals=1)` binds the fixed scene
+  topology, provides `initial_state()`, `state_from_mujoco()`, `advance()`, and
+  batched multi-step `rollout()` with step-aggregated `adjoint_valid` masks and
+  configurable `tail_states` retention. `DifferentiableDynamicsView` exposes
+  read-only differentiable accessors including `body_poses()`,
+  `body_velocities()`, and `adjoint_valid()`.
+- `embodichain.compute.trajectory.splines` (`BSplineTrajectoryParam`,
+  `BSplineTrajectorySpec`, `DirectTrajectoryParam`, `bspline_knot_shift_matrix`,
+  `shift_bspline_knots`, `knot_smoothness_penalty`, `knot_hold_penalty`,
+  `trajectory_velocity_penalty`) provides pure-PyTorch batched trajectory
+  parameterizations (including end-clamped B-splines, knot-0 DOF pinning,
+  warm-start shifting via `.shift()`, suffix slicing, and continuous-time
+  `.evaluate_at()`) with zero `lab`/`dexsim` dependencies.
+- `DifferentiableTrajectoryOptimizer` + `BatchedOptGuardCfg` runs batched Adam
+  with per-env `adjoint_valid`/NaN gradient isolation, per-env L2 gradient
+  clipping, best-so-far tracking, derailment rollback, convergence snapshots,
+  and deterministic `optimize_multi_seed()` warm-start diversity.
+- `embodichain.lab.sim.mpc` provides closed-loop receding- and shrinking-horizon
+  GPU MPC planners sharing `MPCProblem` / `MPCStepResult` / `MPCPlannerProtocol`:
+  `GradientMPCPlanner` (zero-CPU-sync first-order adjoint MPC with warm-start
+  momentum decay and `BatchedOptGuardCfg`) and `SamplingMPCPlanner` (GPU-parallel
+  `MPPI`, `DIAL-MPC` dual-level annealing, and `elite` selection under
+  `torch.no_grad()`), plus `broadcast_functional_state` /
+  `state_from_mujoco_repeated` for multi-arena state replication.
+- `verify_trajectory_parity()` compares canonical-frame optimized rollout
+  states against rotated world-frame full-scene replay states (`ParityReport`).
 
 ## Lightweight path
 
@@ -170,6 +207,13 @@ Newton dynamics.
 
 ## Validation
 
+- `tests/compute/test_trajectory_splines.py` for pure-PyTorch B-spline
+  parameterization and regularization penalties
+- `tests/sim/diff/test_dynamics_session.py`, `tests/sim/diff/test_traj_opt.py`,
+  and `tests/sim/mpc/test_mpc.py` for `DifferentiableDynamicsSession`,
+  `DifferentiableTrajectoryOptimizer`, `BatchedOptGuardCfg`,
+  `GradientMPCPlanner`, `SamplingMPCPlanner` (MPPI/DIAL-MPC), and
+  `verify_trajectory_parity`
 - `tests/gym/envs/test_differentiable_embodied_env.py` for legacy callbacks
 - `tests/gym/envs/test_differentiable_gym.py` for real functional scenes
 - `tests/gym/envs/tasks/test_motion_model.py` and `tests/learning/test_nerd_env.py`
