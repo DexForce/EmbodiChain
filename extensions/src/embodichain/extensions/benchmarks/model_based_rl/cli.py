@@ -157,6 +157,11 @@ def build_parser() -> argparse.ArgumentParser:
     rep_p.add_argument("--input", type=Path, required=True)
     rep_p.add_argument("--output", type=Path, default=None)
 
+    plot = sub.add_parser("plot", help="Plot validation curves from results.json.")
+    plot.add_argument("--input", type=Path, required=True)
+    plot.add_argument("--output", type=Path, default=None)
+    plot.add_argument("--format", choices=("png", "pdf", "svg"), default="png")
+
     return parser
 
 
@@ -313,6 +318,24 @@ def main(argv: Sequence[str] | None = None) -> int:
             args.output.write_text(text, encoding="utf-8")
         else:
             print(text)
+        return 0
+
+    if args.subcommand == "plot":
+        from ._plotting import write_learning_curves
+
+        raw = json.loads(args.input.read_text(encoding="utf-8"))
+        out_dir = args.output or args.input.parent / "curves"
+        try:
+            paths = write_learning_curves(raw, out_dir, image_format=args.format)
+        except ModuleNotFoundError as exc:
+            if exc.name != "matplotlib":
+                raise
+            parser.error(
+                "Plotting requires matplotlib. Install with pip install matplotlib."
+            )
+        if not paths:
+            parser.error("No measured validation success curves found in this report.")
+        print(f"Wrote {len(paths)} learning curve figures to {out_dir.resolve()}")
         return 0
 
     if args.subcommand == "report":

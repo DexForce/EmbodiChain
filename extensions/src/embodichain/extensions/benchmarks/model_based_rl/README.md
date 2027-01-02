@@ -76,3 +76,21 @@ embodichain benchmark model-based-rl run --suite dynamics_standard --tasks diff_
 2. Add the module path to `_TASK_MODULES` in `tasks/__init__.py`.
 3. Declare the task's `TaskSpec`, primary/strict physical criteria, specialist metrics, and prerequisites in `suites/tasks/<family>.yaml`.
 4. Run `embodichain benchmark model-based-rl validate --suite <suite>` to verify full contract compliance.
+
+## Plot saved learning curves
+
+```bash
+embodichain benchmark model-based-rl plot --input outputs/benchmarks/mbrl_smoke/results.json
+```
+
+Install Matplotlib for this subcommand (`python -m pip install matplotlib`).
+The plotter reads `runs[].eval_history` offline. Each task gets one figure
+in the adjacent `curves/` directory. Use `--output DIR` and
+`--format png|pdf|svg` to change the destination or file format.
+
+Each line represents a method and seed. The two panels use the same success
+scale and show training transitions and elapsed training seconds respectively.
+A dashed line marks a shared threshold when recorded. A diamond marks an
+explicit validation stop. Every line ends at its last measured checkpoint.
+A missing timestamp leaves a gap. A missing history contributes no line.
+Final held-out scores stay in the report and never extend the validation curve.
