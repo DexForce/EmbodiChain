@@ -30,6 +30,12 @@ from .bridge import (
     tape_context,
 )
 from .dynamics_view import DifferentiableDynamicsView
+from .protocols import (
+    DifferentiableContactProviderProtocol,
+    DifferentiableParamSpecProtocol,
+    MuJoCoDynamicsServiceProtocol,
+    NewtonDynamicsServiceProtocol,
+)
 from .gaussian_capture import (
     GaussianAttributeOverride,
     GaussianCameras,
@@ -46,12 +52,16 @@ from .newton_mujoco import (
 )
 
 __all__ = [
+    "DifferentiableContactProviderProtocol",
     "DifferentiableDynamicsView",
+    "DifferentiableParamSpecProtocol",
     "GaussianAttributeOverride",
     "GaussianCameras",
     "GaussianCaptureBinding",
     "GaussianCaptureInputs",
     "GaussianPoseBinding",
+    "MuJoCoDynamicsServiceProtocol",
+    "NewtonDynamicsServiceProtocol",
     "NewtonMuJoCoCodec",
     "NewtonMuJoCoFunctionalDynamics",
     "NewtonMuJoCoProvider",

@@ -139,7 +139,13 @@ class DiffMuJoCoParamBinding:
                 )
             spec = self._specs[name]
             if not spec.batched:
-                shape = (2,) if spec.group in _PAIR_WIDTH_KEYS else ()
+                if spec.custom_group:
+                    default_row = self._param_spec.defaults(
+                        (spec.group,), batched=False
+                    )[spec.group][self._resolved_indices[name]]
+                    shape = tuple(default_row.shape)
+                else:
+                    shape = (2,) if spec.group in _PAIR_WIDTH_KEYS else ()
                 if tensor.shape not in (shape, (1, *shape)):
                     raise ValueError(
                         f"Shared physics parameter {name!r} (batched=False) requires "

@@ -19,6 +19,7 @@ Repository = "https://github.com/DexForce/EmbodiChain"
 nerd = "embodichain.extensions.solvers.physics.nerd.provider:NeRDProvider"
 newton_neural = "embodichain.extensions.solvers.physics.newton_neural.provider:NewtonNeuralProvider"
 worldparticle = "embodichain.extensions.solvers.physics.worldparticle.provider:WorldParticleProvider"
+composable_diff = "embodichain.extensions.solvers.physics.composable_diff.provider:ComposableDiffProvider"
 
 [project.entry-points."embodichain.tasks"]
 official_tasks = "embodichain.extensions.tasks"

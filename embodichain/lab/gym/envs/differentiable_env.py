@@ -226,6 +226,13 @@ class DifferentiableEnv(EmbodiedEnv):
 
     def _differentiation_signals(self) -> frozenset[str]:
         """Declare per-transition info signal names exposed by this managed task."""
+        executor = getattr(self, "_executor", None)
+        if executor is not None:
+            return (
+                frozenset({"contact_impulse"})
+                if bool(getattr(executor, "_compute_impulse", False))
+                else frozenset()
+            )
         if (
             self._managed
             and self.cfg.differentiation.mode == "dynamics"
