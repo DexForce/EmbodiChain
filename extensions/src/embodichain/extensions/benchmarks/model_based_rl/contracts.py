@@ -249,6 +249,9 @@ class TaskSpec:
     grad_tags: tuple[str, ...] = ()
     isaac_reference_id: str | None = None
     notes: str = ""
+    # Optional task-specific streams override the suite defaults.
+    eval_seed: int | None = None
+    val_seed: int | None = None
 
     def _check_invariants(self) -> None:
         if not self.task_id or not self.env_id:
@@ -263,6 +266,11 @@ class TaskSpec:
             )
         if self.ownership not in ("benchmark", "official_task"):
             raise ValueError(f"Invalid task ownership {self.ownership!r}.")
+        if not self.config_dir:
+            raise ValueError("Gym tasks require config_dir.")
+        for key, seed in (("eval_seed", self.eval_seed), ("val_seed", self.val_seed)):
+            if seed is not None and type(seed) is not int:
+                raise ValueError(f"Task {self.task_id!r} requires an integer {key}.")
         if not self.algorithms:
             raise ValueError(
                 f"Task {self.task_id!r} must declare at least one algorithm."
@@ -352,6 +360,7 @@ class SuiteSpec:
     enable_fidelity: bool = False
     protocol_version: str = SCHEMA_VERSION
     description: str = ""
+    eval_envs: int = 32
 
     def _check_invariants(self) -> None:
         if not self.suite_id:
@@ -362,6 +371,8 @@ class SuiteSpec:
             raise ValueError(f"Invalid selection protocol {self.selection_protocol!r}.")
         if self.eval_episodes <= 0:
             raise ValueError("eval_episodes must be positive.")
+        if self.eval_envs <= 0:
+            raise ValueError("eval_envs must be positive.")
         if not self.tasks:
             raise ValueError(f"Suite {self.suite_id!r} must include at least one task.")
         if not self.methods:
@@ -401,7 +412,7 @@ class RunProvenance:
     model_seed: int | None = None
     rollout_seed: int | None = None
     eval_seed: int = 777
-    val_seed: int = 2731
+    val_seed: int | None = 2731
     obs_normalization: bool | None = None
     action_clipping: bool | None = None
     selection_protocol: SelectionProtocol = "fixed_budget"

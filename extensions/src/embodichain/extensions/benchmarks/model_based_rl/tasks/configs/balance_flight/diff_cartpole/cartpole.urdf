@@ -1,5 +1,5 @@
 <?xml version="1.0"?>
-<!-- Adapted from IsaacGymEnvs assets/urdf/cartpole.urdf (BSD-3-Clause). -->
+<!-- Adapted from IsaacGymEnvs assets/urdf/cartpole.urdf (BSD-3-Clause, licenses/IsaacGymEnvs-BSD-3-Clause.txt). -->
 <robot name="diff_cartpole">
   <link name="rail_base">
     <inertial>

@@ -91,7 +91,9 @@ def build_parser() -> argparse.ArgumentParser:
     run_p.add_argument("--iterations", type=int, default=None)
     run_p.add_argument("--num-envs", type=int, default=None)
     run_p.add_argument("--eval-episodes", type=int, default=None)
-    run_p.add_argument("--eval-envs", type=int, default=32)
+    run_p.add_argument(
+        "--eval-envs", type=int, help="Override the suite evaluation batch size."
+    )
     run_p.add_argument(
         "--checkpoint-selection",
         choices=("latest", "best"),
@@ -101,7 +103,12 @@ def build_parser() -> argparse.ArgumentParser:
     run_p.add_argument(
         "--eval-only",
         action="store_true",
-        help="Skip training and re-evaluate existing runs under --output.",
+        help="Re-evaluate saved runs under --output or an explicit --checkpoint.",
+    )
+    run_p.add_argument(
+        "--checkpoint",
+        type=Path,
+        help="With --eval-only, score one checkpoint for a single task, method and seed.",
     )
     run_p.add_argument("--resume", action="store_true")
     run_p.add_argument("--save-traces", action="store_true")
@@ -183,6 +190,8 @@ def main(argv: Sequence[str] | None = None) -> int:
                     "family": t.family,
                     "track": t.track,
                     "ownership": t.ownership,
+                    "eval_seed": t.eval_seed,
+                    "val_seed": t.val_seed,
                     "algorithms": list(t.algorithms),
                 }
                 for tid, t in tasks.items()
@@ -219,22 +228,26 @@ def main(argv: Sequence[str] | None = None) -> int:
         return 0
 
     if args.subcommand == "run":
-        report = run_benchmark_suite(
-            args.suite,
-            output_dir=args.output,
-            device=args.device,
-            tasks_override=args.tasks,
-            methods_override=args.methods,
-            seeds_override=args.seeds,
-            iterations_override=args.iterations,
-            num_envs_override=args.num_envs,
-            eval_episodes_override=args.eval_episodes,
-            eval_envs=args.eval_envs,
-            checkpoint_selection=args.checkpoint_selection,
-            eval_only=args.eval_only,
-            resume=args.resume,
-            save_traces=args.save_traces,
-        )
+        try:
+            report = run_benchmark_suite(
+                args.suite,
+                output_dir=args.output,
+                device=args.device,
+                tasks_override=args.tasks,
+                methods_override=args.methods,
+                seeds_override=args.seeds,
+                iterations_override=args.iterations,
+                num_envs_override=args.num_envs,
+                eval_episodes_override=args.eval_episodes,
+                eval_envs=args.eval_envs,
+                checkpoint_selection=args.checkpoint_selection,
+                eval_only=args.eval_only,
+                checkpoint=args.checkpoint,
+                resume=args.resume,
+                save_traces=args.save_traces,
+            )
+        except (ValueError, KeyError, FileNotFoundError, FileExistsError) as exc:
+            parser.error(str(exc))
         print(
             f"Benchmark report written to {args.output.resolve()} ({len(report.runs)} runs)."
         )
@@ -249,12 +262,13 @@ def main(argv: Sequence[str] | None = None) -> int:
             return 1
         return 0
 
+    if args.subcommand in ("audit-grad", "bench-perf"):
+        selected = args.tasks or load_suite(args.suite).tasks
+        registry = load_task_registry()
+
     if args.subcommand == "audit-grad":
         from .evaluators.gradient import audit_task_gradients
 
-        suite = load_suite(args.suite)
-        registry = load_task_registry()
-        selected = args.tasks or suite.tasks
         records = []
         for tid in selected:
             task = registry[tid]
@@ -278,9 +292,6 @@ def main(argv: Sequence[str] | None = None) -> int:
     if args.subcommand == "bench-perf":
         from .evaluators.throughput import measure_task_throughput
 
-        suite = load_suite(args.suite)
-        registry = load_task_registry()
-        selected = args.tasks or suite.tasks
         records = []
         for tid in selected:
             task = registry[tid]

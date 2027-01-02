@@ -43,7 +43,13 @@ _SUITES_DIR = _PACKAGE_ROOT / "suites"
 _TASKS_DIR = _SUITES_DIR / "tasks"
 
 _CG_BPTT_OPTION_KEYS = frozenset(
-    {"warmup_steps", "capture_critic_update", "track_episode_stats"}
+    {
+        "use_cuda_graph",
+        "warmup_steps",
+        "capture_critic_update",
+        "track_episode_stats",
+        "graph_chunk_steps",
+    }
 )
 
 METHOD_REGISTRY: dict[str, MethodSpec] = {
@@ -110,6 +116,16 @@ METHOD_REGISTRY: dict[str, MethodSpec] = {
         value_bootstrap=True,
         uses_physics_gradient=True,
         agent_config_key="grad_advdr",
+    ),
+    "hybrid": MethodSpec(
+        method_id="hybrid",
+        algorithm="hybrid_apg",
+        family="hybrid",
+        role="candidate",
+        runtime_backend="cuda_graph",
+        value_bootstrap=True,
+        uses_physics_gradient=True,
+        agent_config_key="hybrid",
     ),
     "channel_hybrid": MethodSpec(
         method_id="channel_hybrid",
@@ -183,7 +199,9 @@ def load_task_registry() -> dict[str, TaskSpec]:
                 family=entry["family"],
                 track=entry["track"],
                 ownership=entry["ownership"],
-                config_dir=str(entry["config_dir"]),
+                config_dir=entry["config_dir"],
+                eval_seed=entry.get("eval_seed"),
+                val_seed=entry.get("val_seed"),
                 algorithms=tuple(str(a) for a in entry["algorithms"]),
                 primary_criterion=_parse_criterion(entry["primary_criterion"]),
                 strict_criterion=(
@@ -234,6 +252,7 @@ def load_suite(suite: str | Path) -> SuiteSpec:
         seeds=tuple(int(s) for s in raw.get("seeds", (0,))),
         selection_protocol=raw.get("selection_protocol", "fixed_budget"),
         eval_episodes=int(raw.get("eval_episodes", 256)),
+        eval_envs=int(raw.get("eval_envs", 32)),
         eval_seed=int(raw.get("eval_seed", 777)),
         val_seed=int(raw.get("val_seed", 2731)),
         success_threshold=float(raw.get("success_threshold", 0.80)),

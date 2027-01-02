@@ -19,6 +19,7 @@
 from __future__ import annotations
 
 from collections.abc import Callable, Mapping
+from contextlib import ExitStack
 from copy import deepcopy
 from typing import Any, Literal
 
@@ -157,12 +158,15 @@ def evaluate_episodes(
     observation_transform: Callable[[torch.Tensor], torch.Tensor] | None = None,
     episode_allocation: Literal["first_completed", "balanced"] = "first_completed",
     on_scored_episode: Callable[[dict[str, Any]], None] | None = None,
+    clip_actions_to_space: bool = False,
 ) -> dict[str, float]:
     """Evaluate exactly ``num_episodes`` completed asynchronous episodes.
 
     Args:
         policy: Policy evaluated with deterministic actions.
-        env: Vector environment with automatic row reset.
+        env: Vector environment with automatic row reset. If it provides an
+            ``evaluation_mode()`` context manager, enter it before reset and
+            keep it active throughout scoring (e.g. to disable a curriculum).
         num_episodes: Exact number of completed episodes to collect.
         device: Policy device.
         seed: Optional environment reset seed.
@@ -183,6 +187,9 @@ def evaluate_episodes(
             ``length``, optional numeric ``success`` and scalar ``metrics``.
             Unscored completions and vector/matrix metrics are excluded.
             Exceptions propagate after restoring the policy's training mode.
+        clip_actions_to_space: When ``True`` and the environment exposes a
+            finite ``Box`` action space, clamp deterministic evaluation actions
+            to ``[low, high]`` before stepping, matching training-time clamping.
 
     Returns:
         Completed-episode metrics and recorded-success confidence intervals.
@@ -214,9 +221,29 @@ def evaluate_episodes(
     current_return = torch.zeros(num_envs, dtype=torch.float32, device=device)
     current_length = torch.zeros(num_envs, dtype=torch.long, device=device)
 
+    action_low: torch.Tensor | None = None
+    action_high: torch.Tensor | None = None
+    if clip_actions_to_space:
+        action_space = getattr(env, "single_action_space", None)
+        if (
+            action_space is not None
+            and hasattr(action_space, "low")
+            and hasattr(action_space, "high")
+        ):
+            action_low = torch.as_tensor(
+                action_space.low, dtype=torch.float32, device=device
+            )
+            action_high = torch.as_tensor(
+                action_space.high, dtype=torch.float32, device=device
+            )
+
     previous_modes = [(module, module.training) for module in policy.modules()]
-    try:
+    with ExitStack() as stack:
+        stack.callback(_restore_module_modes, previous_modes)
         policy.eval()
+        evaluation_mode = getattr(env, "evaluation_mode", None)
+        if callable(evaluation_mode):
+            stack.enter_context(evaluation_mode())
         observation, _ = env.reset(seed=seed)
         while len(returns) < num_episodes:
             action = infer_policy_action(
@@ -226,6 +253,13 @@ def evaluate_episodes(
                 num_envs=num_envs,
                 observation_transform=observation_transform,
             )
+            if action_low is not None and action_high is not None:
+                action = torch.maximum(
+                    torch.minimum(
+                        action, action_high.to(dtype=action.dtype, device=action.device)
+                    ),
+                    action_low.to(dtype=action.dtype, device=action.device),
+                )
             observation, reward, terminated, truncated, info = env.step(
                 convert_policy_action_for_env(env, action)
             )
@@ -298,8 +332,6 @@ def evaluate_episodes(
 
             current_return[done_indices] = 0.0
             current_length[done_indices] = 0
-    finally:
-        _restore_module_modes(previous_modes)
 
     result = {
         "eval/avg_reward": float(np.mean(returns)),

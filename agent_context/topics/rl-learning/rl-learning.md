@@ -199,6 +199,8 @@ quotas before stepping. `on_episode` retains owned environment terminal reports;
 `on_scored_episode` emits one scalar record per scored completion after quota
 filtering. The native headless CLI retains both quota selection and terminal
 reports. Evaluation uses an independent environment and restores policy mode.
+When an environment exposes `evaluation_mode()`, `evaluate_episodes` enters it
+before the seeded reset and restores training settings on exit, including errors.
 
 Training snapshots freeze physical components relative to the declaring
 config before moving them into a run. `EmbodiedEnvCfg.resource_export` packages

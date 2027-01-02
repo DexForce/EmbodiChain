@@ -1,0 +1,25 @@
+suite_id: manipulation
+tier: standard
+track: dynamics
+description: Matched rigid manipulation runs with 4,718,592 training steps and one held-out batch per task.
+tasks:
+  - gear
+  - ur10e_85
+  - ur10e_140
+  - rizon4s
+  - forge_pin
+  - automate
+  - disassemble
+  - openarm
+  - sheet
+  - cube
+  - pin
+  - nut
+  - forge_nut
+  - nist
+  - forge_gear
+methods: [apg, shac, ppo]
+seeds: [11]
+val_seed: 610034
+eval_episodes: 256
+eval_envs: 256

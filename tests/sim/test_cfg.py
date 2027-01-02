@@ -979,6 +979,10 @@ def test_mesh_collision_cfg_rejects_both_hull_count_names() -> None:
 @pytest.mark.parametrize(
     "collision_kwargs",
     [
+        {"max_hull_vertices": 3},
+        {"max_hull_vertices": True},
+        {"max_hull_vertices": 4.5},
+        {"approximation": "sdf", "max_hull_vertices": 288},
         {"approximation": "convex_decomposition", "max_hulls": 2.5},
         {"approximation": "sdf", "sdf_resolution": 64.5},
         {"approximation": "sdf", "sdf_padding": float("nan")},

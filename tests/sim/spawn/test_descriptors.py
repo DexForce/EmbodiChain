@@ -1307,6 +1307,17 @@ def test_newton_particle_collision_uses_the_collision_property_slot(
     assert descriptor.collisions[0].newton.has_particle_collision is enabled
 
 
+def test_newton_hull_budget_reaches_the_shape_descriptor() -> None:
+    cfg = RigidObjectCfg(
+        uid="peg",
+        shape=MeshCfg(
+            fpath="peg.obj", collision=MeshCollisionCfg(max_hull_vertices=288)
+        ),
+    )
+    descriptor, _ = rigid_desc_from_cfg(cfg, newton_solver_type="dexuni")
+    assert descriptor.collisions[0].newton.max_hull_vertices == 288
+
+
 def test_rigid_descriptor_preserves_array_mesh_data() -> None:
     vertices = np.asarray(
         [[2.0, 0.0, 0.0], [0.0, 2.0, 0.0], [0.0, 0.0, 2.0]],

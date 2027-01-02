@@ -9,7 +9,7 @@ readme = "README.md"
 requires-python = ">=3.11"
 license = "Apache-2.0"
 classifiers = ["Private :: Do Not Upload"]
-license-files = ["LICENSE", "NOTICE"]
+license-files = ["LICENSE", "NOTICE", "licenses/*.txt"]
 dynamic = ["version", "dependencies"]
 
 [project.urls]
@@ -61,6 +61,10 @@ include = ["embodichain", "embodichain.extensions", "embodichain.extensions.*"]
     "tasks/configs/tasks/manipulation/cloth_fold/task_program/trajectory.npz",
     "tasks/configs/**/*.usda",
     "tasks/configs/tasks/manipulation/tableware/pour_water/boundaries/*.obj",
+    "benchmarks/model_based_rl/tasks/configs/free_object_manipulation/diff_allegro_reorient/meshes/*.obj",
+    "benchmarks/model_based_rl/tasks/configs/articulated_manipulation/diff_so101_keyboard/keyboards.npz",
+    "benchmarks/model_based_rl/tasks/configs/assembly/diff_*/reference.npz",
+    "benchmarks/model_based_rl/tasks/configs/free_object_manipulation/diff_kuka_allegro_lift/kuka_objects.npz",
     "**/*.json",
     "**/*.yaml",
     "**/*.yml",

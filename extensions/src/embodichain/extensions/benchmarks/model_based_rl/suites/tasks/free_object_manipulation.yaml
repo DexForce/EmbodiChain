@@ -60,3 +60,169 @@ tasks:
     sim_prerequisites: [rigid_only, static_mocap]
     grad_tags: [120_steps, continuous_gripper, bimanual_contact]
     notes: 14-DOF dual 6-DOF Piper arms + parallel grippers bimanual parcel flip task.
+
+  diff_allegro_reorient:
+    env_id: DiffAllegroReorient-v1
+    family: free_object_manipulation
+    track: dynamics
+    ownership: benchmark
+    config_dir: tasks/configs/free_object_manipulation/diff_allegro_reorient
+    algorithms: [shac, hybrid, apg, ppo]
+    primary_criterion:
+      name: allegro_cube_reorient
+      kind: cumulative_count
+      metric_key: success
+      threshold: 0.5
+      comparator: ">="
+      description: 16-DOF Allegro Hand reorients the cube to consecutive randomized target orientations without dropping.
+    specialist_metrics: [angle, reached]
+    supports_ood_corners: false
+    sim_prerequisites: [rigid_only, static_mocap, convex_mesh_contact]
+    grad_tags: [early_termination, multi_finger_contact, high_dof]
+    isaac_reference_id: Isaac-Repose-Cube-Allegro-Direct
+    notes: 16-DOF Allegro Hand in-hand cube reorientation with pure-FO SHAC and Hybrid FO+ZO recipes.
+
+  diff_shadow_reorient:
+    env_id: DiffShadowReorient-v1
+    family: free_object_manipulation
+    track: dynamics
+    ownership: benchmark
+    config_dir: tasks/configs/free_object_manipulation/diff_shadow_reorient
+    algorithms: [shac, hybrid, apg, ppo]
+    primary_criterion:
+      name: shadow_cube_reorient
+      kind: cumulative_count
+      metric_key: success
+      threshold: 0.5
+      comparator: ">="
+      description: 20-actuator Shadow Hand reorients the cube to at least 3 targets without dropping.
+    specialist_metrics: [angle, distance, reached]
+    supports_ood_corners: false
+    sim_prerequisites: [rigid_only, static_mocap]
+    grad_tags: [interval_control, early_termination, multi_finger_contact, high_dof]
+    isaac_reference_id: Isaac-Repose-Cube-Shadow-Direct
+    notes: 24-DOF (20-actuator tendon-coupled) Shadow Hand in-hand cube reorientation (stock + opt-in env.dense.yaml).
+
+  diff_shadow_reorient_camera:
+    env_id: DiffShadowReorientCamera-v1
+    family: free_object_manipulation
+    track: dynamics
+    ownership: benchmark
+    config_dir: tasks/configs/free_object_manipulation/diff_shadow_reorient_camera
+    algorithms: [shac, apg, ppo]
+    primary_criterion:
+      name: shadow_cube_reorient_vision
+      kind: cumulative_count
+      metric_key: success
+      threshold: 0.5
+      comparator: ">="
+      description: Vision-based Shadow Hand cube reorientation reaches target orientations without dropping.
+    specialist_metrics: [angle, distance, reached]
+    supports_ood_corners: false
+    sim_prerequisites: [rigid_only, static_mocap]
+    grad_tags: [interval_control, asymmetric_vision, multi_finger_contact, high_dof]
+    isaac_reference_id: Isaac-Repose-Cube-Shadow-Vision-Direct
+    notes: Asymmetric vision variant of Shadow Hand cube reorientation.
+
+  diff_shadow_handover:
+    env_id: DiffShadowHandover-v1
+    family: free_object_manipulation
+    track: dynamics
+    ownership: benchmark
+    config_dir: tasks/configs/free_object_manipulation/diff_shadow_handover
+    algorithms: [shac, apg, ppo]
+    primary_criterion:
+      name: bimanual_ball_handover
+      kind: cumulative_count
+      metric_key: success
+      threshold: 0.5
+      comparator: ">="
+      description: Dual Shadow Hands pass and hold the ball across at least one handover cycle without dropping.
+    specialist_metrics: [distance, passes]
+    supports_ood_corners: false
+    sim_prerequisites: [rigid_only, static_mocap]
+    grad_tags: [interval_control, bimanual_contact, early_termination, high_dof]
+    isaac_reference_id: Isaac-Shadow-Hand-Over-Direct
+    notes: 48-DOF (40-actuator) dual Shadow Hand ball handover (stock + opt-in env.dense.yaml / shac.dense.yaml).
+
+  diff_kuka_allegro_lift:
+    env_id: DiffKukaAllegroLift-v1
+    family: free_object_manipulation
+    track: dynamics
+    ownership: benchmark
+    config_dir: tasks/configs/free_object_manipulation/diff_kuka_allegro_lift
+    algorithms: [shac, hybrid, apg, ppo]
+    primary_criterion:
+      name: kuka_allegro_object_lift
+      kind: final_step
+      metric_key: success
+      threshold: 0.5
+      comparator: ">="
+      description: 23-DOF KUKA iiwa + Allegro Hand grasps and lifts the object to the target position.
+    specialist_metrics: [distance]
+    supports_ood_corners: false
+    sim_prerequisites: [rigid_only, static_mocap]
+    grad_tags: [early_termination, multi_finger_contact, high_dof]
+    isaac_reference_id: Isaac-Lift-Cube-Kuka-Allegro-Direct
+    notes: 23-DOF KUKA iiwa + Allegro Hand multi-object grasping & lifting (stock + opt-in env.dense.yaml / hybrid.dense.yaml).
+
+  diff_kuka_allegro_lift_camera:
+    env_id: DiffKukaAllegroLiftCamera-v1
+    family: free_object_manipulation
+    track: dynamics
+    ownership: benchmark
+    config_dir: tasks/configs/free_object_manipulation/diff_kuka_allegro_lift_camera
+    algorithms: [shac, apg, ppo]
+    primary_criterion:
+      name: kuka_allegro_object_lift_vision
+      kind: final_step
+      metric_key: success
+      threshold: 0.5
+      comparator: ">="
+      description: Vision-based 23-DOF KUKA iiwa + Allegro Hand lifts the object to the target position.
+    specialist_metrics: [distance]
+    supports_ood_corners: false
+    sim_prerequisites: [rigid_only, static_mocap]
+    grad_tags: [asymmetric_vision, multi_finger_contact, high_dof]
+    notes: Asymmetric vision variant of KUKA iiwa + Allegro Hand lifting.
+
+  diff_kuka_allegro_reorient:
+    env_id: DiffKukaAllegroReorient-v1
+    family: free_object_manipulation
+    track: dynamics
+    ownership: benchmark
+    config_dir: tasks/configs/free_object_manipulation/diff_kuka_allegro_reorient
+    algorithms: [shac, apg, ppo]
+    primary_criterion:
+      name: kuka_allegro_object_reorient
+      kind: final_step
+      metric_key: success
+      threshold: 0.5
+      comparator: ">="
+      description: 23-DOF KUKA iiwa + Allegro Hand grasps and reorients the object to target 6D pose.
+    specialist_metrics: [distance, angle]
+    supports_ood_corners: false
+    sim_prerequisites: [rigid_only, static_mocap]
+    grad_tags: [early_termination, multi_finger_contact, high_dof]
+    isaac_reference_id: Isaac-Reorient-Cube-Kuka-Allegro-Direct
+    notes: 23-DOF KUKA iiwa + Allegro Hand 6D pose reorientation.
+
+  diff_kuka_allegro_reorient_camera:
+    env_id: DiffKukaAllegroReorientCamera-v1
+    family: free_object_manipulation
+    track: dynamics
+    ownership: benchmark
+    config_dir: tasks/configs/free_object_manipulation/diff_kuka_allegro_reorient_camera
+    algorithms: [shac, apg, ppo]
+    primary_criterion:
+      name: kuka_allegro_object_reorient_vision
+      kind: final_step
+      metric_key: success
+      threshold: 0.5
+      comparator: ">="
+      description: Vision-based 23-DOF KUKA iiwa + Allegro Hand reorients the object to target 6D pose.
+    specialist_metrics: [distance, angle]
+    supports_ood_corners: false
+    sim_prerequisites: [rigid_only, static_mocap]
+    grad_tags: [asymmetric_vision, multi_finger_contact, high_dof]
+    notes: Asymmetric vision variant of KUKA iiwa + Allegro Hand 6D reorientation.

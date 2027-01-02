@@ -1,0 +1,91 @@
+<mujoco model="IsaacContrib-Lift-Cube-Franka">
+  <compiler angle="radian" inertiafromgeom="false" fusestatic="false" autolimits="true" />
+  <option timestep="0.01" gravity="0 0 -9.81" integrator="implicitfast" solver="Newton" cone="elliptic" iterations="24" ls_iterations="50">
+    <flag nativeccd="disable" />
+  </option>
+  <worldbody>
+    <geom name="ground" type="plane" pos="0 0 -1.05" size="50 50 0.05" friction="0.5 0 0" contype="2" conaffinity="5" solref="0.02 1" solimp="0.99 0.99 .001 .5 2" />
+    <geom name="table" type="box" pos="0.3439 0 -0.503" size="0.64 0.455 0.5" friction="1 0 0" contype="2" conaffinity="5" solref="0.02 1" solimp="0.99 0.99 .001 .5 2" />
+    <body name="panda_link0" pos="0 0 0" quat="1 0 0 0">
+      <inertial mass="0.629769027233" pos="-0.0410180017352 -0.000140000003739 0.0499739982188" diaginertia="0.00430465023965 0.00387983908877 0.00313051068224" quat="0.00630474231081 0.751244545943 0.00741774450073 0.65995216454" />
+      <body name="panda_link1" pos="0 0 0.333000004292" quat="1 0 0 0">
+        <inertial mass="4.97068405151" pos="0.00387499993667 0.00208100001328 -0.047619998455" diaginertia="0.70713698864 0.70343542099 0.00852455664426" quat="0.711549156335 0.00634377117967 -0.0131123902936 0.702485316506" />
+        <joint type="hinge" name="panda_joint1" axis="0 0 1" range="-2.89730008785 2.89730008785" armature="0.10000000149" />
+        <body name="panda_link2" pos="0 0 0" quat="0.707106781187 -0.707106781187 0 0">
+          <inertial mass="0.646925985813" pos="-0.00314099993557 -0.0287200007588 0.00349500006996" diaginertia="0.0310326423496 0.0283001065254 0.00273425038904" quat="0.168174805843 -0.828365875107 0.122877554995 -0.520027228245" />
+          <joint type="hinge" name="panda_joint2" axis="0 0 1" range="-1.76279998822 1.76279998822" armature="0.10000000149" />
+          <body name="panda_link3" pos="0 -0.316000014544 0" quat="0.707106781187 0.707106781187 0 0">
+            <inertial mass="3.22860407829" pos="0.0275180004537 0.0392520017922 -0.0665019974113" diaginertia="0.0415013879538 0.0414792560041 0.00124635442626" quat="0.662768785716 -0.00678331456127 0.252053173119 0.705096249632" />
+            <joint type="hinge" name="panda_joint3" axis="0 0 1" range="-2.89730008785 2.89730008785" armature="0.10000000149" />
+            <body name="panda_link4" pos="0.0825000032783 0 0" quat="0.707106781187 0.707106781187 0 0">
+              <inertial mass="3.58789491653" pos="-0.0531699992716 0.104419000447 0.0274539999664" diaginertia="0.0349596403539 0.0281482767314 0.0106200836599" quat="0.650580406432 0.529821634491 -0.0962034240725 0.535517573557" />
+              <joint type="hinge" name="panda_joint4" axis="0 0 1" range="-3.07179998985 -0.0697999999159" armature="0.10000000149" />
+              <body name="panda_link5" pos="-0.0825000032783 0.384000003338 0" quat="0.707106781187 -0.707106781187 0 0">
+                <inertial mass="1.22594594955" pos="-0.0119529999793 0.0410649999976 -0.0384370014071" diaginertia="0.0367625392973 0.02885309048 0.0080343708396" quat="0.98731326136 -0.0121953514198 0.071918665692 -0.141037239309" />
+                <joint type="hinge" name="panda_joint5" axis="0 0 1" range="-2.89730008785 2.89730008785" armature="0.10000000149" />
+                <body name="panda_link6" pos="0 0 0" quat="0.707106781187 0.707106781187 0 0">
+                  <inertial mass="1.66655504704" pos="0.060148999095 -0.0141169996932 -0.0105170002207" diaginertia="0.00584276113659 0.00431037368253 0.00159786501899" quat="0.101075379833 0.593319885793 0.0287226975257 0.798079123497" />
+                  <joint type="hinge" name="panda_joint6" axis="0 0 1" range="-0.0174999997882 3.75249996973" armature="0.10000000149" />
+                  <body name="panda_link7" pos="0.0879999995232 0 0" quat="0.707106781187 0.707106781187 0 0">
+                    <inertial mass="0.735521972179" pos="0.0105170002207 -0.00425199978054 0.0615970008075" diaginertia="0.0127344932407 0.0101054767147 0.00451803021133" quat="0.992938521836 -0.076204121367 0.073359519488 -0.0537066535953" />
+                    <joint type="hinge" name="panda_joint7" axis="0 0 1" range="-2.89730008785 2.89730008785" armature="0.10000000149" />
+                    <body name="panda_hand" pos="0 0 0.107000000775" quat="0.923879560368 0 0 -0.382683365112">
+                      <inertial mass="0.730000019073" pos="-0.00999999977648 0 0.0299999993294" diaginertia="0.0010000000475 0.00249999994412 0.00170000002254" quat="1 0 0 0" />
+                      <site name="ee" pos="0 0 0.1034" size="0.001" />
+                      <body name="panda_leftfinger" pos="0 0 0.0584000013769" quat="1 0 0 0">
+                        <inertial mass="0.0149999996647" pos="0 0 0" diaginertia="2.37499989453e-06 2.37499989453e-06 7.50000026528e-07" quat="1 0 0 0" />
+                        <joint type="slide" name="panda_finger_joint1" axis="0 1 0" range="0 0.0399999991059" armature="0.10000000149" />
+                        <geom name="left_finger_pad" type="box" size="0.00875000003725 0.00760000012815 0.0082499999553" quat="1 0 0 0" pos="0 0.00758 0.04525" friction="1 0 0" contype="1" conaffinity="6" solref="0.02 1" solimp="0.99 0.99 .001 .5 2" />
+                      </body>
+                      <body name="panda_rightfinger" pos="0 0 0.0584000013769" quat="0 0 0 1">
+                        <inertial mass="0.0149999996647" pos="0 0 0" diaginertia="2.37499989453e-06 2.37499989453e-06 7.50000026528e-07" quat="1 0 0 0" />
+                        <joint type="slide" name="panda_finger_joint2" axis="0 1 0" range="0 0.0399999991059" armature="0.10000000149" />
+                        <geom name="right_finger_pad" type="box" size="0.00875000003725 0.00760000012815 0.0082499999553" quat="1 0 0 0" pos="0 0.00758 0.04525" friction="1 0 0" contype="1" conaffinity="6" solref="0.02 1" solimp="0.99 0.99 .001 .5 2" />
+                      </body>
+                      <geom name="hand_capsule" type="capsule" size="0.04" fromto="0 0.06 0.0300000020537 0 -0.06 0.0299999979463" friction="1 0 0" contype="1" conaffinity="6" solref="0.02 1" solimp="0.99 0.99 .001 .5 2" />
+                    </body>
+                    <geom name="link7_capsule_0" type="capsule" size="0.04" fromto="0 0 -0.06 0 0 0.08" friction="1 0 0" contype="1" conaffinity="6" solref="0.02 1" solimp="0.99 0.99 .001 .5 2" />
+                    <geom name="link7_capsule_1" type="capsule" size="0.03" fromto="0.0388908736171 0.038890872571 0.082 0.0459619403829 0.045961941429 0.082" friction="1 0 0" contype="1" conaffinity="6" solref="0.02 1" solimp="0.99 0.99 .001 .5 2" />
+                  </body>
+                  <geom name="link6_capsule" type="capsule" size="0.05" fromto="0 0 -0.07 0 0 0.01" friction="1 0 0" contype="1" conaffinity="6" solref="0.02 1" solimp="0.99 0.99 .001 .5 2" />
+                </body>
+                <geom name="link5_capsule_0" type="capsule" size="0.06" fromto="0 0 -0.31 0 0 -0.21" friction="1 0 0" contype="1" conaffinity="6" solref="0.02 1" solimp="0.99 0.99 .001 .5 2" />
+                <geom name="link5_capsule_1" type="capsule" size="0.025" fromto="0 0.08 -0.2 0 0.08 -0.06" friction="1 0 0" contype="1" conaffinity="6" solref="0.02 1" solimp="0.99 0.99 .001 .5 2" />
+              </body>
+              <geom name="link4_capsule" type="capsule" size="0.06" fromto="0 0 -0.06 0 0 0.06" friction="1 0 0" contype="1" conaffinity="6" solref="0.02 1" solimp="0.99 0.99 .001 .5 2" />
+            </body>
+            <geom name="link3_capsule" type="capsule" size="0.06" fromto="0 0 -0.22 0 0 -0.07" friction="1 0 0" contype="1" conaffinity="6" solref="0.02 1" solimp="0.99 0.99 .001 .5 2" />
+          </body>
+          <geom name="link2_capsule" type="capsule" size="0.06" fromto="0 0 -0.06 0 0 0.06" friction="1 0 0" contype="1" conaffinity="6" solref="0.02 1" solimp="0.99 0.99 .001 .5 2" />
+        </body>
+        <geom name="link1_box" type="box" size="0.0550472997129 0.0710468441248 0.137755736709" quat="0.98889040947 0.148643767781 -0.000604275179487 0.000650546211132" pos="-1.3522e-05 -0.034684752 -0.075519015" friction="1 0 0" contype="1" conaffinity="6" solref="0.02 1" solimp="0.99 0.99 .001 .5 2" />
+      </body>
+      <geom name="link0_capsule" type="capsule" size="0.06" fromto="-0.09 0 0.06 -0.06 0 0.06" friction="1 0 0" contype="1" conaffinity="6" solref="0.02 1" solimp="0.99 0.99 .001 .5 2" />
+    </body>
+    <body name="DexCube" pos="0.5 0 0.055">
+      <freejoint name="object" />
+      <inertial pos="0 0 0" mass="0.216000005603" diaginertia="8.29439984436e-05 8.29439984436e-05 8.29439984436e-05" />
+      <geom name="cube" type="box" size="0.0239999994636 0.0239999994636 0.0239999994636" friction="0.5 0.00800000037998 0" contype="4" conaffinity="3" condim="4" solref="0.02 1" solimp="0.99 0.99 .001 .5 2" />
+    </body>
+  </worldbody>
+  <contact>
+    <pair geom1="ground" geom2="cube" condim="4" friction="0.5 0.5 0.008 0 0" solref="0.02 1" solimp="0.99 0.99 .001 .5 2" />
+    <pair geom1="table" geom2="cube" condim="4" friction="0.75 0.75 0.008 0 0" solref="0.02 1" solimp="0.99 0.99 .001 .5 2" />
+  </contact>
+  <equality>
+    <joint name="finger_mimic" joint1="panda_finger_joint2" joint2="panda_finger_joint1" polycoef="0 1 0 0 0" />
+  </equality>
+  <actuator>
+    <position name="panda_joint1" joint="panda_joint1" kp="1000.00001872" kv="19.9999994182" forcerange="-87 87" />
+    <position name="panda_joint2" joint="panda_joint2" kp="1000.00001872" kv="19.9999994182" forcerange="-87 87" />
+    <position name="panda_joint3" joint="panda_joint3" kp="750.00001404" kv="3.99999996901" forcerange="-87 87" />
+    <position name="panda_joint4" joint="panda_joint4" kp="750.00001404" kv="3.99999996901" forcerange="-87 87" />
+    <position name="panda_joint5" joint="panda_joint5" kp="299.999994688" kv="1.99999998451" forcerange="-12 12" />
+    <position name="panda_joint6" joint="panda_joint6" kp="299.999994688" kv="1.99999998451" forcerange="-12 12" />
+    <position name="panda_joint7" joint="panda_joint7" kp="299.999994688" kv="1.99999998451" forcerange="-12 12" />
+    <position name="panda_finger_joint1" joint="panda_finger_joint1" kp="350" kv="10" forcerange="-200 200" />
+  </actuator>
+  <keyframe>
+    <key name="home" qpos="0 -0.569 0 -2.81 0 3.037 0.741 0.04 0.04 0.5 0 0.055 1 0 0 0" ctrl="0 -0.569 0 -2.81 0 3.037 0.741 0.04" />
+  </keyframe>
+</mujoco>

@@ -78,7 +78,10 @@ Differentiable Environment
   (``ndm``). Subclasses implement ``_initial_task_state``, ``_map_action``,
   ``_observe``, and ``_evaluate_transition`` on read-only functional tensors
   (and may override ``_differentiation_signals`` to declare custom
-  per-transition ``info`` signals);
+  per-transition ``info`` signals, set ``_interval_control = True`` with
+  ``_map_interval_action`` for controls that change inside one control step,
+  or set ``_camera_observations = True`` with ``_camera_observation`` to
+  include rendered sensor images in observations);
   the base class owns same-step selective resets, full pre-reset
   ``terminal_observation`` batches, ``detach_state()``, and opt-in checkpoint
   replay (``_supports_replay = True``).

@@ -1766,6 +1766,20 @@ def configure_articulation_desc(
                 "DexSim did not retain passive_damping; install DexSim dev "
                 "f32785317 or newer."
             )
+        actuator_forcerange = getattr(newton_desc, "actuator_forcerange", None)
+        if actuator_forcerange is not None:
+            # Older DexSim descriptor merges kept only scalar drive fields, so
+            # verify support and ensure the resolved joint carries the range.
+            resolved = desc.get_joint_desc(joint_name).newton
+            if not hasattr(resolved, "actuator_forcerange") or not hasattr(
+                resolved, "actuator_forcelimited"
+            ):
+                raise RuntimeError(
+                    "DexSim did not expose actuator_forcerange / "
+                    "actuator_forcelimited on NewtonJointDesc; upgrade DexSim."
+                )
+            resolved.actuator_forcerange = actuator_forcerange
+            resolved.actuator_forcelimited = newton_desc.actuator_forcelimited
     _apply_articulation_newton_gap_default(desc, newton_solver_type)
     return desc
 
@@ -2056,6 +2070,55 @@ def _compile_joint_properties(
                 raise ValueError("passive_damping must be finite and nonnegative.")
             joint_properties[joint_name][1].damping = float(value)
 
+    normalized_solver = (
+        None
+        if newton_solver_type is None
+        else newton_solver_type.replace("-", "_").lower()
+    )
+    mujoco_newton_solvers = {"mujoco_warp", "mjwarp", "dexuni"}
+
+    if (
+        isinstance(cfg.joint_drive_props, NewtonJointDrivePropertiesCfg)
+        and cfg.joint_drive_props.actuator_effort_limit
+    ):
+        if newton_solver_type is None:
+            raise ValueError("actuator_effort_limit requires the Newton backend.")
+        if normalized_solver not in mujoco_newton_solvers:
+            raise ValueError(
+                "actuator_effort_limit requires a MuJoCo-backed Newton solver "
+                f"({sorted(mujoco_newton_solvers)}), got {newton_solver_type!r}."
+            )
+        if not cfg.joint_drive_props.has_explicit_max_effort:
+            raise ValueError(
+                "actuator_effort_limit requires max_effort to be explicitly "
+                "configured for at least one driven joint."
+            )
+        limited = False
+        for joint_name, (_, newton_desc) in joint_properties.items():
+            limit = joint_common[joint_name].get("effort_limit")
+            # Fixed joints and joints without an authored limit keep no range.
+            if limit is None or joint_target_modes.get(joint_name) not in {1, 2, 3}:
+                continue
+            if not np.isfinite(limit) or limit < 0:
+                raise ValueError(
+                    "actuator_effort_limit requires finite nonnegative max_effort."
+                )
+            if not hasattr(newton_desc, "actuator_forcerange") or not hasattr(
+                newton_desc, "actuator_forcelimited"
+            ):
+                raise RuntimeError(
+                    "DexSim did not expose actuator_forcerange / "
+                    "actuator_forcelimited on NewtonJointDesc; upgrade DexSim."
+                )
+            newton_desc.actuator_forcerange = (-limit, limit)
+            newton_desc.actuator_forcelimited = True
+            limited = True
+        if not limited:
+            raise ValueError(
+                "actuator_effort_limit requires max_effort for at least one "
+                "driven joint."
+            )
+
     # Solvers that ignore Newton's target-mode enum still consume drive gains.
     # Masking inactive components makes NONE, EFFORT, and VELOCITY deterministic
     # across the currently supported solver set.
@@ -2070,17 +2133,11 @@ def _compile_joint_properties(
             default_desc.stiffness = 0.0
             newton_desc.target_ke = 0.0
 
-    normalized_solver = (
-        None
-        if newton_solver_type is None
-        else newton_solver_type.replace("-", "_").lower()
-    )
-    if normalized_solver not in {
-        None,
-        "mujoco_warp",
-        "mjwarp",
-        "dexuni",
-    } and any(mode == 1 for mode in joint_target_modes.values()):
+    if (
+        normalized_solver is not None
+        and normalized_solver not in mujoco_newton_solvers
+        and any(mode == 1 for mode in joint_target_modes.values())
+    ):
         warnings.warn(
             f"Newton solver {newton_solver_type!r} does not consume "
             "joint_target_mode. POSITION is emulated with its configured "
@@ -2467,6 +2524,13 @@ def _compile_newton_collision(
                 )
             values["gap"] = gap
     values.update(physics.newton_collision_props)
+    if mesh_collision is not None and mesh_collision.max_hull_vertices is not None:
+        if not hasattr(NewtonCollisionDesc(), "max_hull_vertices"):
+            raise RuntimeError(
+                "Setting max_hull_vertices requires a DexSim build with "
+                "NewtonCollisionDesc.max_hull_vertices."
+            )
+        values["max_hull_vertices"] = mesh_collision.max_hull_vertices
     if mesh_collision is not None and mesh_collision.approximation == "heightfield":
         values["convert_to_heightfield"] = True
         values["heightfield_resolution"] = mesh_collision.heightfield_resolution

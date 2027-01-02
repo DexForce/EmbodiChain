@@ -1,0 +1,181 @@
+<?xml version="1.0"?>
+<!-- Kinematics and inertias from MuJoCo Menagerie c78175e250ba36b0c131b8886bdce64eb77bb22a, franka_emika_panda. Reduced assembly gripper and collision primitives. -->
+<robot name="diff_nut">
+  <link name="base" />
+  <link name="link1">
+    <inertial>
+      <origin xyz="0.003875 0.002081 -0.04762" rpy="0 0 0" />
+      <mass value="4.970684" />
+      <inertia ixx="0.7033700000000005" iyy="0.7066099748820788" izz="0.00911702511792176" ixy="-0.0001390044595931608" ixz="0.006771999877535434" iyz="0.01916945697674724" />
+    </inertial>
+  </link>
+  <joint name="joint1" type="revolute">
+    <parent link="base" />
+    <child link="link1" />
+    <origin xyz="0 0 0.333" rpy="0 0 0" />
+    <axis xyz="0 0 1" />
+    <limit lower="-2.8973" upper="2.8973" effort="87" velocity="1e10" />
+  </joint>
+  <link name="link2">
+    <inertial>
+      <origin xyz="-0.003141 -0.02872 0.003495" rpy="0 0 0" />
+      <mass value="0.646926" />
+      <inertia ixx="0.007961999540648518" iyy="0.02811000006772189" izz="0.02599500039162963" ixy="-0.003924999835659039" ixz="0.01025399966324892" iyz="0.000703999836257089" />
+    </inertial>
+  </link>
+  <joint name="joint2" type="revolute">
+    <parent link="link1" />
+    <child link="link2" />
+    <origin xyz="0 0 0" rpy="-1.5707963267949 0 0" />
+    <axis xyz="0 0 1" />
+    <limit lower="-1.7628" upper="1.7628" effort="87" velocity="1e10" />
+  </joint>
+  <link name="link3">
+    <inertial>
+      <origin xyz="0.027518 0.039252 -0.066502" rpy="0 0 0" />
+      <mass value="3.228604" />
+      <inertia ixx="0.03724200000176328" iyy="0.03615499999998147" izz="0.01082999999825529" ixy="-0.004761000001990129" ixz="-0.01139599999789898" iyz="-0.01280499999932976" />
+    </inertial>
+  </link>
+  <joint name="joint3" type="revolute">
+    <parent link="link2" />
+    <child link="link3" />
+    <origin xyz="0 -0.316 0" rpy="1.5707963267949 0 0" />
+    <axis xyz="0 0 1" />
+    <limit lower="-2.8973" upper="2.8973" effort="87" velocity="1e10" />
+  </joint>
+  <link name="link4">
+    <inertial>
+      <origin xyz="-0.05317 0.104419 0.027454" rpy="0 0 0" />
+      <mass value="3.587895" />
+      <inertia ixx="0.02585300231063399" iyy="0.01955199930029748" izz="0.02832299838906856" ixy="0.00779599812519351" ixz="-0.001331999750817647" iyz="0.008641001705008587" />
+    </inertial>
+  </link>
+  <joint name="joint4" type="revolute">
+    <parent link="link3" />
+    <child link="link4" />
+    <origin xyz="0.0825 0 0" rpy="1.5707963267949 0 0" />
+    <axis xyz="0 0 1" />
+    <limit lower="-3.0718" upper="-0.0698" effort="87" velocity="1e10" />
+  </joint>
+  <link name="link5">
+    <inertial>
+      <origin xyz="-0.011953 0.041065 -0.038437" rpy="0 0 0" />
+      <mass value="1.225946" />
+      <inertia ixx="0.03554899999468713" iyy="0.02947399999948615" izz="0.008627000005826665" ixy="-0.002117000009289269" ixz="-0.004037000017745762" iyz="0.0002289999369738807" />
+    </inertial>
+  </link>
+  <joint name="joint5" type="revolute">
+    <parent link="link4" />
+    <child link="link5" />
+    <origin xyz="-0.0825 0.384 0" rpy="-1.5707963267949 0 0" />
+    <axis xyz="0 0 1" />
+    <limit lower="-2.8973" upper="2.8973" effort="12" velocity="1e10" />
+  </joint>
+  <link name="link6">
+    <inertial>
+      <origin xyz="0.060149 -0.014117 -0.010517" rpy="0 0 0" />
+      <mass value="1.666555" />
+      <inertia ixx="0.001963999973096397" iyy="0.004353999998515354" izz="0.00543300002838825" ixy="0.0001090000105910099" ixz="-0.001157999958198454" iyz="0.0003409999993739057" />
+    </inertial>
+  </link>
+  <joint name="joint6" type="revolute">
+    <parent link="link5" />
+    <child link="link6" />
+    <origin xyz="0 0 0" rpy="1.5707963267949 0 0" />
+    <axis xyz="0 0 1" />
+    <limit lower="-0.0175" upper="3.7525" effort="12" velocity="1e10" />
+  </joint>
+  <link name="link7">
+    <inertial>
+      <origin xyz="0.010517 -0.004252 0.061597" rpy="0 0 0" />
+      <mass value="0.735522" />
+      <inertia ixx="0.01251599999183544" iyy="0.01002700000091511" izz="0.004815000007249452" ixy="-0.000428000003329013" ixz="-0.001196000025356046" iyz="-0.0007409999963592645" />
+    </inertial>
+  </link>
+  <joint name="joint7" type="revolute">
+    <parent link="link6" />
+    <child link="link7" />
+    <origin xyz="0.088 0 0" rpy="1.5707963267949 0 0" />
+    <axis xyz="0 0 1" />
+    <limit lower="-2.8973" upper="2.8973" effort="12" velocity="1e10" />
+  </joint>
+  <link name="hand">
+    <inertial>
+      <origin xyz="-0.01 0 0.03" rpy="0 0 0" />
+      <mass value="0.73" />
+      <inertia ixx="0.001" iyy="0.0025" izz="0.0017" ixy="0" ixz="0" iyz="0" />
+    </inertial>
+    <collision>
+      <origin xyz="0 0 0.023" rpy="0 0 0" />
+      <geometry>
+        <box size="0.048 0.096 0.032" />
+      </geometry>
+    </collision>
+    <visual>
+      <origin xyz="0 0 0.023" rpy="0 0 0" />
+      <geometry>
+        <box size="0.048 0.096 0.032" />
+      </geometry>
+    </visual>
+  </link>
+  <joint name="spindle" type="revolute">
+    <parent link="link7" />
+    <child link="hand" />
+    <axis xyz="0 0 1" />
+    <limit lower="-9" upper="9" effort="2" velocity="1e10" />
+    <origin xyz="0 0 0.107" rpy="0 0 -0.78539812847762" />
+  </joint>
+  <link name="left_finger">
+    <inertial>
+      <origin xyz="0 0 0" rpy="0 0 0" />
+      <mass value="0.015" />
+      <inertia ixx="2.375e-06" iyy="2.375e-06" izz="7.5e-07" ixy="0" ixz="0" iyz="0" />
+    </inertial>
+    <collision>
+      <origin xyz="0 0.004 0.0445" rpy="0 0 0" />
+      <geometry>
+        <box size="0.022 0.008 0.03" />
+      </geometry>
+    </collision>
+    <visual>
+      <origin xyz="0 0.004 0.0445" rpy="0 0 0" />
+      <geometry>
+        <box size="0.022 0.008 0.03" />
+      </geometry>
+    </visual>
+  </link>
+  <joint name="pad_left" type="prismatic">
+    <parent link="hand" />
+    <child link="left_finger" />
+    <origin xyz="0 0 0.0584" rpy="0 0 0" />
+    <axis xyz="0 1 0" />
+    <limit lower="0" upper="0.04" effort="35" velocity="1e10" />
+  </joint>
+  <link name="right_finger">
+    <inertial>
+      <origin xyz="0 0 0" rpy="0 0 0" />
+      <mass value="0.015" />
+      <inertia ixx="2.375e-06" iyy="2.375e-06" izz="7.5e-07" ixy="0" ixz="0" iyz="0" />
+    </inertial>
+    <collision>
+      <origin xyz="0 0.004 0.0445" rpy="0 0 0" />
+      <geometry>
+        <box size="0.022 0.008 0.03" />
+      </geometry>
+    </collision>
+    <visual>
+      <origin xyz="0 0.004 0.0445" rpy="0 0 0" />
+      <geometry>
+        <box size="0.022 0.008 0.03" />
+      </geometry>
+    </visual>
+  </link>
+  <joint name="pad_right" type="prismatic">
+    <parent link="hand" />
+    <child link="right_finger" />
+    <origin xyz="0 0 0.0584" rpy="0 0 3.14159265358979" />
+    <axis xyz="0 1 0" />
+    <limit lower="0" upper="0.04" effort="35" velocity="1e10" />
+  </joint>
+</robot>

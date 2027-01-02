@@ -66,6 +66,13 @@ class MeshCollisionCfg:
     approximation: MeshCollisionApproximation = "convex_hull"
     """Collision representation built from the source triangle mesh."""
 
+    max_hull_vertices: int | None = field(default=None, kw_only=True)
+    """Vertex budget for a single Newton convex hull, at least four.
+
+    Leave unset for the backend default. Set this to the source vertex count
+    for precision parts whose chamfers would otherwise be simplified.
+    """
+
     heightfield_resolution: float | None = field(default=None, kw_only=True)
     """Positive XY grid spacing in metres for a static Newton heightfield."""
 
@@ -122,6 +129,17 @@ class MeshCollisionCfg:
                 "MeshCollisionCfg.approximation must be one of "
                 f"{sorted(supported)}, got {self.approximation!r}."
             )
+        if self.max_hull_vertices is not None:
+            if self.approximation != "convex_hull":
+                raise ValueError("max_hull_vertices requires convex_hull.")
+            if (
+                isinstance(self.max_hull_vertices, bool)
+                or not isinstance(self.max_hull_vertices, int)
+                or self.max_hull_vertices < 4
+            ):
+                raise ValueError(
+                    "max_hull_vertices must be an integer of at least four."
+                )
         if self.approximation == "heightfield":
             resolution = self.heightfield_resolution
             if (
@@ -289,6 +307,7 @@ def _mesh_collision_cfg_init_with_legacy_max_hulls(
     *,
     max_convex_hull_num: int | None = None,
     allow_moving_triangle_mesh: bool = False,
+    max_hull_vertices: int | None = None,
     heightfield_resolution: float | None = None,
 ) -> None:
     """Initialize with the deprecated hull-count spelling at the API boundary."""
@@ -323,6 +342,7 @@ def _mesh_collision_cfg_init_with_legacy_max_hulls(
         self,
         approximation="convex_hull" if approximation is None else approximation,
         allow_moving_triangle_mesh=allow_moving_triangle_mesh,
+        max_hull_vertices=max_hull_vertices,
         heightfield_resolution=heightfield_resolution,
         max_hulls=max_hulls,
         acd_method=acd_method,

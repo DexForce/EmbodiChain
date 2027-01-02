@@ -5423,6 +5423,20 @@ embodichain.learning.rl.algo.grpo
    GRPO
    GRPOCfg
 
+embodichain.learning.rl.algo.hybrid_apg
+---------------------------------------
+
+.. currentmodule:: embodichain.learning.rl.algo.hybrid_apg
+
+Update-level hybrid first-order APG + zero-order PPO actor-critic over
+differentiable rollouts with a shared TD(lambda) critic and separate FO/PPO
+actor optimizers.
+
+.. autosummary::
+
+   HybridAPGActorCritic
+   HybridAPGActorCriticCfg
+
 embodichain.learning.rl.algo.ppo
 --------------------------------
 
@@ -8094,23 +8108,41 @@ families and seven metric categories.
 
    register_tasks
 
+.. currentmodule:: embodichain.extensions.benchmarks.model_based_rl.tasks.articulated_manipulation.diff_franka_drawer
+
+.. autosummary::
+
+   DiffFrankaDrawerEnv
+
+.. currentmodule:: embodichain.extensions.benchmarks.model_based_rl.tasks.articulated_manipulation.diff_openarm_drawer
+
+.. autosummary::
+
+   DiffOpenArmDrawerEnv
+
+.. currentmodule:: embodichain.extensions.benchmarks.model_based_rl.tasks.articulated_manipulation.diff_so101_keyboard
+
+.. autosummary::
+
+   DiffSo101KeyboardEnv
+
 .. currentmodule:: embodichain.extensions.benchmarks.model_based_rl.tasks.assembly.diff_peg_insert
 
 .. autosummary::
 
    DiffPegInsertEnv
 
-.. currentmodule:: embodichain.extensions.benchmarks.model_based_rl.tasks.free_object_manipulation.diff_inhand_cube
+.. currentmodule:: embodichain.extensions.benchmarks.model_based_rl.tasks.balance_flight.diff_arl_hover
 
 .. autosummary::
 
-   DiffDexInHandCubeEnv
+   DiffArlHoverEnv
 
-.. currentmodule:: embodichain.extensions.benchmarks.model_based_rl.tasks.free_object_manipulation.diff_bimanual_flip
+.. currentmodule:: embodichain.extensions.benchmarks.model_based_rl.tasks.balance_flight.diff_arl_nav
 
 .. autosummary::
 
-   DiffBimanualFlipEnv
+   DiffArlNavEnv
 
 .. currentmodule:: embodichain.extensions.benchmarks.model_based_rl.tasks.balance_flight.diff_cartpole
 
@@ -8118,8 +8150,98 @@ families and seven metric categories.
 
    DiffCartPoleEnv
 
-.. currentmodule:: embodichain.extensions.benchmarks.model_based_rl.tasks.articulated_manipulation.diff_openarm_drawer
+.. currentmodule:: embodichain.extensions.benchmarks.model_based_rl.tasks.balance_flight.diff_cartpole_camera
 
 .. autosummary::
 
-   DiffOpenArmDrawerEnv
+   DiffCartPoleCameraEnv
+
+.. currentmodule:: embodichain.extensions.benchmarks.model_based_rl.tasks.balance_flight.diff_cartpole_showcase
+
+.. autosummary::
+
+   DiffCartPoleShowcaseEnv
+
+.. currentmodule:: embodichain.extensions.benchmarks.model_based_rl.tasks.balance_flight.diff_double_pendulum
+
+.. autosummary::
+
+   DiffCartDoublePendulumEnv
+
+.. currentmodule:: embodichain.extensions.benchmarks.model_based_rl.tasks.balance_flight.diff_fourbar_pole
+
+.. autosummary::
+
+   DiffFourbarPoleEnv
+
+.. currentmodule:: embodichain.extensions.benchmarks.model_based_rl.tasks.free_object_manipulation.diff_allegro_reorient
+
+.. autosummary::
+
+   DiffAllegroReorientEnv
+
+.. currentmodule:: embodichain.extensions.benchmarks.model_based_rl.tasks.free_object_manipulation.diff_bimanual_flip
+
+.. autosummary::
+
+   DiffBimanualFlipEnv
+
+.. currentmodule:: embodichain.extensions.benchmarks.model_based_rl.tasks.free_object_manipulation.diff_inhand_cube
+
+.. autosummary::
+
+   DiffDexInHandCubeEnv
+
+.. currentmodule:: embodichain.extensions.benchmarks.model_based_rl.tasks.free_object_manipulation.diff_kuka_allegro_lift
+
+.. autosummary::
+
+   DiffKukaAllegroLiftEnv
+
+.. currentmodule:: embodichain.extensions.benchmarks.model_based_rl.tasks.free_object_manipulation.diff_kuka_allegro_lift_camera
+
+.. autosummary::
+
+   DiffKukaAllegroLiftCameraEnv
+
+.. currentmodule:: embodichain.extensions.benchmarks.model_based_rl.tasks.free_object_manipulation.diff_kuka_allegro_reorient
+
+.. autosummary::
+
+   DiffKukaAllegroReorientEnv
+
+.. currentmodule:: embodichain.extensions.benchmarks.model_based_rl.tasks.free_object_manipulation.diff_kuka_allegro_reorient_camera
+
+.. autosummary::
+
+   DiffKukaAllegroReorientCameraEnv
+
+.. currentmodule:: embodichain.extensions.benchmarks.model_based_rl.tasks.free_object_manipulation.diff_shadow_handover
+
+.. autosummary::
+
+   DiffShadowHandoverEnv
+
+.. currentmodule:: embodichain.extensions.benchmarks.model_based_rl.tasks.free_object_manipulation.diff_shadow_reorient
+
+.. autosummary::
+
+   DiffShadowReorientEnv
+
+.. currentmodule:: embodichain.extensions.benchmarks.model_based_rl.tasks.free_object_manipulation.diff_shadow_reorient_camera
+
+.. autosummary::
+
+   DiffShadowReorientCameraEnv
+
+.. currentmodule:: embodichain.extensions.benchmarks.model_based_rl.tasks.locomotion.diff_ant
+
+.. autosummary::
+
+   DiffAntEnv
+
+.. currentmodule:: embodichain.extensions.benchmarks.model_based_rl.tasks.locomotion.diff_humanoid
+
+.. autosummary::
+
+   DiffHumanoidEnv

@@ -49,6 +49,7 @@ from .evaluators.efficiency import (
 )
 from .evaluators.fidelity import build_unrun_fidelity_record
 from .registry import (
+    _CG_BPTT_OPTION_KEYS,
     load_suite,
     load_task_registry,
     resolve_agent_config,
@@ -63,10 +64,6 @@ __all__ = [
     "extract_eval_history_from_run",
     "run_benchmark_suite",
 ]
-
-_CG_BPTT_OPTION_KEYS = frozenset(
-    {"warmup_steps", "capture_critic_update", "track_episode_stats"}
-)
 
 
 def collect_environment_metadata(
@@ -396,14 +393,16 @@ def _train_worker(spec_path: Path) -> None:
     # learning curves and best checkpoints are recorded on the validation seed.
     if spec.get("val_seed") is not None:
         trainer["eval_seed"] = int(spec["val_seed"])
-    trainer["save_freq"] = 0
-    trainer["save_frequency_updates"] = 0
+    # Keep explicit save schedules without enabling PPO's default step interval.
+    trainer.setdefault("save_freq", 0)
     # Resolve gym_config to an absolute path before writing the modified YAML to work_dir.
     trainer["gym_config"] = str(
         resolve_config_path(trainer["gym_config"], base_dir=agent_yaml.parent).resolve()
     )
 
     if spec.get("iterations") is not None:
+        # The differentiable trainer gives an absolute step budget precedence over iterations.
+        trainer.pop("total_timesteps", None)
         trainer["iterations"] = int(spec["iterations"])
     if spec.get("num_envs") is not None:
         trainer["num_envs"] = int(spec["num_envs"])
@@ -443,6 +442,9 @@ def _train_worker(spec_path: Path) -> None:
             torch.cuda.synchronize(dev)
         wall_time_s = time.perf_counter() - t0
         os.chdir(prev_cwd)
+
+    if isinstance(train_summary, Mapping) and "global_step" in train_summary:
+        total_steps = int(train_summary["global_step"])
 
     peak_vram_mb = (
         float(torch.cuda.max_memory_allocated(dev)) / (1024.0 * 1024.0)
@@ -486,7 +488,13 @@ def _train_worker(spec_path: Path) -> None:
         "total_steps": int(total_steps),
         "num_envs": num_envs,
         "horizon_h": trainer.get("update_horizon"),
-        "graph_chunk_size": trainer.get("segment_length"),
+        "graph_chunk_size": (
+            (trainer.get("bptt_options") or {}).get(
+                "graph_chunk_steps", trainer.get("segment_length")
+            )
+            if trainer.get("use_cuda_graph")
+            else None
+        ),
         "obs_normalization": trainer.get("normalize_observations"),
         "action_clipping": trainer.get("clip_actions_to_space"),
         "wall_time_s": wall_time_s,
@@ -515,7 +523,9 @@ def _task_from_eval_spec(spec: Mapping[str, Any]) -> tuple[TaskSpec, Path]:
             family=raw["family"],
             track=raw["track"],
             ownership=raw["ownership"],
-            config_dir=str(raw["config_dir"]),
+            config_dir=raw["config_dir"],
+            eval_seed=raw.get("eval_seed"),
+            val_seed=raw.get("val_seed"),
             algorithms=tuple(raw["algorithms"]),
             primary_criterion=primary,
             strict_criterion=strict,
@@ -612,13 +622,19 @@ def run_benchmark_suite(
     iterations_override: int | None = None,
     num_envs_override: int | None = None,
     eval_episodes_override: int | None = None,
-    eval_envs: int = 32,
+    eval_envs: int | None = None,
     checkpoint_selection: Literal["latest", "best"] = "latest",
     eval_only: bool = False,
+    checkpoint: Path | None = None,
     resume: bool = False,
     save_traces: bool = False,
 ) -> BenchmarkReport:
-    """Execute one Model-Based RL benchmark suite in isolated worker processes."""
+    """Execute one Model-Based RL benchmark suite in isolated worker processes.
+
+    Task-specific validation and held-out seeds take precedence over suite defaults.
+    With ``eval_only=True``, rescore existing runs in ``output_dir``, or supply
+    ``checkpoint`` to evaluate a single external policy using its task recipe.
+    """
     if checkpoint_selection not in ("latest", "best"):
         raise ValueError(
             f"checkpoint_selection must be 'latest' or 'best', got {checkpoint_selection!r}."
@@ -652,13 +668,63 @@ def run_benchmark_suite(
         else suite_spec.num_envs_override
     )
 
+    eval_envs = suite_spec.eval_envs if eval_envs is None else int(eval_envs)
+    if eval_envs <= 0 or eval_episodes <= 0:
+        raise ValueError("Evaluation environments and episodes must be positive.")
+    methods_by_task = {
+        tid: tuple((task_methods_override or {}).get(tid, method_ids))
+        for tid in task_ids
+    }
+    if checkpoint is not None:
+        if not eval_only:
+            raise ValueError("--checkpoint requires --eval-only.")
+        if (
+            len(task_ids) != 1
+            or len(methods_by_task[task_ids[0]]) != 1
+            or len(seeds) != 1
+        ):
+            raise ValueError("--checkpoint requires exactly one task, method and seed.")
+        if checkpoint_selection != "latest":
+            raise ValueError(
+                "--checkpoint cannot be combined with --checkpoint-selection best."
+            )
+        checkpoint = Path(checkpoint).expanduser().resolve(strict=True)
+        if not checkpoint.is_file():
+            raise ValueError("--checkpoint must name a file.")
+
+    eval_seeds = {
+        tid: (
+            suite_spec.eval_seed
+            if registry[tid].eval_seed is None
+            else registry[tid].eval_seed
+        )
+        for tid in task_ids
+    }
+    val_seeds = {
+        tid: (
+            suite_spec.val_seed
+            if registry[tid].val_seed is None
+            else registry[tid].val_seed
+        )
+        for tid in task_ids
+    }
     output_dir = output_dir.resolve()
     output_dir.mkdir(parents=True, exist_ok=True)
     metadata = collect_environment_metadata(
         device=device,
         suite=suite_spec,
-        checkpoint_selection=checkpoint_selection,
+        checkpoint_selection=(
+            "external" if checkpoint is not None else checkpoint_selection
+        ),
     )
+    metadata.update(seeds=list(seeds), eval_episodes=eval_episodes, eval_envs=eval_envs)
+    if any(registry[tid].eval_seed is not None for tid in task_ids):
+        metadata["eval_seed"] = eval_seeds
+    if any(registry[tid].val_seed is not None for tid in task_ids):
+        metadata["val_seed"] = val_seeds
+    metadata["task_notes"] = {
+        tid: registry[tid].notes for tid in task_ids if registry[tid].notes
+    }
 
     gradient_audits: list[dict[str, Any]] = []
     throughput_records: list[dict[str, Any]] = []
@@ -666,6 +732,8 @@ def run_benchmark_suite(
 
     for task_id in task_ids:
         task: TaskSpec = registry[task_id]
+        eval_seed = eval_seeds[task_id]
+        val_seed = val_seeds[task_id]
         config_dir = resolve_task_config_dir(task)
         task_spec_payload = json_safe(asdict(task))
 
@@ -713,17 +781,13 @@ def run_benchmark_suite(
                 _run_subprocess("--_throughput-worker", t_spec)
             throughput_records.append(json.loads(t_res.read_text(encoding="utf-8")))
 
-        selected_methods = (
-            tuple(task_methods_override[task_id])
-            if task_methods_override is not None and task_id in task_methods_override
-            else method_ids
-        )
-
-        for method_id in selected_methods:
+        for method_id in methods_by_task[task_id]:
             method = resolve_method(method_id)
             try:
                 agent_yaml, overrides = resolve_agent_config(config_dir, method_id)
             except FileNotFoundError:
+                if checkpoint is not None:
+                    raise
                 # Record missing recipe explicitly as not_run (never 0%).
                 for seed in seeds:
                     rec = RunRecord(
@@ -752,7 +816,7 @@ def run_benchmark_suite(
                         "seed": seed,
                         "iterations": eff_iters,
                         "num_envs": eff_envs,
-                        "val_seed": suite_spec.val_seed,
+                        "val_seed": val_seed,
                         "selection_protocol": suite_spec.selection_protocol,
                         "dexsim": metadata.get("dexsim_version"),
                     }
@@ -766,10 +830,14 @@ def run_benchmark_suite(
                 eval_fp = compute_run_fingerprint(
                     {
                         "train_fp": train_fp,
-                        "checkpoint_selection": checkpoint_selection,
+                        "checkpoint_selection": (
+                            str(checkpoint)
+                            if checkpoint is not None
+                            else checkpoint_selection
+                        ),
                         "eval_episodes": eval_episodes,
                         "eval_envs": int(eval_envs),
-                        "eval_seed": suite_spec.eval_seed,
+                        "eval_seed": eval_seed,
                         "eval_ood_corners": eval_ood_corners,
                         "eval_mass_friction": eval_mass_friction,
                         "save_traces": bool(save_traces),
@@ -784,6 +852,9 @@ def run_benchmark_suite(
                     / method_id
                     / f"seed_{seed}_{train_fp}"
                 )
+                if checkpoint is not None:
+                    # Keep external scores separate from resumable training results.
+                    run_root = run_root / "external" / eval_fp
                 record_path = run_root / f"run_record_{eval_fp}.json"
                 if resume and not eval_only and record_path.is_file():
                     cached = json.loads(record_path.read_text(encoding="utf-8"))
@@ -792,7 +863,12 @@ def run_benchmark_suite(
                         continue
 
                 try:
-                    if eval_only:
+                    if checkpoint is not None:
+                        run_root.mkdir(parents=True, exist_ok=True)
+                        train_out = {}
+                        selected_tag, selected_ckpt = "external", checkpoint
+                        eval_agent_yaml, eval_gym_override = agent_yaml, None
+                    elif eval_only:
                         run_root, train_res_path = _locate_existing_train_result(
                             output_dir, task_id, method_id, seed, run_root
                         )
@@ -812,7 +888,7 @@ def run_benchmark_suite(
                                         "work_dir": str(run_root),
                                         "result_path": str(train_res_path),
                                         "seed": seed,
-                                        "val_seed": suite_spec.val_seed,
+                                        "val_seed": val_seed,
                                         "device": device,
                                         "iterations": eff_iters,
                                         "num_envs": eff_envs,
@@ -823,13 +899,16 @@ def run_benchmark_suite(
                             )
                             _run_subprocess("--_train-worker", train_spec_path)
 
-                    train_out = json.loads(train_res_path.read_text(encoding="utf-8"))
-                    selected_tag, selected_ckpt = _select_run_checkpoint(
-                        train_out, checkpoint_selection
-                    )
-                    eval_agent_yaml, eval_gym_override = _resolve_eval_configs(
-                        train_out, run_root, agent_yaml
-                    )
+                    if checkpoint is None:
+                        train_out = json.loads(
+                            train_res_path.read_text(encoding="utf-8")
+                        )
+                        selected_tag, selected_ckpt = _select_run_checkpoint(
+                            train_out, checkpoint_selection
+                        )
+                        eval_agent_yaml, eval_gym_override = _resolve_eval_configs(
+                            train_out, run_root, agent_yaml
+                        )
 
                     eval_res_path = run_root / f"eval_result_{eval_fp}.json"
                     eval_spec_path = run_root / f"eval_spec_{eval_fp}.json"
@@ -848,7 +927,7 @@ def run_benchmark_suite(
                                 "device": device,
                                 "eval_episodes": eval_episodes,
                                 "eval_envs": int(eval_envs),
-                                "eval_seed": suite_spec.eval_seed,
+                                "eval_seed": eval_seed,
                                 "eval_ood_corners": eval_ood_corners,
                                 "eval_mass_friction": eval_mass_friction,
                                 "save_traces": bool(save_traces),
@@ -893,10 +972,10 @@ def run_benchmark_suite(
                         horizon_h=train_out.get("horizon_h"),
                         graph_chunk_size=train_out.get("graph_chunk_size"),
                         runtime_backend=method.runtime_backend,
-                        model_seed=seed,
-                        rollout_seed=seed,
-                        eval_seed=suite_spec.eval_seed,
-                        val_seed=suite_spec.val_seed,
+                        model_seed=seed if checkpoint is None else None,
+                        rollout_seed=seed if checkpoint is None else None,
+                        eval_seed=eval_seed,
+                        val_seed=val_seed if checkpoint is None else None,
                         obs_normalization=train_out.get("obs_normalization"),
                         action_clipping=train_out.get("action_clipping"),
                         selection_protocol=suite_spec.selection_protocol,
@@ -956,6 +1035,14 @@ def run_benchmark_suite(
                         runtime_backend=method.runtime_backend,
                         seed=seed,
                         status="crashed",
+                        checkpoint_tag=(
+                            "external"
+                            if checkpoint is not None
+                            else checkpoint_selection
+                        ),
+                        checkpoint_path=(
+                            str(checkpoint) if checkpoint is not None else None
+                        ),
                         fidelity=build_unrun_fidelity_record(task),
                         error=str(exc),
                     ).to_dict()

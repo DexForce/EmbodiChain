@@ -57,7 +57,7 @@ algorithm layer (`APG`, `APGActorCritic`), BPTT strategy abstraction
 | **Humanoid Online RWM** (Unitree G1, DexForce H1) | `gym_config` and a tracking `workflow` | Through frozen learned world model | Measured replay and supervised fitting | SuperMimic, H1 RWM, BlinkMimic, XMimic v2 |
 | **Neural Rigid Dynamics (NeRD)** (CartPole, Ant) | `learning_env` or Gym `DifferentiableEnv` (`ndm`, `same_step`) | Through exported neural dynamics model | Checkpointed BPTT; matched analytical benchmark | `learning/nerd train-policy`, `scripts/benchmark/rl/nerd_policy.py` |
 | **Differentiable Kinematics** (Hover FK, PointMass, Franka) | Gym `DifferentiableEnv` (`kinematics`) or `learning_env` | Through Newton Warp FK or analytic equations | Fast prototyping & exact gradient verification | `differentiable_hover/agents/apg.fk.yaml`, PointMass recipes |
-| **Differentiable Rigid-Body Physics** (`ForceSlide-v1`, `DiffQuadrupedTrack-v1`, `DiffPegInsert-v1`, `DiffDexInHandCube-v1`, `DiffBimanualFlip-v1`, `DiffCartPole-v1`, `DiffOpenArmDrawer-v1`, `DifferentiableHover-v0`) | Gym `DifferentiableEnv` (`dynamics`, `same_step`, CUDA DexUni `pure_mujoco` adjoint) | Through articulated joint drives, frictional contact forces, and physics parameters | `TruncatedBPTTStrategy(use_cuda_graph=True)` (~2.4x–2.5x speedup), AHAC contact cutting, `Grad-AdvDR` minimax physics DR, paired `PPO` baselines | `embodichain train-rl`, `embodichain benchmark model-based-rl` |
+| **Differentiable Rigid-Body Physics** (`ForceSlide-v1`, `DiffQuadrupedTrack-v1`, plus 23 benchmark-owned `dynamics` tasks including the 20 Isaac Lab ports and closed-loop `DiffFourbarPole-v1`) | Gym `DifferentiableEnv` (`dynamics`, `same_step`, CUDA DexUni `pure_mujoco` adjoint) | Through articulated joint drives, frictional contact forces, equalities, and physics parameters | `TruncatedBPTTStrategy(use_cuda_graph=True)` (monolithic & split-graph), hybrid FO+ZO (`agents/hybrid.yaml`), AHAC contact cutting, `Grad-AdvDR` minimax physics DR, paired `PPO` baselines | `embodichain train-rl`, `embodichain benchmark model-based-rl` |
 
 For reusable differentiable FK, IK, and trajectory retiming layers, see
 {doc}`/overview/learning/differentiable_kinematics`. For Newton solver and
@@ -344,7 +344,8 @@ Pass strategy-specific keyword arguments under `trainer.bptt_options`:
 
 Choose the strategy by rollout memory and dynamics stiffness:
 
-- Start with `segmented` (SHAC with `apg_actor_critic`) for continuous `same_step` tasks with smooth gradients; enable `trainer.use_cuda_graph: true` on CUDA checkpointed tasks to remove per-step Python/autograd dispatch overhead (optional `bptt_options`: `warmup_steps`, `capture_critic_update`, `track_episode_stats`).
+- Start with `segmented` (SHAC with `apg_actor_critic`) for continuous `same_step` tasks with smooth gradients; enable `trainer.use_cuda_graph: true` on CUDA checkpointed tasks to remove per-step Python/autograd dispatch overhead (optional `bptt_options`: `warmup_steps`, `capture_critic_update`, `track_episode_stats`, and `graph_chunk_steps` to split long horizons into forward/backward chunk graphs sharing a single graph pool for lower peak VRAM).
+- Combine analytic gradients with on-policy PPO updates on the same rollout using `HybridAPGActorCritic` (`algorithm.name: hybrid_apg`, with `ppo_actor_coef`, `fo_actor_coef`, `ppo_before_fo`, `fo_stop_update`) for update-level hybrid FO+ZO training in both eager and CUDA Graph modes while keeping `APGActorCritic` strictly pure first-order; `target_critic_alpha` and `schedule_critic_learning_rate` are supported across both classes in eager and CUDA Graph modes.
 - Use `complete` for short fixed horizons or scheduled variable-horizon tasks where the full graph fits in memory.
 - Use `checkpointed_bptt` when you need exact full-horizon gradients with `O(segment_length)` peak graph memory on a replay-capable environment.
 - Use `ahac` (`adaptive_truncated_bptt`) for contact-rich `same_step` tasks where stiff impacts or sporadic non-finite adjoints require online chunk cuts and automatic horizon backoff.
@@ -412,9 +413,25 @@ trainer:
   Graph, checkpointed, and AHAC modes, so a task-calibrated threshold transfers
   unchanged across batch sizes and horizons. Start around `1.0`–`10.0`
   depending on per-step reward scale and check `action_adjoint_preclip_mean_norm`
-  and `action_adjoint_clipped_fraction`. If clipping drops every row and no
+  and `action_adjoint_clipped_fraction`. You can also set
+  `trainer.action_adjoint_clip_quantile` (in `[0, 1)`) to bound each row by a
+  batch-relative quantile of nonzero finite row norms in both eager and CUDA
+  Graph modes (taking the tighter bound when paired with
+  `action_adjoint_max_norm`). If clipping drops every row and no
   actor gradient remains, both APG variants skip the optimizer and scheduler
   step so Adam momentum does not drift.
+- **Reproducible initialization and seed decoupling.** For differentiable
+  algorithms (`apg`, `apg_actor_critic`), plain `mlp` networks with omitted
+  `orthogonal_init` default to `orthogonal_init: true` (`sqrt(2)` hidden gain,
+  `0.01` output gain, zero bias; set `orthogonal_init: false` to opt out).
+  `trainer.model_seed` and `trainer.rollout_seed` decouple initial policy weight
+  sampling from environment/rollout RNG streams; setting `rollout_seed` alone
+  anchors policy initialization to `trainer.seed`.
+- **Staggered episode progress.** Set
+  `trainer.random_initial_episode_progress: true` to draw each environment's
+  initial `elapsed_steps` uniformly below `max_episode_steps` after the initial
+  (or post-resume) reset so horizon truncations do not synchronize across all
+  parallel environments.
 - **Checkpointed replay state.** During `checkpointed_bptt`, each block
   snapshots the environment's connected continuous state, discrete counters,
   private reset generator, and the policy's registered module buffers
@@ -544,8 +561,8 @@ functional tensors:
 | `_setup_differentiation()` | Optional lifecycle hook invoked once after the functional transition is bound and before the initial preview reset. Use it to query `self.dynamics_view` (joint/body addresses, actuator limits, wrench slots, world origins) and allocate task buffers without accessing private solver objects. |
 | `_initial_physical_state(ids, rng, base)` | Optional hook returning a full-batch detached `FunctionalSolverState` for randomized initial physical coordinates (use `self.dynamics_view.empty_mujoco_state()` and `_functional_state_from_mujoco` in `dynamics` mode). Returning `None` resets to `base`. |
 | `_initial_task_state(ids, rng)` | Return batched task memory for the selected `ids` in selection order using the supplied generator. |
-| `_map_action(state, action)` | Map policy actions to named solver inputs while preserving action and state gradients (e.g. `{"target": q_target}` with `controlled_joints`, or `{"wrench": self.dynamics_view.body_wrench_tensor(slot, w)}`). |
-| `_observe(state, task)` | Compute the observation tensor or `TensorDict` purely from functional state (`self.dynamics_view.qpos(state)`, `qvel(state)`, `body_poses(...)`, `contacts(state)`) without sampling, mutation, or live simulation reads. |
+| `_map_action(state, action)` | Map policy actions to named solver inputs while preserving action and state gradients (e.g. `{"target": q_target}` with `controlled_joints`, or `{"wrench": self.dynamics_view.body_wrench_tensor(slot, w)}`). Tasks with `_interval_control = True` instead implement `_map_interval_action(state, action, task, interval)` to vary controls across physics intervals inside one control step. |
+| `_observe(state, task)` | Compute the observation tensor or `TensorDict` purely from functional state (`self.dynamics_view.qpos(state)`, `qvel(state)`, `body_poses(...)`, `contacts(state)`) without sampling, mutation, or live simulation reads. Managed dynamics tasks that set `_camera_observations = True` may call `_camera_observation(state)` to append detached rendered sensor outputs (disabling CUDA Graph capture). |
 | `_evaluate_transition(previous, action, successor, task)` | Return `(reward, terminated, truncated, next_task_state, info)` with device-local float rewards and boolean flags of shape `[num_envs]`. |
 | `_differentiation_signals()` | Optional hook returning extra per-transition `info` signal names exposed on `DifferentiationSpec.signals` (defaults to `{"contact_impulse"}` for `dynamics` with `num_substeps=1`). |
 
@@ -740,7 +757,7 @@ return, `3.1%` success).
 
 | Example | Host & transition | What to run |
 | --- | --- | --- |
-| **Model-Based RL Suite (`dynamics` track)** | Gym `DifferentiableEnv` (`dynamics` DexUni analytic adjoint): official demos `ForceSlide-v1`, `DiffQuadrupedTrack-v1` plus benchmark tasks `DiffPegInsert-v1`, `DiffDexInHandCube-v1`, `DiffBimanualFlip-v1`, `DiffCartPole-v1`, `DiffOpenArmDrawer-v1`. | Launch shared `agents/{shac,ahac,ppo}.yaml` (plus `agents/grad_advdr.yaml` on `ForceSlide-v1`) via `embodichain train-rl --config ...`, or run `embodichain benchmark model-based-rl run --suite dynamics_standard` (legacy shim: `scripts/benchmark/rl/differentiable_rl.py`). |
+| **Model-Based RL Suite (`dynamics` track)** | Gym `DifferentiableEnv` (`dynamics` DexUni analytic adjoint): official demos `ForceSlide-v1`, `DiffQuadrupedTrack-v1` plus 23 benchmark-owned tasks under `extensions/benchmarks/model_based_rl/tasks/` (5 core benchmark tasks + 18 additional Isaac Lab ports and closed-loop `DiffFourbarPole-v1`). | Launch task-local `agents/{shac,apg,ppo}.yaml` (plus `agents/hybrid.yaml` on hybrid FO+ZO tasks, `agents/ahac.yaml`, `agents/grad_advdr.yaml`, and opt-in `env.dense.yaml` / `env.isaaclab_reward.yaml` / `env.clamp.yaml` / `env.camera.yaml` deployments) via `embodichain train-rl --config ...`, or run `embodichain benchmark model-based-rl validate/run --suite dynamics_standard` or `--suite dynamics_isaaclab`. |
 | **DifferentiableHover** | Gym `DifferentiableEnv` (`kinematics` FK velocity and `dynamics` DexUni force + Grad-AdvDR). | Launch `apg.fk.yaml` or `apg.yaml` in {ref}`Differentiable Gym launch <rl-training-launch>`. No extra robot assets required. |
 | **PointMass** | Lightweight `learning_env` (analytic equations). | Compare `apg.yaml`, `apg_actor_critic.yaml`, and `ppo.yaml` on the same dynamics in {ref}`PointMass recipes <rl-training-launch>`. |
 | **NeRD CartPole** | Lightweight `learning_env` or Scene `ndm` provider (`NeRDTransition`). | Set the recipe checkpoint to a matching export and run `learning/nerd train-policy` as shown in the {doc}`NeRD guide </resources/models/neural_dynamics/nerd>`. |

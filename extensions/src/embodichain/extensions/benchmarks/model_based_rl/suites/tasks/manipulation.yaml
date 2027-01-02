@@ -1,0 +1,194 @@
+# All tasks share the standard Gym runner. Seeds identify the paired evaluation streams.
+tasks:
+  gear:
+    env_id: DiffGear-v1
+    family: assembly
+    track: dynamics
+    ownership: benchmark
+    config_dir: tasks/configs/assembly/diff_gear
+    algorithms: &methods [apg, shac, ahac, ppo]
+    eval_seed: 810036
+    primary_criterion: &gear_assembly {name: gear_assembly, kind: final_step}
+    strict_criterion: *gear_assembly
+    specialist_metrics: [terminal_task_success, gear_phase_success]
+    isaac_reference_id: IsaacContrib-Factory-GearMesh-Direct
+  ur10e_85:
+    env_id: DiffUr10e85-v1
+    family: assembly
+    track: dynamics
+    ownership: benchmark
+    config_dir: tasks/configs/assembly/diff_ur10e_85
+    algorithms: *methods
+    eval_seed: 810036
+    primary_criterion: *gear_assembly
+    strict_criterion: *gear_assembly
+    specialist_metrics: [terminal_task_success, gear_phase_success]
+    isaac_reference_id: IsaacContrib-Deploy-GearAssembly-UR10e-2F85
+  ur10e_140:
+    env_id: DiffUr10e140-v1
+    family: assembly
+    track: dynamics
+    ownership: benchmark
+    config_dir: tasks/configs/assembly/diff_ur10e_140
+    algorithms: *methods
+    eval_seed: 810036
+    primary_criterion: *gear_assembly
+    strict_criterion: *gear_assembly
+    specialist_metrics: [terminal_task_success, gear_phase_success]
+    isaac_reference_id: IsaacContrib-Deploy-GearAssembly-UR10e-2F140
+  rizon4s:
+    env_id: DiffRizon4s-v1
+    family: assembly
+    track: dynamics
+    ownership: benchmark
+    config_dir: tasks/configs/assembly/diff_rizon4s
+    algorithms: *methods
+    eval_seed: 810036
+    primary_criterion: *gear_assembly
+    strict_criterion: *gear_assembly
+    specialist_metrics: [terminal_task_success, gear_phase_success]
+    isaac_reference_id: IsaacContrib-Deploy-GearAssembly-Rizon4s-Grav
+  forge_pin:
+    env_id: DiffForgePin-v1
+    family: assembly
+    track: dynamics
+    ownership: benchmark
+    config_dir: tasks/configs/assembly/diff_forge_pin
+    algorithms: *methods
+    eval_seed: 810036
+    primary_criterion: &safe_pin
+      name: safe_pin_insertion
+      kind: final_step
+      description: Require terminal insertion and no fixture load above the episode limit.
+    strict_criterion: *safe_pin
+    specialist_metrics: [coverage, overloaded]
+    isaac_reference_id: IsaacContrib-Forge-PegInsert-Direct
+  automate:
+    env_id: DiffAutomate-v1
+    family: assembly
+    track: dynamics
+    ownership: benchmark
+    config_dir: tasks/configs/assembly/diff_automate
+    algorithms: *methods
+    eval_seed: 2100122
+    primary_criterion: &automate_assembly {name: automate_assembly, kind: final_step}
+    strict_criterion: *automate_assembly
+    specialist_metrics: [terminal_task_success, reference_ever, reference_final]
+    isaac_reference_id: IsaacContrib-AutoMate-Assembly-Direct
+  disassemble:
+    env_id: DiffDisassemble-v1
+    family: assembly
+    track: dynamics
+    ownership: benchmark
+    config_dir: tasks/configs/assembly/diff_disassemble
+    algorithms: *methods
+    eval_seed: 2100122
+    primary_criterion: &disassembly {name: disassembly, kind: final_step}
+    strict_criterion: *disassembly
+    specialist_metrics: [terminal_task_success, reference_ever, reference_final, carry_success]
+    isaac_reference_id: IsaacContrib-AutoMate-Disassembly-Direct
+  openarm:
+    env_id: DiffOpenarm-v1
+    family: free_object_manipulation
+    track: dynamics
+    ownership: benchmark
+    config_dir: tasks/configs/free_object_manipulation/diff_openarm
+    algorithms: *methods
+    eval_seed: 810036
+    primary_criterion: &openarm_hold
+      name: openarm_opposed_lift
+      kind: sustained_hold
+      metric_key: opposed_lift
+      hold_steps: 25
+    strict_criterion: *openarm_hold
+    specialist_metrics: [opposed_lift]
+    isaac_reference_id: IsaacContrib-Lift-Cube-OpenArm
+  sheet:
+    env_id: DiffSheet-v1
+    family: free_object_manipulation
+    track: dynamics
+    ownership: benchmark
+    config_dir: tasks/configs/free_object_manipulation/diff_sheet
+    algorithms: *methods
+    eval_seed: 810036
+    primary_criterion: &sheet_hold
+      name: sheet_opposed_lift
+      kind: sustained_hold
+      metric_key: opposed_lift
+      hold_steps: 15
+    strict_criterion: *sheet_hold
+    specialist_metrics: [opposed_lift]
+    isaac_reference_id: IsaacContrib-Lift-Cube-Franka
+    notes: Uses a custom plate in the Franka Lift scene.
+  cube:
+    env_id: DiffCube-v1
+    family: free_object_manipulation
+    track: dynamics
+    ownership: benchmark
+    config_dir: tasks/configs/free_object_manipulation/diff_cube
+    algorithms: *methods
+    eval_seed: 1500128
+    val_seed: 1500100
+    primary_criterion: &cube_lift {name: cube_lift, kind: first_hit, metric_key: hit}
+    strict_criterion: *cube_lift
+    isaac_reference_id: IsaacContrib-Lift-Cube-Franka
+  pin:
+    env_id: DiffPin-v1
+    family: assembly
+    track: dynamics
+    ownership: benchmark
+    config_dir: tasks/configs/assembly/diff_pin
+    algorithms: *methods
+    eval_seed: 2600122
+    primary_criterion: &factory_timeout_149 {name: factory_timeout_149, kind: final_step}
+    strict_criterion: *factory_timeout_149
+    specialist_metrics: [reference_final, coverage, pad_wall]
+    isaac_reference_id: IsaacContrib-Factory-PegInsert-Direct
+  nut:
+    env_id: DiffNut-v1
+    family: assembly
+    track: dynamics
+    ownership: benchmark
+    config_dir: tasks/configs/assembly/diff_nut
+    algorithms: *methods
+    eval_seed: 2100122
+    primary_criterion: &nut_seated {name: nut_seated, kind: final_step}
+    strict_criterion: *nut_seated
+    specialist_metrics: [reference_ever, reference_final]
+    isaac_reference_id: IsaacContrib-Factory-NutThread-Direct
+  forge_nut:
+    env_id: DiffForgeNut-v1
+    family: assembly
+    track: dynamics
+    ownership: benchmark
+    config_dir: tasks/configs/assembly/diff_forge_nut
+    algorithms: *methods
+    eval_seed: 2600122
+    primary_criterion: &factory_timeout_449 {name: factory_timeout_449, kind: final_step}
+    strict_criterion: *factory_timeout_449
+    specialist_metrics: [reference_nominal, both_endpoints_safe]
+    isaac_reference_id: IsaacContrib-Forge-NutThread-Direct
+  nist:
+    env_id: DiffNist-v1
+    family: assembly
+    track: dynamics
+    ownership: benchmark
+    config_dir: tasks/configs/assembly/diff_nist
+    algorithms: *methods
+    eval_seed: 810036
+    primary_criterion: &nist_seated {name: nist_seated, kind: final_step}
+    strict_criterion: *nist_seated
+    specialist_metrics: [terminal_task_success]
+    isaac_reference_id: IsaacContrib-Factory-Franka
+  forge_gear:
+    env_id: DiffForgeGear-v1
+    family: assembly
+    track: dynamics
+    ownership: benchmark
+    config_dir: tasks/configs/assembly/diff_forge_gear
+    algorithms: *methods
+    eval_seed: 1400127
+    primary_criterion: &released_gear {name: released_gear, kind: final_step}
+    strict_criterion: *released_gear
+    specialist_metrics: [safe150, safe250, safe350]
+    isaac_reference_id: IsaacContrib-Forge-GearMesh-Direct

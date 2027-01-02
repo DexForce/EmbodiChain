@@ -1,0 +1,94 @@
+{
+  "cube": {
+    "sha256": "df15dd1ceaec1515eb8e5d4879c5d1ad2b760ec86c04137db44c50cac6797e96",
+    "hits": {
+      "medium_diff_study": 139,
+      "medium_diff_apg": 141,
+      "medium_diff_cut": 148,
+      "medium_diff_ppo": 134,
+      "medium_diff_budget": 100,
+      "medium_diff_eq": 110,
+      "medium_lab_study": 156,
+      "medium_lab_apg": 161,
+      "medium_lab_cut": 160,
+      "medium_lab_ppo": 136,
+      "medium_lab_budget": 100,
+      "medium_lab_eq": 111,
+      "high_diff_study": 234,
+      "high_diff_apg": 231,
+      "high_diff_cut": 231,
+      "high_diff_ppo": 252,
+      "high_diff_budget": 255,
+      "high_diff_eq": 256,
+      "high_lab_study": 248,
+      "high_lab_apg": 247,
+      "high_lab_cut": 247,
+      "high_lab_ppo": 247,
+      "high_lab_budget": 254,
+      "high_lab_eq": 254,
+      "cold_current_ov": 0,
+      "cold_current_diff": 0,
+      "cold_legacy_ov": 252,
+      "cold_legacy_diff": 237
+    }
+  },
+  "cable": {
+    "sha256": "ea6f64ca2121eefdc13c48d3f6f929e9f2b3cec477d935201cb006aacefa0dbc",
+    "hits": {
+      "medium_diff_study": 167,
+      "medium_diff_apg": 188,
+      "medium_diff_cut": 186,
+      "medium_diff_ppo": 253,
+      "medium_diff_budget": 253,
+      "medium_diff_eq": 254,
+      "medium_lab_study": 165,
+      "medium_lab_apg": 196,
+      "medium_lab_cut": 185,
+      "medium_lab_ppo": 252,
+      "medium_lab_budget": 251,
+      "medium_lab_eq": 253,
+      "high_diff_study": 252,
+      "high_diff_apg": 255,
+      "high_diff_cut": 252,
+      "high_diff_ppo": 246,
+      "high_diff_budget": 250,
+      "high_diff_eq": 249,
+      "high_lab_study": 253,
+      "high_lab_apg": 252,
+      "high_lab_cut": 252,
+      "high_lab_ppo": 251,
+      "high_lab_budget": 251,
+      "high_lab_eq": 250,
+      "cold_ck2999": 0,
+      "cold_more5550": 0,
+      "cold_public_test": 253,
+      "cold_mix_paired": 145,
+      "cold_mix_fresh": 137
+    }
+  },
+  "openarm": {
+    "sha256": "d6c15215a40272d2c4524cce19681b27752d1fccbc3b82b1047a5f274a9cb384",
+    "hits": {
+      "force": 253,
+      "state": 129
+    }
+  },
+  "soft_camera": {
+    "sha256": "13b7c7d59edeccd938fd4e659cec224453e8d51abcd433ad88f4e96dd7118824",
+    "hits": {
+      "apg": 141,
+      "no_force": 199,
+      "short": 109,
+      "state_short": 19
+    }
+  },
+  "cloth_camera": {
+    "sha256": "d2758e59019e1658263308d3cb509a59d3b4b986e9bf62fbf9e4da059369360b",
+    "hits": {
+      "apg": 51,
+      "no_force": 132,
+      "short": 29,
+      "state_short": 7
+    }
+  }
+}

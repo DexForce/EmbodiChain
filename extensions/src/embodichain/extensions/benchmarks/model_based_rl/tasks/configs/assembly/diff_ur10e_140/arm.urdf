@@ -1,0 +1,153 @@
+<?xml version="1.0"?>
+<!-- Kinematics and inertias from MuJoCo Menagerie c78175e250ba36b0c131b8886bdce64eb77bb22a, universal_robots_ur10e. Reduced assembly gripper and collision primitives. -->
+<robot name="diff_ur10e_140">
+  <link name="base" />
+  <link name="shoulder_link">
+    <inertial>
+      <origin xyz="0 0 0" rpy="0 0 0" />
+      <mass value="7.778" />
+      <inertia ixx="0.0314743" iyy="0.0314743" izz="0.0218756" ixy="0" ixz="0" iyz="0" />
+    </inertial>
+  </link>
+  <joint name="shoulder_pan_joint" type="revolute">
+    <parent link="base" />
+    <child link="shoulder_link" />
+    <origin xyz="0 0 0.181" rpy="0 0 -3.14159265358979" />
+    <axis xyz="0 0 1" />
+    <limit lower="-6.28" upper="6.28" effort="145" velocity="1e10" />
+  </joint>
+  <link name="upper_arm_link">
+    <inertial>
+      <origin xyz="0 0 0.3065" rpy="0 0 0" />
+      <mass value="12.93" />
+      <inertia ixx="0.423074" iyy="0.423074" izz="0.0363656" ixy="0" ixz="0" iyz="0" />
+    </inertial>
+  </link>
+  <joint name="shoulder_lift_joint" type="revolute">
+    <parent link="shoulder_link" />
+    <child link="upper_arm_link" />
+    <origin xyz="0 0.176 0" rpy="0 1.5707963267949 0" />
+    <axis xyz="0 1 0" />
+    <limit lower="-6.28" upper="6.28" effort="145" velocity="1e10" />
+  </joint>
+  <link name="forearm_link">
+    <inertial>
+      <origin xyz="0 0 0.2855" rpy="0 0 0" />
+      <mass value="3.87" />
+      <inertia ixx="0.11059" iyy="0.11059" izz="0.0108844" ixy="0" ixz="0" iyz="0" />
+    </inertial>
+  </link>
+  <joint name="elbow_joint" type="revolute">
+    <parent link="upper_arm_link" />
+    <child link="forearm_link" />
+    <origin xyz="0 -0.137 0.613" rpy="0 0 0" />
+    <axis xyz="0 1 0" />
+    <limit lower="-3.1415" upper="3.1415" effort="145" velocity="1e10" />
+  </joint>
+  <link name="wrist_1_link">
+    <inertial>
+      <origin xyz="0 0.135 0" rpy="0 0 0" />
+      <mass value="1.96" />
+      <inertia ixx="0.00510825" iyy="0.00510825" izz="0.0055125" ixy="0" ixz="0" iyz="0" />
+    </inertial>
+  </link>
+  <joint name="wrist_1_joint" type="revolute">
+    <parent link="forearm_link" />
+    <child link="wrist_1_link" />
+    <origin xyz="0 0 0.571" rpy="0 1.5707963267949 0" />
+    <axis xyz="0 1 0" />
+    <limit lower="-6.28" upper="6.28" effort="36" velocity="1e10" />
+  </joint>
+  <link name="wrist_2_link">
+    <inertial>
+      <origin xyz="0 0 0.12" rpy="0 0 0" />
+      <mass value="1.96" />
+      <inertia ixx="0.00510825" iyy="0.00510825" izz="0.0055125" ixy="0" ixz="0" iyz="0" />
+    </inertial>
+  </link>
+  <joint name="wrist_2_joint" type="revolute">
+    <parent link="wrist_1_link" />
+    <child link="wrist_2_link" />
+    <origin xyz="0 0.135 0" rpy="0 0 0" />
+    <axis xyz="0 0 1" />
+    <limit lower="-6.28" upper="6.28" effort="36" velocity="1e10" />
+  </joint>
+  <link name="wrist_3_link">
+    <inertial>
+      <origin xyz="0 0.092 0" rpy="0 0 0" />
+      <mass value="0.202" />
+      <inertia ixx="0.0001443460000000001" iyy="0.0002045250000000001" izz="0.0001443460000000001" ixy="0" ixz="0" iyz="0" />
+    </inertial>
+  </link>
+  <joint name="wrist_3_joint" type="revolute">
+    <parent link="wrist_2_link" />
+    <child link="wrist_3_link" />
+    <origin xyz="0 0 0.12" rpy="0 0 0" />
+    <axis xyz="0 1 0" />
+    <limit lower="-6.28" upper="6.28" effort="36" velocity="1e10" />
+  </joint>
+  <link name="hand">
+    <inertial>
+      <origin xyz="0 0 0.09225" rpy="0 0 0" />
+      <mass value="1" />
+      <inertia ixx="0.006" iyy="0.006" izz="0.002" ixy="0" ixz="0" iyz="0" />
+    </inertial>
+  </link>
+  <joint name="hand_mount" type="fixed">
+    <parent link="wrist_3_link" />
+    <child link="hand" />
+    <origin xyz="0 0.1 0" rpy="-1.5707963267949 0 0" />
+  </joint>
+  <link name="left_finger">
+    <inertial>
+      <origin xyz="0 0.004 0" rpy="0 0 0" />
+      <mass value="0.046" />
+      <inertia ixx="2.836666666666666e-06" iyy="4.124666666666666e-06" izz="1.778666666666667e-06" ixy="0" ixz="0" iyz="0" />
+    </inertial>
+    <collision>
+      <origin xyz="0 0.004 0" rpy="0 0 0" />
+      <geometry>
+        <box size="0.02 0.008 0.026" />
+      </geometry>
+    </collision>
+    <visual>
+      <origin xyz="0 0.004 0" rpy="0 0 0" />
+      <geometry>
+        <box size="0.02 0.008 0.026" />
+      </geometry>
+    </visual>
+  </link>
+  <joint name="left" type="prismatic">
+    <parent link="hand" />
+    <child link="left_finger" />
+    <origin xyz="0 0 0.205" rpy="0 0 0" />
+    <axis xyz="0 1 0" />
+    <limit lower="0" upper="0.07" effort="35" velocity="1e10" />
+  </joint>
+  <link name="right_finger">
+    <inertial>
+      <origin xyz="0 -0.004 0" rpy="0 0 0" />
+      <mass value="0.046" />
+      <inertia ixx="2.836666666666666e-06" iyy="4.124666666666666e-06" izz="1.778666666666667e-06" ixy="0" ixz="0" iyz="0" />
+    </inertial>
+    <collision>
+      <origin xyz="0 -0.004 0" rpy="0 0 0" />
+      <geometry>
+        <box size="0.02 0.008 0.026" />
+      </geometry>
+    </collision>
+    <visual>
+      <origin xyz="0 -0.004 0" rpy="0 0 0" />
+      <geometry>
+        <box size="0.02 0.008 0.026" />
+      </geometry>
+    </visual>
+  </link>
+  <joint name="right" type="prismatic">
+    <parent link="hand" />
+    <child link="right_finger" />
+    <origin xyz="0 0 0.205" rpy="0 0 0" />
+    <axis xyz="0 -1 0" />
+    <limit lower="0" upper="0.07" effort="35" velocity="1e10" />
+  </joint>
+</robot>
