@@ -429,13 +429,24 @@ def render_markdown_report(report: dict[str, Any]) -> str:
                 jpm = (agg.get("mech_work_jpm_clean") or {}).get("mean")
                 cslip = (agg.get("contact_slip_mps") or {}).get("mean")
                 hgap = (agg.get("hacking_gap") or {}).get("mean")
+                tw_stat = agg.get("train_wall_sec_to_80pct_3x")
+                n_comp = int(agg.get("n_completed") or 0)
+                n_hits = int((tw_stat or {}).get("n") or 0)
+                tw_str = _fmt_sec(tw_stat)
+                if n_comp > 0 and n_hits < n_comp:
+                    tw_str = f"{tw_str} ({n_hits}/{n_comp})"
+                lb = bool(agg.get("speedup_is_lower_bound"))
+                s_sp = _fmt_speedup(agg.get("sample_speedup_vs_ppo"))
+                w_sp = _fmt_speedup(agg.get("train_wall_speedup_vs_ppo"))
+                if lb and s_sp != "—":
+                    s_sp = f"≥{s_sp}"
+                if lb and w_sp != "—":
+                    w_sp = f"≥{w_sp}"
                 lines.append(
                     f"| `{task}` | {agg.get('action_dim') or '—'} | {agg['method_label']} "
                     f"| {vxy_str} | {_fmt_num(jpm, digits=1)} | {_fmt_num(cslip, digits=3)} "
                     f"| {_fmt_pp(hgap)} | {_fmt_pct(agg.get('fixed_wall_time_auc'))} "
-                    f"| {_fmt_sec(agg.get('train_wall_sec_to_80pct_3x'))} "
-                    f"| {_fmt_speedup(agg.get('sample_speedup_vs_ppo'))} "
-                    f"| {_fmt_speedup(agg.get('train_wall_speedup_vs_ppo'))} |"
+                    f"| {tw_str} | {s_sp} | {w_sp} |"
                 )
         lines.append("")
 

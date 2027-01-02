@@ -633,10 +633,25 @@ def _build_aggregates(runs: list[RunRecord]) -> list[dict[str, Any]]:
             }
         )
 
-    # Add per-task Sample & Train-Only Wall-Time Speedup vs PPO.
+    # Add per-task Sample & Train-Only Wall-Time Speedup vs PPO (with hit-rate tracking).
     ppo_by_task = {a["task_id"]: a for a in aggregates if a["method_id"] == "ppo"}
     for a in aggregates:
         pb = ppo_by_task.get(a["task_id"])
+        c_hits = int((a.get("train_wall_sec_to_80pct_3x") or {}).get("n") or 0)
+        p_hits = (
+            int((pb.get("train_wall_sec_to_80pct_3x") or {}).get("n") or 0) if pb else 0
+        )
+        p_total = int(pb.get("n_completed") or 0) if pb else 0
+        a["threshold_80_hits"] = c_hits
+        a["ppo_threshold_80_hits"] = p_hits if pb else None
+        a["ppo_n_completed"] = p_total if pb else None
+        a["speedup_is_lower_bound"] = bool(
+            pb
+            and a["method_id"] != "ppo"
+            and p_total > 0
+            and p_hits < p_total
+            and c_hits > p_hits
+        )
         p_steps = (pb.get("steps_to_80pct_3x") or {}).get("mean") if pb else None
         c_steps = (a.get("steps_to_80pct_3x") or {}).get("mean")
         a["sample_speedup_vs_ppo"] = (
