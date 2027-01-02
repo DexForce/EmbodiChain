@@ -73,24 +73,22 @@ class DiffPhysicsParamSpec:
             tensor; when ``False``, share one parameter value across all envs.
     """
 
-    group: Literal[
-        "body_mass",
-        "dof_damping",
-        "actuator_kp",
-        "actuator_kv",
-        "pair_friction",
-        "geom_friction",
-        "pair_solref",
-        "geom_solref",
-        "gravity",
-    ]
+    group: str
     entity: str | int
     bounds: tuple[Any, Any] | None = None
     name: str | None = None
     batched: bool = True
+    custom_group: bool = False
 
     def __post_init__(self) -> None:
-        if self.group not in DIFF_MUJOCO_PARAM_KEYS:
+        if not isinstance(self.custom_group, bool):
+            raise TypeError("DiffPhysicsParamSpec.custom_group must be bool.")
+        if self.custom_group:
+            if not isinstance(self.group, str) or not self.group:
+                raise ValueError(
+                    "DiffPhysicsParamSpec.group must be a non-empty str when custom_group=True."
+                )
+        elif self.group not in DIFF_MUJOCO_PARAM_KEYS:
             raise ValueError(
                 f"Unknown physics parameter group {self.group!r}; "
                 f"expected one of {DIFF_MUJOCO_PARAM_KEYS}."
@@ -126,9 +124,13 @@ class DiffPhysicsParamSpec:
                 raise TypeError("DiffPhysicsParamSpec.bounds cannot contain booleans.")
             lo_t = torch.as_tensor(self.bounds[0], dtype=torch.float32)
             hi_t = torch.as_tensor(self.bounds[1], dtype=torch.float32)
-            allowed = ((), (2,)) if self.group in _PAIR_WIDTH_KEYS else ((),)
-            if lo_t.shape not in allowed or hi_t.shape not in allowed:
-                raise ValueError(f"Invalid bound shape for {self.group}.")
+            if self.custom_group:
+                if lo_t.ndim > 1 or hi_t.ndim > 1 or lo_t.shape != hi_t.shape:
+                    raise ValueError(f"Invalid bound shape for {self.group}.")
+            else:
+                allowed = ((), (2,)) if self.group in _PAIR_WIDTH_KEYS else ((),)
+                if lo_t.shape not in allowed or hi_t.shape not in allowed:
+                    raise ValueError(f"Invalid bound shape for {self.group}.")
             if not torch.isfinite(lo_t).all() or not torch.isfinite(hi_t).all():
                 raise ValueError("DiffPhysicsParamSpec.bounds must be finite.")
             if bool((lo_t > hi_t).any()):

@@ -92,6 +92,10 @@ def _world_to_env_map(
 class _SceneTransition:
     """Own a fixed layout and a detached reset template, never live state views."""
 
+    _is_dexuni: bool = True
+    _always_query_contact_view: bool = False
+    _supported_control_fields: tuple[str, ...] | None = None
+
     def __init__(
         self, sim: SimulationManager, cfg: DifferentiationCfg, intervals: int
     ) -> None:
@@ -110,9 +114,10 @@ class _SceneTransition:
         self._controlled_num_joints: int = 0
         self._num_actuators: int = 0
         self._target_indices = None
-        self._compute_impulse = (
-            self.mode == "dynamics" and sim.sim_config.physics_cfg.num_substeps == 1
-        )
+        self._is_dexuni = False
+        self._supported_control_fields: tuple[str, ...] | None = None
+        self._compute_impulse = False
+        self._always_query_contact_view = False
         meta = scene.dynamics_metadata()
         if meta["world_count"] != sim.num_envs or len(self.arenas) != sim.num_envs:
             raise ValueError(
@@ -136,17 +141,44 @@ class _SceneTransition:
         self.service = getattr(scene, "functional_dynamics", None)
         if cfg.mode == "dynamics":
             if self.service is None:
-                raise RuntimeError(
-                    "dynamics requires a DexSim build with the DexUni MuJoCo adjoint."
-                )
-            from dexsim.engine.newton_physics import PureMuJoCoFunctionalDynamics
+                raise RuntimeError("dynamics requires a functional dynamics provider.")
+            from dexsim.engine.newton_physics import (
+                FunctionalDynamics,
+                PureMuJoCoFunctionalDynamics,
+            )
 
-            if not isinstance(self.service, PureMuJoCoFunctionalDynamics):
-                raise ValueError("dynamics requires the DexUni pure_mujoco adjoint.")
-            self.binding = DiffMuJoCoParamBinding(self.service, cfg)
-            # Bind either high-level controlled_joints (position actuators only,
-            # auto-zeroing paired velocity-damping slots) or exact actuator_names.
-            names = self.service.param_spec.actuator_names
+            if not isinstance(
+                self.service, (FunctionalDynamics, PureMuJoCoFunctionalDynamics)
+            ):
+                raise ValueError("dynamics provider must implement FunctionalDynamics.")
+            self._is_dexuni = isinstance(self.service, PureMuJoCoFunctionalDynamics)
+            self._always_query_contact_view = self._is_dexuni
+            caps_fn = getattr(scene, "dynamics_capabilities", None)
+            caps = caps_fn() if callable(caps_fn) else None
+            supported_fields = (
+                getattr(caps, "supported_control_fields", None)
+                if caps is not None
+                else None
+            )
+            if supported_fields is not None:
+                self._supported_control_fields = tuple(supported_fields)
+            if sim.sim_config.physics_cfg.num_substeps == 1 and (
+                self._is_dexuni
+                or callable(getattr(self.service, "contact_normal_force", None))
+                or bool(getattr(caps, "functional_contacts", False))
+            ):
+                self._compute_impulse = True
+            param_spec = getattr(self.service, "param_spec", None)
+            if param_spec is not None:
+                self.binding = DiffMuJoCoParamBinding(self.service, cfg)
+                names = tuple(getattr(param_spec, "actuator_names", ()))
+            else:
+                if cfg.params:
+                    raise ValueError(
+                        "Dynamics provider does not expose param_spec for cfg.params."
+                    )
+                self.binding = None
+                names = tuple(getattr(self.service, "actuator_names", ()))
             self._num_actuators = len(names)
             if cfg.controlled_joints:
                 view = self.dynamics_view
@@ -155,7 +187,7 @@ class _SceneTransition:
                     slot: col for col, slot in enumerate(slots)
                 }
                 self._controlled_num_joints = len(slots)
-            else:
+            elif self._is_dexuni or cfg.actuator_names or names:
                 if len(names) != len(set(names)) or set(cfg.actuator_names) != set(
                     names
                 ):
@@ -165,7 +197,7 @@ class _SceneTransition:
                 if names and tuple(names) != cfg.actuator_names:
                     self._target_indices = torch.tensor(
                         [cfg.actuator_names.index(name) for name in names],
-                        device=self.service.device,
+                        device=torch.device(self.service.device),
                     )
         elif cfg.mode == "ndm":
             if tuple(scene.dynamics_capabilities().supported_control_fields or ()) != (
@@ -277,8 +309,32 @@ class _SceneTransition:
             return self._fk(state, control), {}
         if self.mode == "ndm" and set(control) != {"joint_f"}:
             raise ValueError("Neural dynamics expects model-order joint_f.")
-        if self.mode == "dynamics" and not set(control) <= {"target", "wrench"}:
-            raise ValueError("Dynamics expects target and/or wrench controls.")
+        if self.mode == "dynamics":
+            supported = self._supported_control_fields
+            if supported is None:
+                caps_fn = getattr(self.scene, "dynamics_capabilities", None)
+                supported = (
+                    getattr(caps_fn(), "supported_control_fields", None)
+                    if callable(caps_fn)
+                    else None
+                )
+            if supported is not None:
+                allowed = set(supported)
+            elif self._is_dexuni:
+                allowed = {"target", "wrench"}
+            else:
+                allowed = {
+                    "target",
+                    "wrench",
+                    "joint_f",
+                    "joint_target_q",
+                    "joint_target_qd",
+                }
+            if not set(control) <= allowed:
+                raise ValueError(
+                    f"Dynamics expects control keys subset of {sorted(allowed)}, "
+                    f"got {sorted(control)}."
+                )
         target = control.get("target")
         if self._controlled_slot_to_col is not None and target is not None:
             if target.ndim < 1 or target.shape[-1] != self._controlled_num_joints:
@@ -316,11 +372,16 @@ class _SceneTransition:
                 state, control, parameters=parameters, dt=self.dt, publish=False
             )
             if self._compute_impulse:
-                from dexsim.engine.newton_physics import DifferentiableContactView
+                force = None
+                if "contacts" in state.history or self._always_query_contact_view:
+                    from dexsim.engine.newton_physics import DifferentiableContactView
 
-                force = DifferentiableContactView.from_state(state).normal_force
-                delta = force.detach().sum(-1) * self.dt
-                impulse = delta if impulse is None else impulse + delta
+                    force = DifferentiableContactView.from_state(state).normal_force
+                elif callable(getattr(self.service, "contact_normal_force", None)):
+                    force = self.service.contact_normal_force(state)
+                if force is not None:
+                    delta = force.detach().sum(-1) * self.dt
+                    impulse = delta if impulse is None else impulse + delta
         return state, {} if impulse is None else {"contact_impulse": impulse}
 
     def functional_state_from_mujoco(
@@ -334,9 +395,21 @@ class _SceneTransition:
             )
         with torch.no_grad():
             mj_detached = mj_state.detach()
-            joint_q, joint_qd, body_q, body_qd = self.service._codec.mujoco_to_newton(
-                mj_detached
-            )
+            direct_builder = getattr(self.service, "state_from_generalized", None)
+            if callable(direct_builder):
+                return direct_builder(mj_detached)
+            if hasattr(self.service, "mujoco_to_newton"):
+                joint_q, joint_qd, body_q, body_qd = self.service.mujoco_to_newton(
+                    mj_detached
+                )
+            elif hasattr(self.service, "_codec"):
+                joint_q, joint_qd, body_q, body_qd = (
+                    self.service._codec.mujoco_to_newton(mj_detached)
+                )
+            else:
+                raise RuntimeError(
+                    "Dynamics provider does not expose mujoco_to_newton conversion."
+                )
             history = {
                 key: (
                     mj_detached.clone()

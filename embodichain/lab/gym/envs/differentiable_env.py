@@ -106,10 +106,22 @@ class DifferentiableEnv(EmbodiedEnv):
                 raise ValueError(
                     "Per-environment gradients require isolated arena collisions."
                 )
-            if option.mode == "dynamics" and not (
-                adjoint is not None and adjoint.enabled
+            from dexsim.engine.newton_physics import (
+                ProviderNewtonSolverCfg,
+                RegisteredNewtonSolverCfg,
+            )
+
+            is_external_provider = isinstance(
+                native.solver_cfg, (ProviderNewtonSolverCfg, RegisteredNewtonSolverCfg)
+            )
+            if (
+                option.mode == "dynamics"
+                and not is_external_provider
+                and not (adjoint is not None and adjoint.enabled)
             ):
-                raise ValueError("dynamics requires an enabled DexUni MuJoCo adjoint.")
+                raise ValueError(
+                    "dynamics requires an enabled DexUni MuJoCo adjoint or a functional dynamics provider."
+                )
             if option.mode == "ndm" and (
                 native.num_substeps != 1 or native.collision_pipeline_cfg is not None
             ):
@@ -214,6 +226,13 @@ class DifferentiableEnv(EmbodiedEnv):
 
     def _differentiation_signals(self) -> frozenset[str]:
         """Declare per-transition info signal names exposed by this managed task."""
+        executor = getattr(self, "_executor", None)
+        if executor is not None:
+            return (
+                frozenset({"contact_impulse"})
+                if bool(getattr(executor, "_compute_impulse", False))
+                else frozenset()
+            )
         if (
             self._managed
             and self.cfg.differentiation.mode == "dynamics"

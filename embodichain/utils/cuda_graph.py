@@ -666,6 +666,7 @@ def coordinated_cuda_graph(
     generators: Sequence[torch.Generator] = (),
     use_capture_guards: bool = False,
     const_cache: dict[tuple[Any, ...], torch.Tensor] | None = None,
+    warp_external_capture: bool = False,
 ) -> Iterator[torch.cuda.CUDAGraph]:
     """Enter a coordinated ``torch.cuda.graph`` capture scope.
 
@@ -727,6 +728,26 @@ def coordinated_cuda_graph(
             stack.enter_context(constant_tensor_cache_guard(cache))
             stack.enter_context(GraphSafeIndexMode())
         stack.enter_context(torch.cuda.graph(graph, **graph_kwargs))
+        if warp_external_capture and warp_stream is not None:
+            wp = _get_loaded_warp_module()
+            if wp is not None and hasattr(wp, "ScopedCapture"):
+                capture_kwargs: dict[str, Any] = {
+                    "stream": warp_stream,
+                    "external": True,
+                }
+                capture_mode_enum = getattr(wp, "CaptureMode", None)
+                if capture_mode_enum is not None:
+                    mode_map = {
+                        "global": "GLOBAL",
+                        "thread_local": "THREAD_LOCAL",
+                        "relaxed": "RELAXED",
+                    }
+                    mode_name = mode_map.get(capture_error_mode)
+                    if mode_name is not None and hasattr(capture_mode_enum, mode_name):
+                        capture_kwargs["capture_mode"] = getattr(
+                            capture_mode_enum, mode_name
+                        )
+                stack.enter_context(wp.ScopedCapture(**capture_kwargs))
         yield graph
 
 
