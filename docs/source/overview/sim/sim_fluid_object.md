@@ -130,8 +130,14 @@ display copy.
 
 The current DFSPH component receives one-way interaction from rigid
 geometry. Rigid bodies in these scenes use DexUni's pure MuJoCo rigid path.
-Viscosity, surface tension, and iteration settings belong under
-`NewtonPhysicsCfg.solver_cfg.sph_cfg`.
+Viscosity, surface tension, kernel, and iteration settings belong under
+`NewtonPhysicsCfg.solver_cfg.sph_cfg` (with `"sph_method": "dfsph"`). On
+supporting DexSim builds, `sph_cfg` accepts `dfsph_kernel` (`"cubic"` or
+`"spiky"`), `surface_tension_model="jeske2023"` for implicit surface tension
+and viscosity (`implicit_surface_tension_coefficient`,
+`implicit_kinematic_viscosity`, `implicit_max_iterations`,
+`implicit_relative_tolerance`), and the explicit `viscosity` /
+`surface_tension_coefficient` controls.
 
 ## Related topics
 

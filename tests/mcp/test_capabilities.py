@@ -785,3 +785,102 @@ def test_capability_deadline_stops_a_blocked_request(tmp_path: Path) -> None:
         )
     assert cancelled.wait(timeout=3)
     assert actions == ["status", "step"]
+
+
+@pytest.mark.parametrize(
+    ("execution_mode", "robot_status", "expected_state"),
+    [
+        (
+            "episodic",
+            {
+                "state": "running",
+                "command_state": "pending",
+                "adapter_report": None,
+                "metrics": {},
+            },
+            "pending",
+        ),
+        (
+            "continuous",
+            {
+                "state": "running",
+                "command_state": "pending",
+                "adapter_report": None,
+                "metrics": {},
+            },
+            "pending",
+        ),
+        (
+            "episodic",
+            {
+                "state": "running",
+                "command_state": "failed",
+                "reason": "planning error",
+                "adapter_report": {"state": "failed", "error": "ik failed"},
+                "metrics": {},
+            },
+            "failed",
+        ),
+    ],
+)
+def test_execute_capability_respects_controlhub_command_state(
+    tmp_path: Path,
+    execution_mode: str,
+    robot_status: dict[str, Any],
+    expected_state: str,
+) -> None:
+    """ControlHub pending/failed command_state is reported instead of stale done."""
+    pytest.importorskip("mcp.server")
+    from embodichain.mcp import capabilities as mcp_caps
+
+    caps_dir = tmp_path / "caps"
+    caps_dir.mkdir()
+    (caps_dir / "probe.yaml").write_text(
+        yaml.safe_dump(
+            {
+                "schema_version": 1,
+                "id": "probe_cap",
+                "execution_mode": execution_mode,
+                "entrypoint": "embodichain.lab.sim.dexsim_session.skills:AtomicSkillAdapter",
+                "roles": {"robot": "articulation"},
+                "timing": {"physics_dt": 0.005, "sim_steps_per_control": 4},
+                "commands": {"move": {"skill": "move_joints", "goal": {"target": [0]}}},
+            },
+            sort_keys=False,
+        ),
+        encoding="utf-8",
+    )
+
+    session = Mock(info={"request_timeout": 30.0})
+
+    def fake_invoke(
+        module: str, cancel: threading.Event, **kwargs: Any
+    ) -> dict[str, Any]:
+        del cancel
+        if module == mcp_caps._CONTROL:
+            if kwargs["action"] == "status" and kwargs.get("robot") is None:
+                return {"physics_dt": 0.005}
+            if kwargs["action"] == "step":
+                return {"steps": kwargs["steps"]}
+            if kwargs["action"] == "status" and kwargs.get("robot") == "/robot":
+                return dict(robot_status)
+        return {"ok": True}
+
+    session.invoke_cancellable.side_effect = fake_invoke
+    server = mcp_caps.create_server(
+        session, caps_dir, tmp_path / "data", include_registry=False
+    )
+
+    result = _call_tool(
+        server,
+        "execute_capability",
+        {
+            "capability": "probe_cap",
+            "robot": "/robot",
+            "command": "move",
+            "steps": 1,
+        },
+    )
+    assert result["state"] == expected_state
+    if expected_state == "failed":
+        assert result["error"] == "ik failed"

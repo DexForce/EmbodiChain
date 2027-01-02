@@ -389,15 +389,18 @@ def create_server(
 
         robot_status = request(_CONTROL, action="status", robot=robot)
         hub_state = robot_status.get("state")
+        command_state = robot_status.get("command_state")
         hub_reason = robot_status.get("reason")
         report = robot_status.get("adapter_report") or {}
         outcome = report.get("outcome") or robot_status.get("metrics") or {}
         error = report.get("error")
         report_state = report.get("state")
 
-        if hub_state == "failed":
+        if hub_state == "failed" or command_state == "failed":
             state = "failed"
             error = error or hub_reason or "controller failed"
+        elif command_state == "pending":
+            state = "pending"
         elif hub_state == "paused" and execution_mode == "continuous":
             state = "paused"
             error = error or hub_reason
@@ -410,6 +413,8 @@ def create_server(
             state = str(report_state)
         elif hub_state == "paused":
             state = "done"
+        elif command_state:
+            state = str(command_state)
         else:
             state = "running"
 
@@ -437,9 +442,11 @@ def create_server(
     @server.tool(annotations=ToolAnnotations(readOnlyHint=True, destructiveHint=False))
     def controller_status(robot: str | None = None) -> dict[str, Any]:
         """State of the controller on ``robot``, or of every controller with the
-        physics step they need. ``adapter_report`` is the controller's own
-        progress: ``done`` means the motion finished playing, not that the task
-        succeeded."""
+        physics step they need. ``command_state`` is ``pending`` after a command
+        until the next control step consumes it (while ``adapter_report`` is
+        ``None`` and ``metrics`` is empty). ``adapter_report`` is the
+        controller's own progress: ``done`` means the motion finished playing,
+        not that the task succeeded."""
         return call(_CONTROL, action="status", robot=robot)
 
     @server.tool()

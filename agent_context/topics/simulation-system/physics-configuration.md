@@ -46,7 +46,10 @@ resolve it to `dexunicha`. See [deformables](deformables.md#dexunicha-cloth)
 for its material and attachment requirements.
 
 For composed scenes, `contact_mode="auto"` retains the native contact-path
-policy. Expert settings use the native option groups
+policy; automatic dynamic rigid scenes keep articulations and free rigid bodies
+in `pure_mujoco` even when Newton collision detection is selected
+(`use_mujoco_contacts=False`, reported with `ownership_reason` and
+`contact_reason` in `get_solver_diagnostics()`). Expert settings use the native option groups
 (`vbd_options`, `mujoco_options`, `collision_options`); unknown solver names
 are rejected for mappings and native config objects, and flat DexUni options
 are rejected by native validation.

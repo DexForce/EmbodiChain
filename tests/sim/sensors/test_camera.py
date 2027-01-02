@@ -945,3 +945,133 @@ def test_stereo_selection_is_scoped_to_the_selected_eye_and_arena():
     with pytest.raises(ValueError, match="independent_selection"):
         camera.set_overlay_selection([(42, -1)])
     assert groups[0].set_overlay_selection.call_count == 1
+
+
+@pytest.mark.no_sim
+def test_camera_reset_history_routes_views_deduplicates_groups_and_guards_sdk():
+    """reset_history routes env_ids/eye, deduplicates shared groups, and checks SDK."""
+    camera = object.__new__(StereoCamera)
+    camera._is_destroyed = False
+    handles = tuple(MagicMock() for _ in range(4))
+    camera._camera_handles = handles
+    camera._num_instances = 2
+    camera._capture_metadata = {"valid": True}
+    camera.cfg = StereoCameraCfg(uid="preview", independent_selection=True)
+    groups = [MagicMock() for _ in range(4)]
+    camera._camera_lease = _CameraGroupLease(
+        0, "preview", tuple(_CameraGroupSlice(group, 0, 1) for group in groups)
+    )
+
+    camera.reset_history(env_ids=[1], eye="right")
+    assert [h.reset_history.call_count for h in handles] == [0, 0, 0, 1]
+    assert camera._capture_metadata is None
+
+    camera.reset_history(env_ids=[0])
+    assert [h.reset_history.call_count for h in handles] == [1, 0, 1, 1]
+
+    # Empty env_ids is a no-op.
+    camera.reset_history(env_ids=[])
+    assert [h.reset_history.call_count for h in handles] == [1, 0, 1, 1]
+
+    # Shared camera group deduplicates redundant native reset calls.
+    camera._camera_lease = _CameraGroupLease(
+        0, "preview", (_CameraGroupSlice(groups[0], 0, 4),), owns_targets=False
+    )
+    camera.reset_history()
+    assert [h.reset_history.call_count for h in handles] == [2, 0, 1, 1]
+
+    # Older SDKs without reset_history raise NotImplementedError.
+    camera._camera_handles = (SimpleNamespace(),)
+    camera._num_instances = 1
+    camera._camera_lease = None
+    with pytest.raises(NotImplementedError, match="DexSim 0.7.1"):
+        camera.reset_history(eye="left")
+
+    # Destroyed cameras reject reset_history.
+    camera._is_destroyed = True
+    with pytest.raises(RuntimeError, match="destroyed"):
+        camera.reset_history()
+
+
+@pytest.mark.gpu
+@pytest.mark.subprocess_sim
+def test_offlinert_agx_temporal_mode_and_camera_reset_history():
+    """Verify AgX tone mapping, OptiX temporal surface mode, and reset_history on GPU."""
+    import dexsim
+
+    if (
+        getattr(dexsim.types.ToneMappingType, "AGX", None) is None
+        or getattr(dexsim.types, "OptixTemporalMode", None) is None
+    ):
+        pytest.skip("DexSim 0.7.1+ with AgX and OptixTemporalMode is required.")
+
+    script = """
+import torch
+from embodichain.lab.sim import SimulationManager, SimulationManagerCfg
+from embodichain.lab.sim.cfg import (
+    DenoisingCfg,
+    RenderCfg,
+    RigidBodyPhysicsCfg,
+    RigidObjectCfg,
+)
+from embodichain.lab.sim.sensors import CameraCfg
+from embodichain.lab.sim.shapes import CubeCfg
+
+with SimulationManager(
+    SimulationManagerCfg(
+        headless=True,
+        num_envs=1,
+        device="cuda:0",
+        startup_summary="off",
+        render_cfg=RenderCfg(
+            renderer="rt",
+            spp=1,
+            denoising=DenoisingCfg(window="off", offscreen="optix"),
+            optix_temporal_mode="surface",
+            tone_mapping_enabled=True,
+            tone_mapping_type="agx-medium-high-contrast",
+        ),
+    )
+) as sim:
+    sim.add_rigid_object(
+        RigidObjectCfg(
+            uid="cube",
+            shape=CubeCfg(size=[0.2, 0.2, 0.2]),
+            attrs=RigidBodyPhysicsCfg(),
+            body_type="static",
+            init_pos=(0.0, 0.0, 0.1),
+        )
+    )
+    cam = sim.add_sensor(
+        CameraCfg(
+            uid="cam",
+            width=64,
+            height=64,
+            independent_selection=True,
+            extrinsics=CameraCfg.ExtrinsicsCfg(eye=(0.8, 0.0, 0.4), target=(0.0, 0.0, 0.1)),
+        )
+    )
+    sim.prepare()
+    cam.update()
+    first = cam.get_data()["color"].clone()
+    assert first.shape == (1, 64, 64, 4) and first.dtype == torch.uint8
+    cam.look_at(
+        torch.tensor([[0.0, 0.8, 0.4]], device=cam.device),
+        torch.tensor([[0.0, 0.0, 0.1]], device=cam.device),
+    )
+    cam.reset_history()
+    cam.update()
+    second = cam.get_data()["color"]
+    assert second.shape == (1, 64, 64, 4) and second.dtype == torch.uint8
+print("OFFLINERT_AGX_TEMPORAL_OK")
+"""
+    result = subprocess.run(
+        [sys.executable, "-c", script],
+        capture_output=True,
+        text=True,
+        env={**os.environ, "PYTHONPATH": os.pathsep.join(sys.path)},
+        timeout=180,
+    )
+    assert result.returncode == 0 and "OFFLINERT_AGX_TEMPORAL_OK" in result.stdout, (
+        result.stdout + result.stderr
+    )

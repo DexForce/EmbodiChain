@@ -16,7 +16,7 @@ feature does not imply that every asset or operation exposes it here.
 | Solver/device path | Rigid/articulation stepping | Deformables | `ContactSensor` | Qualification boundary |
 | :--- | :--- | :--- | :--- | :--- |
 | MuJoCo-Warp, CUDA | Supported | No | Geometry + impulse | Primary articulated-rigid path. |
-| MuJoCo-Warp, CPU | Supported | No | Unsupported | CPU contact buffers are not exposed to the sensor. |
+| MuJoCo-Warp, CPU | Supported | No | Geometry + impulse (when SDK exposes CPU contact reports) | Check `supports_contact_sensor` / `contact_capabilities`; non-stepping `detect()` is unsupported for CPU MuJoCo contacts. |
 | XPBD, CUDA | Supported | Scene-dependent | Geometry-only where available | Validate the exact joints, assets, and task. |
 | VBD, CUDA | Limited by scene | Volume/surface | Geometry-only where available | Deformable-focused path. |
 | DexUni composed, CUDA | Supported, including interaction with deformables | Cloth, tetrahedral soft bodies, and material-point volumes | Scene-dependent | See {doc}`dexuni` for supported scene combinations and the contact requirements below. |
@@ -46,7 +46,9 @@ results. A configuration that merely decodes successfully has not yet passed
 runtime qualification.
 
 Composed DexUni reports geometry and impulses for rigid-only scenes with dynamic joints
-and default ownership. Cloth and tetrahedral soft-body scenes can include both
+and default ownership, including `pure_mujoco` scenes where DexUni automatically
+selects Newton collision detection (`use_mujoco_contacts=False`, reported with
+`ownership_reason` and `contact_reason` in `get_solver_diagnostics()`). Cloth and tetrahedral soft-body scenes can include both
 geometry-only and impulse-bearing rows. In material-point scenes, use particle
 state for task evidence. `ContactSensor` reports are unavailable in those scenes.
 

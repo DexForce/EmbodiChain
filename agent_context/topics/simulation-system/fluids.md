@@ -2,8 +2,10 @@
 
 `cfg/fluid.py` owns source, object and render configuration. Fluids use DexUni,
 which dispatches DFSPH when the scene contains fluid particles. Optional
-numerical settings belong only under DexUni's
-`NewtonPhysicsCfg.solver_cfg.sph_cfg`; DexSim materializes it inside DexUni.
+numerical settings (including `dfsph_kernel` and implicit
+`surface_tension_model="jeske2023"` parameters on supporting DexSim builds)
+belong only under DexUni's
+`NewtonPhysicsCfg.solver_cfg.sph_cfg` (with `sph_method="dfsph"`); DexSim materializes it inside DexUni.
 There is no standalone fluid solver selection.
 `SimulationManager.add_fluid_object()` declares through SpawnScene and binds
 `objects/fluid.py` in place at `prepare()`.

@@ -1527,6 +1527,19 @@ class SimulationManager:
             _require_webrtc_runtime()
             world_config.webrtc_enabled = True
             world_config.webrtc_port = sim_config.visualization.web.port
+            if hasattr(world_config, "webrtc_fps"):
+                world_config.webrtc_fps = max(
+                    1, math.ceil(sim_config.visualization.web.fps)
+                )
+            if sim_config.visualization.web.bitrate_bps is not None:
+                if not hasattr(world_config, "webrtc_bitrate_bps"):
+                    raise RuntimeError(
+                        "DexSimWebCfg.bitrate_bps requires a DexSim build with "
+                        "WorldConfig.webrtc_bitrate_bps."
+                    )
+                world_config.webrtc_bitrate_bps = (
+                    sim_config.visualization.web.bitrate_bps
+                )
             world_config.webrtc_input_camera = _NO_INPUT_CAMERA_NAME
             if sim_config.visualization.web.ice is not None:
                 world_config.webrtc_ice = sim_config.visualization.web.ice

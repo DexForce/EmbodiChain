@@ -131,7 +131,14 @@ catalog and Playground CLI.
 
 Inside a host adapter, `hub.adapter(robot)` returns the currently attached
 policy adapter for an articulation path. Keep that object on the host. For
-a remote client use `controller_status` to read its report.
+a remote client use `controller_status` to read its report. On supporting
+DexSim builds, `ControlHub` status separates controller lifecycle (`state`)
+from command lifecycle (`command_state`): immediately after a command arrives
+and before the next control step runs `infer()`, `command_state` is
+`"pending"`, `adapter_report` is `None`, and `metrics` is `{}`. Adapters may
+also implement an optional `after_step()` hook invoked after each physics step
+while running. `execute_capability` reports `state="pending"` when stepping
+finishes before the queued command has been consumed.
 
 Use `execute_capability(..., watch=True)` to request `moved` for dynamic
 rigid bodies. The returned `steps` is the actual step count. Cancelling the

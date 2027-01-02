@@ -207,11 +207,114 @@ def test_wrong_thread_cannot_access_native_viewer_or_read_information(viewer):
         {"width": 639},
         {"fps": float("nan")},
         {"eye": (0, 0, 0), "target": (0, 0, 0)},
+        {"bitrate_bps": 0},
+        {"bitrate_bps": True},
+        {"video_policy": -1},
+        {"video_policy": False},
+        {"observer_only": "yes"},
     ],
 )
 def test_web_configuration_rejects_unrenderable_inputs(kwargs):
     with pytest.raises(ValueError):
         DexSimWebCfg(**kwargs)
+
+
+def test_web_config_forwards_fps_bitrate_and_rejects_unsupported_sdk(
+    monkeypatch, tmp_path
+):
+    import dexsim
+    from embodichain.lab.sim.cfg import RenderCfg
+    from embodichain.lab.sim.sim_manager import SimulationManager
+    from embodichain.lab.visualization import VisualizationCfg
+
+    monkeypatch.setattr(
+        "embodichain.lab.visualization._web_viewer._require_webrtc_runtime",
+        lambda: None,
+    )
+    manager = SimpleNamespace(
+        _material_cache_dir=tmp_path,
+        physics=SimpleNamespace(configure_world=lambda *_: None),
+    )
+    cfg = SimulationManagerCfg(
+        web=True,
+        startup_summary="off",
+        render_cfg=RenderCfg(renderer="hybrid"),
+        visualization=VisualizationCfg(
+            web=DexSimWebCfg(port=8766, fps=12.5, bitrate_bps=6_000_000)
+        ),
+    )
+    native = SimulationManager._convert_sim_config(manager, cfg)
+    if hasattr(native, "webrtc_fps"):
+        assert native.webrtc_fps == 13
+    if hasattr(native, "webrtc_bitrate_bps"):
+        assert native.webrtc_bitrate_bps == 6_000_000
+
+    class _LegacyWorldConfig:
+        def __init__(self) -> None:
+            self.webrtc_enabled = False
+            self.webrtc_port = 8765
+            self.webrtc_input_camera = ""
+            self.win_config = SimpleNamespace(width=640, height=480)
+            self.dlss_config = SimpleNamespace(dlss_quality=2)
+            self.nrd_config = SimpleNamespace()
+            self.raytrace_config = SimpleNamespace()
+            self.postprocess_config = SimpleNamespace()
+
+    monkeypatch.setattr(dexsim, "WorldConfig", _LegacyWorldConfig)
+    with pytest.raises(RuntimeError, match="webrtc_bitrate_bps"):
+        SimulationManager._convert_sim_config(manager, cfg)
+
+
+def test_web_viewer_applies_observer_only_and_video_policy(monkeypatch):
+    import dexsim
+    from embodichain.lab.visualization import VisualizationCfg
+
+    camera = Mock()
+    arena = Mock()
+    arena.create_camera.return_value = camera
+    world = Mock()
+    world.create_camera_group.return_value = object()
+    sim = SimpleNamespace(
+        sim_config=SimulationManagerCfg(
+            web=True,
+            visualization=VisualizationCfg(
+                web=DexSimWebCfg(
+                    width=640,
+                    height=360,
+                    observer_only=True,
+                    video_policy=0x1 | 0x8,
+                )
+            ),
+        ),
+        _web_camera_group=None,
+        get_env=lambda: arena,
+        get_world=lambda: world,
+    )
+    monkeypatch.setattr(dexsim, "WebApplication", Mock(return_value=Mock()))
+
+    viewer = _WebViewer(sim)
+    world.set_webrtc_cameras.assert_called_once_with([camera])
+    world.set_webrtc_video_policy.assert_called_once_with(0x1 | 0x8)
+
+    viewer.close()
+    assert world.set_webrtc_cameras.call_args_list[-1].args == ([],)
+
+    # Unsupported SDK hooks fail explicitly and roll back observer allocation.
+    legacy_world = SimpleNamespace(create_camera_group=lambda *_: object())
+    sim.get_world = lambda: legacy_world
+    sim._web_camera_group = None
+    with pytest.raises(RuntimeError, match="set_webrtc_cameras"):
+        _WebViewer(sim)
+
+    policy_missing_world = SimpleNamespace(
+        create_camera_group=lambda *_: object(),
+        set_webrtc_cameras=Mock(),
+    )
+    sim.get_world = lambda: policy_missing_world
+    sim._web_camera_group = None
+    with pytest.raises(RuntimeError, match="set_webrtc_video_policy"):
+        _WebViewer(sim)
+    assert policy_missing_world.set_webrtc_cameras.call_args_list[-1].args == ([],)
 
 
 def test_python_viewport_camera_surface_remains_available_without_browser_keys(viewer):

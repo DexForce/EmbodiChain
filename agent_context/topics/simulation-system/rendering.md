@@ -133,7 +133,12 @@ setup while retaining physical ground.
 
 `RenderCfg` owns final RGB tone mapping and fixed exposure for native windows
 and offscreen cameras. Tone mapping is disabled by default; explicit
-`tone_mapping_enabled=True` enables the tone-mapping curve.
+`tone_mapping_enabled=True` enables the tone-mapping curve (`modified-reinhard`,
+`aces`, and on DexSim 0.7.1+ `agx` / `agx-medium-high-contrast`; standalone NRD
+bypasses tone mapping). `RenderCfg.optix_temporal_mode` (`disabled`, `camera`,
+`surface`) configures OfflineRT OptiX temporal motion guides for single-camera
+offscreen groups on DexSim 0.7.1+, paired with `Camera.reset_history()` for
+explicit camera cuts.
 
 ## Rendering does not advance physics
 

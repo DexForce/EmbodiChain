@@ -72,7 +72,13 @@ benchmark suite and its benchmark-owned `dynamics` tasks
 native MuJoCo contacts with dense or CSR sparse Jacobians, Newton and
 implicitfast. Both friction cones support condim 1/3/4/6. Named gravity
 axes are scalars. Preserve per-world validity flags and mask invalid
-seeds. Imported connect/weld/joint equalities do not enable live dynamic
+seeds. Custom reset states must retain every key in `state.history`
+(including cumulative rollout counters `adjoint_step`,
+`adjoint_first_invalid_step`, `adjoint_rollout_reason`, and
+`check_residual=True` contact-branch/equilibrium fields); prefer
+`_functional_state_from_mujoco` or cloning `base.history`.
+`DifferentiableDynamicsView.contacts(state)` exposes `rollout_valid`,
+`mask_invalid`, `require_valid`, and `same_contact_branch`. Imported connect/weld/joint equalities do not enable live dynamic
 weld edits in gradient mode. See the
 [DexUni adjoint guide](../../../docs/source/overview/sim/sim_manager/physics/newton/dexuni.md#differentiable-rigid-dynamics-mujoco-adjoint)
 for the complete parameter and coverage boundary.

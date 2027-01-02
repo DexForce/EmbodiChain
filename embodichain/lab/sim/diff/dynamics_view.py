@@ -471,7 +471,15 @@ class DifferentiableDynamicsView:
 
     @staticmethod
     def contacts(state: FunctionalSolverState) -> DifferentiableContactView:
-        """Return the differentiable contact view associated with ``state``."""
+        """Return the differentiable contact view associated with ``state``.
+
+        On supporting DexSim builds the view also exposes cumulative rollout
+        diagnostics (``rollout_valid``, ``first_invalid_step``,
+        ``rollout_invalid_reason``), zero-seed-safe loss masking
+        (``mask_invalid``), explicit pre-backward checks (``require_valid``),
+        and contact-branch comparison (``same_contact_branch`` when
+        ``check_residual=True``).
+        """
         from dexsim.engine.newton_physics import DifferentiableContactView
 
         return DifferentiableContactView.from_state(state)
