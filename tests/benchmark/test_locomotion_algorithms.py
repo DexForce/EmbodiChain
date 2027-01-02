@@ -17,7 +17,6 @@ from scripts.benchmark.rl.diff_locomotion.algorithms.action_metric import (
     ActionMetric,
     conjugate_gradient,
 )
-from scripts.benchmark.rl.diff_locomotion.algorithms.fitting import fit_actions
 from scripts.benchmark.rl.diff_locomotion.algorithms.shac import (
     action_limit,
     apply_shac_step,
@@ -25,10 +24,6 @@ from scripts.benchmark.rl.diff_locomotion.algorithms.shac import (
 from scripts.benchmark.rl.diff_locomotion.algorithms.targets import (
     clip_batched_gradient_norm_median_graphsafe,
     make_targets,
-)
-from scripts.benchmark.rl.diff_locomotion.algorithms.world_model import (
-    LocomotionResidualWM,
-    LocoReplayBuffer,
 )
 from scripts.benchmark.rl.diff_locomotion.envs.rewards import compute_smooth_reward
 from scripts.benchmark.rl.diff_locomotion.envs.rotations import quat_exp
@@ -152,58 +147,6 @@ def test_live_median_and_out_of_range_policy() -> None:
     assert float(targets.actions[2:].square().mean().sqrt()) == pytest.approx(0.08)
 
 
-@pytest.mark.parametrize("size", [0, 5, 16])
-def test_fitting_uses_fixed_targets_and_independent_samples(size: int) -> None:
-    """Check all optimizer steps, repeated row indices and the default RNG."""
-    with torch.random.fork_rng(devices=[]):
-        torch.manual_seed(37)
-        actor = nn.Linear(3, 2)
-        x = torch.randn(16, 3)
-        gradient = torch.randn(16, 2)
-    other = copy.deepcopy(actor)
-    targets = make_targets(actor(x), gradient, torch.ones(16), step_rms=0.08, bound=6.0)
-    step_seed = sampling_seed(23, 12)
-    assert step_seed == 1_230_012
-    rows = []
-    state = torch.random.get_rng_state()
-    result = fit_actions(
-        actor,
-        actor.parameters(),
-        torch.optim.Adam(actor.parameters(), lr=0.002),
-        x,
-        targets,
-        steps=8,
-        batch_size=size,
-        max_grad_norm=1.0,
-        generator=torch.Generator().manual_seed(step_seed),
-        observe=lambda k, phase, idx: rows.append(idx) if idx is not None else None,
-    )
-    assert result.completed == 8
-    assert torch.equal(state, torch.random.get_rng_state())
-    optim = torch.optim.Adam(other.parameters(), lr=0.002)
-    rng = torch.Generator().manual_seed(step_seed)
-    for k in range(8):
-        idx = (
-            torch.randint(0, 16, (size,), generator=rng)
-            if 0 < size < 16
-            else torch.arange(16)
-        )
-        if 0 < size < 16:
-            assert torch.equal(rows[k], idx)
-        loss = (other(x[idx]) - targets.actions[idx]).square().mean()
-        optim.zero_grad()
-        loss.backward()
-        nn.utils.clip_grad_norm_(other.parameters(), 1.0)
-        optim.step()
-    torch.testing.assert_close(actor(x), other(x))
-    measured = fit_quality(targets, actor(x), rows)
-    assert measured["unique"] == (torch.cat(rows).unique().numel() if rows else len(x))
-    assert measured["seen_n"] + measured["unseen_n"] == 16
-    assert measured["all_after"] == pytest.approx(
-        measured["seen_after"] + measured["unseen_after"]
-    )
-
-
 def test_tracking_potentials_have_distinct_large_error_gradients() -> None:
     """Verify both the value shifts and the training signal far from the command."""
     residual = torch.tensor([0.0, 0.5, 3.0], dtype=torch.float64, requires_grad=True)
@@ -245,58 +188,6 @@ def test_tracking_potentials_have_distinct_large_error_gradients() -> None:
         )
 
 
-def test_world_model_round_trip_in_both_joint_layouts() -> None:
-    """Recover intended states after a body rotation and joint reordering."""
-    with torch.random.fork_rng(devices=[]):
-        torch.manual_seed(11)
-        start, goal = 0.2 * torch.randn(2, 6, 19)
-        for s in (start, goal):
-            s[:, 3:7] = quat_exp(torch.randn(6, 3) * 0.4)
-        for order in (torch.arange(3), torch.tensor([1, 2, 0])):
-            layout = SimpleNamespace(
-                nq=10,
-                nv=9,
-                num_joints=3,
-                _root_qadr=0,
-                _root_dadr=0,
-                _act_qadr=7 + order,
-                _act_dadr=6 + order,
-                _q_default=torch.zeros(3),
-                terrain_map=None,
-                height_scan_dim=0,
-                _scan_offsets=None,
-            )
-            model = LocomotionResidualWM(layout, hidden=(8,), use_bf16=False)
-            delta = model.compute_target_delta(start, goal)
-            torch.testing.assert_close(model.integrate(start, delta), goal)
-            # The residual head starts at zero, including for a rotated root.
-            torch.testing.assert_close(model.step(start, torch.zeros(6, 3)), start)
-
-
-def test_model_replay_wraps_and_masks_across_a_reset() -> None:
-    """Never learn a transition to a new episode or sample unwritten history."""
-    replay = LocoReplayBuffer(4, 1, 3, 1, torch.device("cpu"))
-    with pytest.raises(ValueError, match="history"):
-        replay.sample_windows(1, 4)
-    for i in range(6):
-        s = torch.full((1, 3), float(i))
-        replay.add(
-            s,
-            s,
-            s[:, :1],
-            s[:, :1],
-            s + 1,
-            torch.tensor([i == 3]),
-            torch.tensor([i == 4]),
-        )
-    with torch.random.fork_rng(devices=[]):
-        sample = replay.sample_windows(1, 4)
-        start, _, _ = replay.sample_starts(1, reset_fraction=1.0)
-    assert sample["s"][0, :, 0].tolist() == [2, 3, 4, 5]
-    assert sample["mask"].tolist() == [[1, 0, 0, 0]]
-    assert start.tolist() == [[4, 4, 4]]
-
-
 def test_actor_updates_reject_silent_broadcasts_and_aliasing() -> None:
     """Mask or action broadcasting can silently couple different rollout rows."""
     with torch.random.fork_rng(devices=[]):
@@ -307,18 +198,6 @@ def test_actor_updates_reject_silent_broadcasts_and_aliasing() -> None:
     slopes = torch.ones_like(means)
     with pytest.raises(ValueError, match="weights"):
         make_targets(means, slopes, torch.ones(4, 1), step_rms=0.08, bound=6.0)
-    targets = make_targets(means, slopes, torch.ones(4), step_rms=0.08, bound=6.0)
-    with pytest.raises(ValueError, match="matrices"):
-        fit_actions(
-            lambda t: actor(t).squeeze(-1),
-            actor.parameters(),
-            torch.optim.Adam(actor.parameters()),
-            x,
-            targets,
-            steps=1,
-            batch_size=0,
-            max_grad_norm=1.0,
-        )
     with pytest.raises(ValueError, match="separate copy"):
         apply_shac_step(
             actor,

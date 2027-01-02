@@ -210,19 +210,7 @@ def load_portable_policy(
 
     external_norm = None
     needs_external_norm = True
-    if cls_name == "LocomotionActor":
-        from ..algorithms.world_model import LocomotionActor
-
-        needs_external_norm = False
-
-        policy: nn.Module = LocomotionActor(
-            obs_dim,
-            act_dim,
-            hidden,
-            float(ckpt["action_clip"]),
-            action_tanh_bound=ckpt.get("action_tanh_bound"),
-        ).to(device)
-    elif cls_name == "ActorOnly":
+    if cls_name == "ActorOnly":
         policy = build_loco_actor_only(obs_dim, act_dim, device, hidden=hidden)
     elif cls_name == "ActorCritic":
         has_actor_norm = any(k.startswith("actor_obs_normalizer.") for k in sd)

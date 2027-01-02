@@ -24,7 +24,6 @@ from embodichain.learning.rl.algo.common import compute_gae
 from embodichain.learning.rl.algo.ppo import clipped_policy_loss
 from embodichain.learning.rl.normalization import RunningObservationNormalizer
 from embodichain.learning.rl.utils import OptimizerCfg
-from scripts.benchmark.rl.diff_locomotion.algorithms.fitting import fit_actions
 from scripts.benchmark.rl.diff_locomotion.algorithms.networks import (
     build_loco_actor_critic,
 )
@@ -48,7 +47,6 @@ from scripts.benchmark.rl.diff_locomotion.runners.checkpoints import (
 from scripts.benchmark.rl.diff_locomotion.runners.controls import graph_strategy
 from scripts.benchmark.rl.diff_locomotion.runners.options import parse_args
 from scripts.benchmark.rl.diff_locomotion.runners.progress import RunRecorder
-from scripts.benchmark.rl.diff_locomotion.runners.supermimic import _td_lambda
 
 
 class _RolloutEnv:
@@ -296,47 +294,7 @@ def test_trace_observes_existing_draws_without_perturbing_them(tmp_path: Path) -
     assert records[2]["sensor_matches"] == records[2]["sensor_rows"] == 60
 
 
-@pytest.mark.parametrize("horizon", [1, 5, 16])
-def test_fit_with_shac_limits_matches_recursive_action_gradients(
-    tmp_path: Path, horizon: int
-) -> None:
-    """Compare every incoming and outgoing gradient before any policy update."""
-    with torch.random.fork_rng(devices=[]):
-        torch.manual_seed(23)
-        # The benchmark uses zero entropy. With a differentiable soft
-        # continuation, weighting entropy also changes earlier adjoints.
-        _, shac = _rollout("std", tmp_path, trace=True, entropy=0.0, horizon=horizon)
-        torch.manual_seed(23)
-        _, plain = _rollout("n6", tmp_path, trace=True, entropy=0.0, horizon=horizon)
-        torch.manual_seed(23)
-        trainer, control = _rollout(
-            "fit_shac", tmp_path, trace=True, entropy=0.0, horizon=horizon
-        )
-
-    before = control.trace.raw_adjoint
-    after = control._g_action_grad_buf
-    rows = len(before.flatten(0, 1))
-    assert plain.step_adjoint_limit == 0
-    assert control.step_adjoint_limit == 0.1
-    for graph in (plain, shac):
-        torch.testing.assert_close(graph.trace.raw, control.trace.raw, rtol=0, atol=0)
-        torch.testing.assert_close(graph._g_rew_buf, control._g_rew_buf, rtol=0, atol=0)
-    torch.testing.assert_close(before, -rows * shac.trace.raw_adjoint)
-    torch.testing.assert_close(after, -rows * shac._g_action_grad_buf)
-    # Only the last action has no future actions influencing its input gradient.
-    torch.testing.assert_close(before[-1], plain._g_action_grad_buf[-1])
-    if horizon > 1:
-        assert (before[:-1] - plain._g_action_grad_buf[:-1]).abs().max() > 1e-4
-    assert before.norm(dim=-1).max() > 0.1
-    assert after.norm(dim=-1).max() <= 0.100001
-    control.trace.record(trainer, 1, {})
-    row = json.loads((tmp_path / "windows.jsonl").read_text())
-    assert row["step_clipped_rows"] == int((before.double().norm(dim=-1) > 0.1).sum())
-    assert row["step_invalid_rows"] == 0
-    assert row["step_outgoing_max"] == pytest.approx(0.1)
-
-
-@pytest.mark.parametrize("arm", ["direct", "n6", "fit_shac"])
+@pytest.mark.parametrize("arm", ["direct"])
 def test_advancing_generators_is_replay_only(arm: str, tmp_path: Path) -> None:
     """Explicit checkpoint restore must still restore all random streams."""
     args = parse_args(["--variant", arm, "--task", "h1_flat"])
@@ -442,23 +400,6 @@ def test_eval_prints_recorded_work(
     assert "123.4 J/m" in capsys.readouterr().out
 
 
-def test_historical_supermimic_timeout_counterexample() -> None:
-    """Document the real-value control's cross-episode target in the report."""
-    rewards = torch.tensor([[1.0], [100.0]])
-    continuation = torch.ones_like(rewards)
-    historical = _td_lambda(rewards, continuation, torch.zeros(3, 1), 0.99, 1.0)
-    local = differentiable_lambda_returns(
-        rewards,
-        torch.tensor([[2.0], [0.0]]),
-        continuation,
-        torch.tensor([[True], [False]]),
-        gamma=0.99,
-        gae_lambda=1.0,
-    )
-    assert historical[0].item() == pytest.approx(100.0)
-    assert local[0].item() == pytest.approx(2.98)
-
-
 def test_recorder_early_stop_and_update_counts(tmp_path: Path) -> None:
     """Use trained checkpoints for early stop and separate windows from minibatches."""
     args = parse_args(["--case", "a_raw_h1_cg_shac"])
@@ -475,17 +416,12 @@ def test_recorder_early_stop_and_update_counts(tmp_path: Path) -> None:
     record.records = [dict(row, env_steps=i * args.eval_interval) for i in range(11)]
     record._check_early_stop(args.early_stop_nonconv_min_steps)
     assert record.stop_reason == "early_stop_non_convergent"
-    args = parse_args(["--variant", "f6", "--task", "h1_flat"])
-    fresh = RunRecorder(args, load_variant("f6"), tmp_path, 0.0)
-    fresh.count_update(
-        dict(actual_fit_steps=5, critic_updates=29, critic_skipped_updates=3), skipped=1
-    )
-    fresh.count_update(
-        dict(actual_fit_steps=6, critic_updates=32, critic_skipped_updates=0), skipped=1
-    )
+    args = parse_args(["--variant", "direct", "--task", "h1_flat"])
+    fresh = RunRecorder(args, load_variant("direct"), tmp_path, 0.0)
+    fresh.count_update(dict(critic_updates=29, critic_skipped_updates=3), skipped=1)
+    fresh.count_update(dict(critic_updates=32, critic_skipped_updates=0), skipped=1)
     summary = fresh.finish(2.0, None, RuntimeError("interrupted"))
     assert summary["status"] == summary["stop_reason"] == "crash"
-    assert summary["actor_fit_attempts"] == 12 and summary["actor_fit_steps"] == 11
     assert summary["skipped_updates"] == 1
     assert summary["critic_completed_minibatches"] == 61
     assert (
@@ -570,7 +506,7 @@ def test_alive_bonus_with_fixed_boundaries(
     monkeypatch.setattr(_RolloutEnv, "step", step)
     duration = terminal_at or 16
     with torch.random.fork_rng(devices=[]):
-        for arm in ("direct", "n6"):
+        for arm in ("direct",):
             bonus = 0.0
             torch.manual_seed(37)
             _, base = _rollout(arm, tmp_path, horizon=16)
@@ -653,71 +589,6 @@ def test_shac_split_checks_the_recorded_gradient(tmp_path: Path) -> None:
     assert row["split_reference_norm"] > 0
     assert row["split_gradient_cosine"] == pytest.approx(expected, abs=2e-6)
     assert row["split_gradient_error"] < 5e-5
-
-
-@pytest.mark.parametrize("split_gradient", [True, False])
-def test_aligned_fit_probe_matches_separate_updates(
-    tmp_path: Path, split_gradient: bool
-) -> None:
-    """Measure first and last errors without changing either fit or random stream."""
-    with torch.random.fork_rng(devices=[]):
-        torch.manual_seed(23)
-        trainer, graph = _rollout(
-            "n6", tmp_path, trace=True, split_gradient=split_gradient
-        )
-        actor = trainer.policy.actor
-        reference = copy.deepcopy(actor)
-        x = graph._g_actor_obs_buf.flatten(0, 1).detach()
-        slopes = graph._g_action_grad_buf.flatten(0, 1).detach()
-        batch = make_targets(
-            actor(x), slopes, torch.ones(len(x)), step_rms=0.08, bound=6.0
-        )
-
-        def fit(
-            model: nn.Module, steps: int, opt: torch.optim.Optimizer, observe=None
-        ) -> None:
-            fit_actions(
-                model,
-                model.parameters(),
-                opt,
-                x,
-                batch,
-                steps=steps,
-                batch_size=0,
-                max_grad_norm=1.0,
-                observe=observe,
-            )
-
-        def error() -> float:
-            live = batch.weights.bool()
-            return float(
-                (reference(x).detach()[live] - batch.actions[live])
-                .square()
-                .mean()
-                .sqrt()
-            )
-
-        opt = torch.optim.Adam(reference.parameters(), lr=0.002)
-        fit(reference, 1, opt)
-        first = error()
-        fit(reference, 5, opt)
-        rng = torch.random.get_rng_state()
-        watch = graph.trace.observe_fit(batch, slopes, lambda: actor(x))
-        fit(actor, 6, torch.optim.Adam(actor.parameters(), lr=0.002), watch)
-        graph.trace.record(trainer, 1, {})
-        assert torch.equal(torch.random.get_rng_state(), rng)
-        for a, b in zip(actor.parameters(), reference.parameters(), strict=True):
-            torch.testing.assert_close(a, b, rtol=0, atol=0)
-    sample = json.loads((tmp_path / "windows.jsonl").read_text())
-    assert sample["target_error_initial"] == pytest.approx(0.08)
-    assert sample["target_error_first"] == pytest.approx(first)
-    assert sample["target_error_final"] == pytest.approx(error())
-    if split_gradient:
-        assert sample["split_reference_norm"] > 0
-        assert sample["split_gradient_error"] < 5e-5
-        assert abs(sample["split_gradient_cosine"]) <= 1
-    else:
-        assert "split_gradient_cosine" not in sample
 
 
 @pytest.mark.parametrize("fail_training", [False, True])

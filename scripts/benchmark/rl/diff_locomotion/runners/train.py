@@ -50,17 +50,10 @@ def run_training(args: argparse.Namespace) -> dict[str, Any]:
 
     if args.method == "ppo":
         from .ppo import train_ppo as run
-    elif args.method == "supermimic":
-        from .supermimic import train_model as run
     else:
         from .differentiable import train_differentiable as run
     variant = load_variant(args.variant)
     require_sdk_support(variant)
-    if args.method == "supermimic" and not args.sm_no_fit_real_values:
-        print(
-            "Historical SuperMimic control: real-value targets can cross a timeout. See SPEC.md.",
-            flush=True,
-        )
     t0_process = time.perf_counter()
     model_seed = int(args.seed if args.model_seed is None else args.model_seed)
     rollout_seed = int(args.seed if args.rollout_seed is None else args.rollout_seed)

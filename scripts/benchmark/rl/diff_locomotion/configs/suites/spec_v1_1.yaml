@@ -23,7 +23,7 @@ protocol:
 seeds: [11, 23, 37]
 
 methods:
-  dexsim_core: [cg_shac, cg_nablapo, ppo, apg]
+  dexsim_core: [cg_shac, ppo, apg]
   external_anchor:
     method: isaac_lab
     reused_from: spec_v1_0
@@ -48,9 +48,6 @@ tasks:
 method_overrides:
   cg_shac:
     horizon: 16
-  cg_nablapo:
-    horizon: 16
-    actor_lr: 0.002
     nabla_kappa: 3.0
     nabla_step_rms: 0.08
     nabla_step_rms_final: 0.015

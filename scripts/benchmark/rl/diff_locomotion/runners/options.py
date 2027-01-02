@@ -82,9 +82,7 @@ def build_parser() -> argparse.ArgumentParser:
             "cg_shac",
             "shac_bng",
             "hybrid_apg",
-            "cg_nablapo",
             "ahac",
-            "supermimic",
         ],
         default=None,
     )
@@ -291,7 +289,7 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
         p.error("The selected case fixes both task and seed.")
     if args.max_updates is not None and (
         args.max_updates <= 0
-        or args.method not in ("cg_shac", "shac_bng", "hybrid_apg", "cg_nablapo")
+        or args.method not in ("cg_shac", "shac_bng", "hybrid_apg")
     ):
         p.error(
             "--max-updates requires a positive CG-SHAC, SHAC-BNG, HybridAPG or CG-NablaPO prefix."
@@ -348,17 +346,7 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
         value = getattr(args, key)
         if value is not None and value <= 0:
             p.error(f"--{key.replace('_','-')} must be positive.")
-    if args.method == "supermimic":
-        initial = max(args.sm_warmup_steps, args.sm_wm_window + 2) * args.num_envs
-        if (
-            args.total_steps or get_task_spec(args.task).default_total_steps
-        ) <= initial:
-            p.error("SuperMimic needs a budget beyond its initial replay collection.")
-        if args.sm_buffer_steps < args.sm_wm_window:
-            p.error("The replay buffer must hold at least one full world-model window.")
-        if min(args.sm_policy_updates, args.sm_wm_updates, args.sm_warmup_steps) < 0:
-            p.error("SuperMimic update and warmup counts cannot be negative.")
-    if args.method in ("cg_shac", "shac_bng", "hybrid_apg", "cg_nablapo"):
+    if args.method in ("cg_shac", "shac_bng", "hybrid_apg"):
         total = args.total_steps or get_task_spec(args.task).default_total_steps
         rows = args.num_envs * args.horizon
         windows = (total + rows - 1) // rows
@@ -370,9 +358,5 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
         if args.cosine_lr and not 0 <= effective_warmup < windows:
             p.error(
                 "The schedule must exceed warmup. Use --max-updates for short prefixes."
-            )
-        if args.method == "cg_nablapo" and args.nabla_minibatch_size > rows:
-            p.error(
-                "The actor minibatch exceeds the rollout. Use zero for a full batch."
             )
     return args

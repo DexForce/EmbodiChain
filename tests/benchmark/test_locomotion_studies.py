@@ -70,11 +70,14 @@ def test_task_manifest_accepts_existing_custom_files_and_rejects_duplicates(
 def test_shared_runs_keep_logical_task_labels() -> None:
     """Aliases must reuse the physical run while pairing the logical task."""
     main = plan.comparison("main")
-    assert len(main) == 7 * 5 * 4
+    assert len(main) == 7 * 5 * 3
     assert len(set(main.values())) == len(main)
-    tuned = plan.comparison("tuned")
-    assert tuned["h1_flat", 23, "tuned"] == main["h1_flat", 23, "robust"]
-    assert tuned["go2_flat_implicit", 23, "tuned"].arm == "natural40"
+    matchgo = plan.comparison("matchgo")
+    assert (
+        matchgo["go2_flat_implicit", 23, "robust"]
+        == main["go2_flat_implicit", 23, "robust"]
+    )
+    assert matchgo["go2_flat_implicit", 23, "natural40"].arm == "natural40"
     anchor = plan.comparison("explicit", task="go2_flat")["go2_flat", 11, "isaac_lab"]
     assert anchor == plan.comparison("ref")["go2_flat_implicit", 11, "isaac_lab"]
     assert anchor.suite == "spec_v1_0"
@@ -105,85 +108,24 @@ def test_sdk_comparison_preserves_training_settings(tmp_path: Path) -> None:
         assert after == before
 
 
-def test_step_limit_changes_only_backward_clipping(tmp_path: Path) -> None:
-    trials = list(plan.comparison("step_limit").values())
-    assert len(trials) == 42
-    for index in range(0, len(trials), 2):
-        a, b = trials[index : index + 2]
-        assert a.task == b.task and a.seed == b.seed
-        assert {a.arm, b.arm} == {"n6", "fit_shac"}
-        args = []
-        for trial in (a, b):
-            cfg = vars(parse_args(trial.command(tmp_path)[3:]))
-            assert cfg.pop("variant") == trial.arm
-            cfg.pop("run_name")
-            assert cfg["action_adjoint_max_norm"] == 10.0
-            assert cfg["nabla_steps"] == 6 and not cfg["nabla_minibatch_size"]
-            args.append(cfg)
-        assert args[0] == args[1]
-    for value in ("0", "-1", "inf", "nan"):
-        with pytest.raises(SystemExit):
-            parse_args(
-                [
-                    "--variant",
-                    "fit_shac",
-                    "--task",
-                    "h1_flat",
-                    "--action-adjoint-max-norm",
-                    value,
-                ]
-            )
-
-
-def test_fitting_plan_has_balanced_cells_and_no_training_drift(tmp_path: Path) -> None:
-    """The five actor fits have identical physics, rollout and critic settings."""
-    controls = {
-        "f6": (6, 0),
-        "q6": (6, 16384),
-        "f8": (8, 0),
-        "q8": (8, 16384),
-        "e8": (8, 8192),
-    }
-    trials = list(plan.comparison("minibatch").values())
-    assert len(set(trials)) == 105
-    for i in range(0, len(trials), 5):
-        block = trials[i : i + 5]
-        assert len({(r.task, r.seed) for r in block}) == 1
-        assert {r.arm for r in block} == set(controls)
-    for offset in range(5):
-        assert {r.arm for r in trials[offset:25:5]} == set(controls)
-    baseline = None
-    for r in trials[:5]:
-        args = vars(parse_args(r.command(tmp_path)[3:]))
-        assert (args.pop("nabla_steps"), args.pop("nabla_minibatch_size")) == controls[
-            r.arm
-        ]
-        assert load_variant(args.pop("variant"))["measure_fit"]
-        assert args.pop("run_name") == r.name
-        if baseline is None:
-            baseline = args
-        assert args == baseline
-
-
 def test_explicit_options_and_historical_controls(tmp_path: Path) -> None:
     """Reject ambiguous choices instead of merging incompatible defaults."""
     case = parse_args(["--case", "a_raw_h1_ppo"])
     assert (case.method, case.task, case.seed) == ("ppo", "h1_flat", 11)
     assert not case.no_early_stop and case.reward_mode == "isaac_raw"
-    assert len(load_suite_config("ablations")["cases"]) == 18
+    assert len(load_suite_config("ablations")["cases"]) == 17
     settings = parse_args(
-        ["--task", "h1_flat", "--variant", "n1", "--actor-lr", "0.0008"]
+        ["--task", "h1_flat", "--variant", "direct", "--actor-lr", "0.0008"]
     )
-    assert settings.nabla_steps == 1 and settings.actor_lr == 0.0008
+    assert settings.actor_lr == 0.0008
     assert settings.no_early_stop and settings.reward_mode == "diff_smooth_v2"
-    assert settings.nabla_step_rms_final == 0.015
     with pytest.raises(FileNotFoundError):
         load_algorithm_config(tmp_path / "ppo.yaml")
     with pytest.raises(ValueError):
         resolve_train_defaults(method="cg_shac", algo_config="ppo")
     for conflict in (
         ["--variant", "robust", "--algo-config", "ppo"],
-        ["--variant", "q8", "--method", "cg_shac"],
+        ["--variant", "robust", "--method", "ppo"],
         ["--suite-config", "ablations", "--method", "ppo"],
         ["--case", "a_raw_h1_ppo", "--variant", "warmonly"],
     ):
@@ -478,8 +420,6 @@ def test_scaling_reuses_the_spec_baseline_and_keeps_the_budget(tmp_path: Path) -
         assert options.total_steps == 41287680 and options.eval_interval == 1966080
         assert options.eval_interval % (options.num_envs * options.horizon) == 0
         assert options.reward_mode == "diff_smooth" and options.no_early_stop
-        if trial.arm == "cg_nablapo":
-            assert options.actor_lr == 0.001 and options.nabla_step_rms_final is None
         if options.num_envs == 4096:
             assert trial == old[task, seed, trial.arm]
 
@@ -524,17 +464,9 @@ def test_options_fail_before_simulator_setup() -> None:
     ):
         with pytest.raises(SystemExit):
             parse_args(["--variant", "robust", "--task", "h1_rough", *invalid])
-    with pytest.raises(SystemExit):
-        parse_args(
-            ["--variant", "q8", "--num-envs", "64", "--task", "go2_flat_implicit"]
-        )
-    for invalid in (
-        ["--sm-collect-steps", "0"],
-        ["--sm-buffer-steps", "3"],
-        ["--total-steps", "65536"],
-    ):
+    for legacy in ("cg_nablapo", "supermimic"):
         with pytest.raises(SystemExit):
-            parse_args(["--method", "supermimic", "--task", "h1_flat", *invalid])
+            parse_args(["--method", legacy, "--task", "h1_flat"])
 
 
 def test_asset_lookup_and_isaac_entry(
@@ -672,69 +604,6 @@ def test_first_fit_recovery_uses_only_live_targets() -> None:
         == 1
     )
     assert stats["excluded_fit_windows"] == 1
-
-
-def test_partial_fit_does_not_count_as_six_attempts(tmp_path: Path) -> None:
-    """A partially applied update is not evidence about six successful fits."""
-    trial = plan.Trial("spec_v1_1", "h1_rough", 11, "n6", 1)
-    folder = trial.folder(tmp_path)
-    folder.mkdir(parents=True)
-    (folder / "effective.json").write_text(
-        json.dumps({"args": {"horizon": 2, "num_envs": 4, "nabla_steps": 6}})
-    )
-    row = dict(
-        update=1,
-        rows=8,
-        skipped_update=0,
-        target_live_fraction=1.0,
-        actual_fit_steps=5,
-        target_error_initial=1.0,
-        target_error_first=1.2,
-        target_error_final=0.3,
-        first_fit_cos=0.1,
-    )
-    path = folder / "windows.jsonl"
-    path.write_text(json.dumps(row) + "\n")
-    stats = window_summary([read_windows(trial, tmp_path, 1)])
-    assert stats["excluded_fit_windows"] == 1 and "fit_windows" not in stats
-    for invalid in (0, 2.5, 7):
-        path.write_text(json.dumps(dict(row, actual_fit_steps=invalid)) + "\n")
-        with pytest.raises(ValueError, match="invalid fit count"):
-            list(read_windows(trial, tmp_path, 1))
-
-
-def test_step_clipping_requires_bounded_outputs_and_valid_counts(
-    tmp_path: Path,
-) -> None:
-    trial = plan.Trial("spec_v1_1", "h1_rough", 11, "fit_shac", 1)
-    folder = trial.folder(tmp_path)
-    folder.mkdir(parents=True)
-    cfg = dict(horizon=2, num_envs=4, action_adjoint_max_norm=10.0, nabla_steps=6)
-    (folder / "effective.json").write_text(json.dumps({"args": cfg}))
-    # Skipped training updates still carry adjoint measurements.
-    row = dict(
-        update=1,
-        rows=8,
-        skipped_update=1,
-        step_invalid_rows=1,
-        step_clipped_rows=7,
-        step_incoming_max=20,
-        step_outgoing_max=10.000001,
-    )
-    path = folder / "windows.jsonl"
-    path.write_text(json.dumps(row) + "\n")
-    stats = window_summary([read_windows(trial, tmp_path, 1)])
-    assert stats["step_rows"] == 8 and stats["step_clipped_rows"] == 7
-    for change in [
-        dict(step_outgoing_max=10.1),
-        dict(step_clipped_rows=8),
-        dict(step_invalid_rows=-1),
-        dict(step_clipped_rows=0),
-        dict(step_outgoing_max=0.0),
-    ]:
-        path.write_text(json.dumps(dict(row, **change)) + "\n")
-        with pytest.raises(ValueError, match="action gradient clipping"):
-            list(read_windows(trial, tmp_path, 1))
 
 
 def test_replay_counts_cannot_exceed_the_number_of_draws() -> None:

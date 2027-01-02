@@ -24,11 +24,7 @@ protocol:
 seeds: [11, 23, 37]
 
 methods:
-  dexsim_core: [cg_shac, cg_nablapo, ppo, apg]
-  dexsim_world_model:
-    method: supermimic
-    batches: [batch1_implicit_pd]
-    seeds: [11]
+  dexsim_core: [cg_shac, ppo, apg]
   external_anchor:
     method: isaac_lab
     dedup_skip_tasks: [go2_flat, go2_rough]
@@ -53,9 +49,6 @@ tasks:
 method_overrides:
   cg_shac:
     horizon: 16
-  cg_nablapo:
-    horizon: 16
-    actor_lr: 0.001
     nabla_kappa: 3.0
     nabla_step_rms: 0.08
     nabla_step_rms_final: null
@@ -65,5 +58,3 @@ method_overrides:
   apg:
     horizon: 16
     apg_mode: truncated
-  supermimic:
-    horizon: 16

@@ -334,7 +334,6 @@ def load_variant(name: str | None) -> dict[str, Any]:
         "cg_shac",
         "shac_bng",
         "hybrid_apg",
-        "cg_nablapo",
     ):
         raise ValueError(f"Invalid variant {name!r} ({extra}).")
     if "sdk_shac" in row:
@@ -356,10 +355,6 @@ def load_variant(name: str | None) -> dict[str, Any]:
             raise ValueError(f"Invalid native SHAC settings for {name!r}.")
     if row.get("shac") and row["method"] != "cg_shac":
         raise ValueError("SHAC controls require cg_shac.")
-    if row.get("clip_during_bptt") and row["method"] != "cg_nablapo":
-        raise ValueError("The step limit control belongs to target fitting.")
-    if row.get("measure_fit") and row["method"] != "cg_nablapo":
-        raise ValueError("Actor fit measurements require cg_nablapo.")
     args = row.get("train_args", {})
     _validate_train_keys(args, name)
     if set(args) & {

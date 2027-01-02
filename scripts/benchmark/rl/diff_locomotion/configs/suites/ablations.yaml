@@ -70,12 +70,6 @@ cases:
     method: ppo
     seed: 11
     overrides: {reward_mode: diff_smooth}
-  - id: model_go2
-    group: world_model
-    task: go2_flat_implicit
-    method: supermimic
-    seed: 11
-    overrides: {reward_mode: diff_smooth, horizon: 16}
   - id: b_act_go2_dcmotor
     group: actuator_isolation
     task: go2_flat

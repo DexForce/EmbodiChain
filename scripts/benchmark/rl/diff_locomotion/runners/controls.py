@@ -93,27 +93,7 @@ def graph_strategy(
             advance_rng=advance_rng,
             graph_chunk_steps=chunk_steps,
         )
-    if args.method != "cg_nablapo":
-        raise ValueError(f"Unsupported graph method {args.method}.")
-    from .nablapo import CUDAGraphNablaPOStrategy
-
-    measure = variant.get("measure_fit", False)
-    return CUDAGraphNablaPOStrategy(
-        step_adjoint_limit=(
-            args.action_adjoint_max_norm if variant.get("clip_during_bptt") else 0.0
-        ),
-        median_kappa=args.nabla_kappa,
-        target_step_rms=args.nabla_step_rms,
-        target_step_rms_final=args.nabla_step_rms_final,
-        anneal_start_frac=args.nabla_anneal_start_frac,
-        total_updates=total,
-        target_steps=args.nabla_steps,
-        target_minibatch_size=args.nabla_minibatch_size,
-        target_action_bound=args.nabla_action_bound,
-        advance_rng=advance_rng,
-        sample_seed=args.seed if measure else None,
-        fit_log=out_dir / "fit.jsonl" if measure else None,
-    )
+    raise ValueError(f"Unsupported graph method {args.method}.")
 
 
 def gradual_normalizer(env: Any, variant: dict[str, Any]) -> Any:

@@ -316,13 +316,11 @@ def test_algorithm_and_suite_configs_resolve_faithfully() -> None:
     """Verify all YAML configs load cleanly and reproduce exact Spec v1.0, v1.1 & v2.0 settings."""
     expected_algos = {
         "apg",
-        "cg_nablapo",
         "cg_shac",
         "hybrid_apg",
         "isaac_lab",
         "ppo",
         "shac_bng",
-        "supermimic",
     }
     assert set(_config.list_algorithm_configs()) == expected_algos
     assert set(_config.list_suite_configs()) == {
@@ -381,7 +379,7 @@ def test_algorithm_and_suite_configs_resolve_faithfully() -> None:
         assert len(all_tasks) == 12
         for tid in all_tasks:
             assert tid in _robots.TASK_REGISTRY, f"Unknown task in {suite_name}: {tid}"
-        for method in ("cg_shac", "cg_nablapo", "ppo", "apg"):
+        for method in ("cg_shac", "ppo", "apg"):
             resolved = _config.resolve_train_defaults(
                 algo_config=method, suite_config=suite_name
             )
@@ -393,33 +391,6 @@ def test_algorithm_and_suite_configs_resolve_faithfully() -> None:
             assert resolved["deterministic"] is False
             assert resolved["enable_physics_dr"] is False
             assert resolved["precision"] == "fp32_refined"
-
-    # Exact recorded Spec v1.0 vs Spec v1.1 CG-NablaPO parity checks
-    v10_nabla = _config.resolve_train_defaults(
-        algo_config="cg_nablapo", suite_config="spec_v1_0"
-    )
-    assert v10_nabla["reward_mode"] == "diff_smooth"
-    assert v10_nabla["actor_lr"] == 1e-3
-    assert v10_nabla["nabla_step_rms"] == 0.08
-    assert v10_nabla["nabla_step_rms_final"] is None
-    assert v10_nabla["nabla_kappa"] == 3.0
-    assert v10_nabla["nabla_steps"] == 6
-    assert v10_nabla["nabla_action_bound"] == 6.0
-
-    v11_nabla = _config.resolve_train_defaults(
-        algo_config="cg_nablapo", suite_config="spec_v1_1"
-    )
-    assert v11_nabla["reward_mode"] == "diff_smooth_v2"
-    assert v11_nabla["actor_lr"] == 2e-3
-    assert v11_nabla["nabla_step_rms"] == 0.08
-    assert v11_nabla["nabla_step_rms_final"] == 0.015
-    assert v11_nabla["nabla_anneal_start_frac"] == 0.30
-
-    # Auto-resolution via method + suite_config (without explicit algo_config)
-    v11_auto = _config.resolve_train_defaults(
-        suite_config="spec_v1_1", method="cg_nablapo"
-    )
-    assert v11_auto == v11_nabla
 
     # Validate ablations & b_scaling suite references
     ab = _config.load_suite_config("ablations")

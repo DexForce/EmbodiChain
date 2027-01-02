@@ -241,7 +241,7 @@ def _trainer(record: RunRecorder, total_steps: int) -> DifferentiableTrainer:
             strategy = TruncatedBPTTStrategy()
             rollout_mode = "segmented"
             use_cg = False
-        elif args.method in ("cg_shac", "shac_bng", "hybrid_apg", "cg_nablapo"):
+        elif args.method in ("cg_shac", "shac_bng", "hybrid_apg"):
             windows = max(1, math.ceil(total_steps / (upd_horizon * env.num_envs)))
             strategy = graph_strategy(args, variant, windows, record.folder)
             rollout_mode = "segmented"

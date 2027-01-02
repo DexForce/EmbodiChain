@@ -111,9 +111,6 @@ class RunRecorder:
         """
         self.nan_count += skipped - self.skipped_updates
         self.skipped_updates = skipped
-        if self.args.method == "cg_nablapo":
-            self.actor_fit_attempts += self.args.nabla_steps
-            self.actor_fit_steps += int(metrics["actual_fit_steps"])
         self.critic_completed_minibatches += int(metrics.get("critic_updates", 0))
         missed = int(
             metrics.get(
@@ -216,8 +213,8 @@ class RunRecorder:
         status = "completed"
         if error is not None:
             status = "oom" if is_cuda_oom(error) else "crash"
-        use_critic = args.method in ("cg_shac", "cg_nablapo")
-        regression = args.method == "cg_nablapo"
+        use_critic = args.method in ("cg_shac", "shac_bng", "hybrid_apg")
+        regression = False
         train = max(elapsed - self.eval_seconds - self.setup, 1.0e-6)
         summary = summarize_learning_curve(self.records)
         summary.update(
@@ -237,8 +234,6 @@ class RunRecorder:
                     if uses_local_update(self.controls)
                     else "embodichain_upstream"
                 ),
-                "cg_nablapo": "benchmark_nablapo_extension",
-                "supermimic": "benchmark_world_model",
             }.get(args.method, "embodichain_upstream"),
             apg_mode=args.apg_mode if args.method == "apg" else None,
             seed=args.seed,
