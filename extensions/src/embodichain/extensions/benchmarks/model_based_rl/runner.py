@@ -1138,17 +1138,17 @@ def run_benchmark_suite(
                         strict_success_rate=eval_out.get("strict_success_rate"),
                         avg_return=(
                             float(nom["eval/avg_reward"])
-                            if "eval/avg_reward" in nom
+                            if nom.get("eval/avg_reward") is not None
                             else None
                         ),
                         avg_episode_length=(
                             float(nom["eval/avg_length"])
-                            if "eval/avg_length" in nom
+                            if nom.get("eval/avg_length") is not None
                             else None
                         ),
                         raw_return=(
                             float(nom["eval/raw_reward"])
-                            if "eval/raw_reward" in nom
+                            if nom.get("eval/raw_reward") is not None
                             else None
                         ),
                         action_dim=task.action_dim,
