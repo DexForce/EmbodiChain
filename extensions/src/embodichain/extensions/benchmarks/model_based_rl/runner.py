@@ -484,18 +484,30 @@ def _train_worker(spec_path: Path) -> None:
         resolve_config_path(trainer["gym_config"], base_dir=agent_yaml.parent).resolve()
     )
 
+    overrides = dict(spec.get("trainer_overrides") or {})
     if spec.get("iterations") is not None:
         trainer["iterations"] = int(spec["iterations"])
     if spec.get("num_envs") is not None:
         trainer["num_envs"] = int(spec["num_envs"])
-
-    overrides = dict(spec.get("trainer_overrides") or {})
+    if (
+        spec.get("iterations") is not None or spec.get("num_envs") is not None
+    ) and "total_timesteps" not in overrides:
+        num_envs_eff = int(trainer.get("num_envs", 64))
+        iters_eff = int(trainer.get("iterations", 1))
+        step_mult = int(trainer.get("update_horizon", trainer.get("buffer_size", 1)))
+        if "total_timesteps" in trainer:
+            trainer["total_timesteps"] = iters_eff * step_mult * num_envs_eff
     strip_cg = bool(overrides.pop("__strip_cg_bptt_options__", False))
     for k, v in overrides.items():
         trainer[k] = v
     if strip_cg and isinstance(trainer.get("bptt_options"), dict):
         for k in _CG_BPTT_OPTION_KEYS:
             trainer["bptt_options"].pop(k, None)
+    alg_overrides = spec.get("algorithm_overrides")
+    if isinstance(alg_overrides, Mapping):
+        alg_cfg = cfg.setdefault("algorithm", {}).setdefault("cfg", {})
+        for k, v in alg_overrides.items():
+            alg_cfg[k] = v
 
     curve_every = spec.get("curve_every_updates")
     if curve_every:
