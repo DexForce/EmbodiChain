@@ -1,6 +1,6 @@
 # Qualified CUDA 12.8 versions; regenerate using docker/lock.sh.
 dexsim-engine @ http://pyp.open3dv.site:2345/packages/dexsim_engine-0.7.1rc1-cp312-cp312-manylinux_2_31_x86_64.whl#sha256=28e40ba044b1f7994dbce1ffac2cdf86760987b8b4f8e859a175b5812c4fe769
-gs-world-core @ git+https://github.com/gs-world/gs-world-core.git@70a56ae060a550de4e22125fe207d3814a5e21be
+gs-world-core @ git+https://github.com/gs-world/gs-world-core.git@5fa1079c3573f469363b11cb2b821c5f76586b0e
 torch==2.11.0+cu128
 torchvision==0.26.0+cu128
 torchcodec==0.11.1+cu128

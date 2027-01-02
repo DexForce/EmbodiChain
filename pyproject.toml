@@ -127,7 +127,7 @@ members = ["extensions"]
 embodichain = { workspace = true }
 bpy = { index = "blender" }
 dexsim-engine = { index = "dexsim" }
-gs-world-core = { git = "https://github.com/gs-world/gs-world-core.git", rev = "70a56ae060a550de4e22125fe207d3814a5e21be" }
+gs-world-core = { git = "https://github.com/gs-world/gs-world-core.git", rev = "5fa1079c3573f469363b11cb2b821c5f76586b0e" }
 
 [[tool.uv.index]]
 name = "dexsim"
