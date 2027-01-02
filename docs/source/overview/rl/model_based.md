@@ -752,6 +752,49 @@ Graph SHAC reaches `100.0%` success (`622.93` return) in `63.3 s`—both `2.37x`
 faster than eager SHAC and `1.57x` faster in wall clock than PPO (`348.57`
 return, `3.1%` success).
 
+(rl-velocity-comparisons)=
+## Velocity tracking comparisons
+
+The benchmark in `scripts/benchmark/rl/diff_locomotion` compares CUDA Graph
+SHAC, a single-update SHAC variant, PPO and a local NablaPO implementation
+on seven implicit-PD tasks. Separate studies cover explicit actuators, APG,
+a residual world model and an Isaac Lab reference.
+
+```bash
+pkg=scripts.benchmark.rl.diff_locomotion
+python -m "$pkg.experiments.plan" main --task h1_rough --seed 11
+```
+
+The plan prints four independent commands. Run DexSim with the velocity
+extension from this checkout. From the repository root, set
+`export PYTHONPATH="$PWD/extensions/src:$PWD${PYTHONPATH:+:$PYTHONPATH}"`.
+The benchmark and the rough-terrain tasks use the same
+{doc}`velocity terms </api_reference/locomotion_tasks>`. The benchmark
+applies its own reward weights and smoothing. Follow the package `README.md`
+to configure assets and check the DexSim adjoint options with
+`python -m "$pkg.evaluation.preflight" --check-only`. Append `--execute` to
+the plan to run the jobs serially. Use `experiments.compare` with the same
+study, task and seed to compute paired scores from the saved curves.
+`configs/experiments/README.md` maps the controls to source files and
+`SPEC.md` defines the rewards and physical success thresholds.
+
+The `shac_sdk` study varies the output-layer initialization and the critic
+used to estimate the return after a short rollout. It keeps the native
+CG-SHAC policy update. Run `python -m "$pkg.experiments.plan" shac_sdk
+--task g1_37dof_rough --seed 37` to inspect the four commands. The target
+critic runs require an SDK with CUDA Graph support for `target_critic_alpha`.
+See the SDK comparison in `configs/experiments/README.md` for the tested
+revision and isolated setup. In the same worktree, `shac_combined` compares
+the modified SHAC update with and without the target critic on G1 rough
+and Go2 flat. Existing studies keep their original settings.
+
+The YAML files under `configs/tasks/` select robot and terrain IDs. Use
+`config.load_task_configs("batch1_implicit_pd")["tasks"]` to inspect the
+expanded parameters. The DexSim evaluator uses balanced episode allocation
+to score only the first episode in each scene. When comparing saved policies,
+match the precision
+and contact ordering recorded by `evaluation.eval_policy`.
+
 (rl-apg-pointmass)=
 ## Examples and evaluation
 

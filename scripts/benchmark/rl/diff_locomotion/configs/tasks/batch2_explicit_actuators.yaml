@@ -1,0 +1,12 @@
+batch: batch2_explicit_actuators
+description: 'Batch 2: 5 core explicit-actuator tasks (DCMotor, ActuatorNet-MLP, ActuatorNet-LSTM, DelayedPD+RemotizedPD)
+  plus 2 actuator ablation controls.'
+source_of_truth: scripts/benchmark/rl/diff_locomotion/envs/robots.py
+tasks:
+  - go2_flat
+  - go2_rough
+  - go1_flat_actnet
+  - anymal_d_flat
+  - spot_flat
+  - go2_flat_explicit_pd
+  - anymal_d_flat_full_bptt

@@ -1,0 +1,19 @@
+name: isaac_lab
+runner: isaaclab
+method: isaac_lab
+provenance: official_isaaclab_v3_0_0_ga
+description: >-
+  External reference using Isaac Lab v3.0.0 GA and RSL-RL PPO with native
+  rewards and training events. A separate process evaluates 256 scenes
+  with shared success thresholds (runners/isaac_ppo.py).
+
+# Exact CLI arguments mapped 1:1 to runners/isaac_ppo.py
+cli_args:
+  num_envs: 4096
+  total_steps: 41287680
+  eval_interval: 1966080
+  eval_scenes: 256
+  eval_seed: 9999
+  deterministic: false
+  no_early_stop: true
+  phase: both

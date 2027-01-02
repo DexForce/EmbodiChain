@@ -1,0 +1,40 @@
+# Names are the arm identifiers in the report's exported curves.
+# The benchmark suite supplies the environment and optimization defaults.
+# Use the installed SDK's rollout and update. Distinct names keep the runs
+# separate from historical baselines even when the output root is shared.
+sdk_reference: {method: cg_shac, sdk_shac: {}}
+small_heads: {method: cg_shac, sdk_shac: {output_gain: 0.01}}
+target_critic: {method: cg_shac, sdk_shac: {target_critic_alpha: 0.2}}
+small_heads_target: {method: cg_shac, sdk_shac: {output_gain: 0.01, target_critic_alpha: 0.2}}
+
+warmonly: {method: cg_shac, warmup: 20}
+direct: &direct {method: cg_shac, warmup: 20, advance_rng: true}
+std: {<<: *direct, shac: {fixed_std: true}}
+cap:
+  <<: *direct
+  shac: {direction: adam, fixed_std: true, limit: 0.020}
+natural:
+  <<: *direct
+  shac: &natural {direction: natural, fixed_std: true, limit: 0.020, damping: 0.020, iterations: 16}
+robust: &robust
+  <<: *direct
+  shac: {<<: *natural, relative_clip: 3.0}
+robust_current: {<<: *robust, sdk_shac: {}}
+robust_target: {<<: *robust, sdk_shac: {target_critic_alpha: 0.2}}
+wide:
+  <<: *direct
+  shac: {<<: *natural, limit: 0.040, relative_clip: 3.0}
+natural40:
+  <<: *direct
+  shac: {<<: *natural, limit: 0.040}
+
+# Short controls retain the full learning-rate schedule.
+startup: {method: cg_shac}
+stopv: {method: cg_shac, shac: {startup: stop_value}}
+rebase: {method: cg_shac, shac: {startup: rebase}}
+slow: {method: cg_shac, shac: {startup: gradual}}
+actor: {<<: *direct, train_args: {actor_lr: 0.0002}}
+critic: {<<: *direct, train_args: {critic_lr: 0.0002}}
+radius: {<<: *direct, shac: {direction: radius}}
+abs1: {<<: *direct, train_args: {action_adjoint_max_norm: 1.0}}
+med3: {<<: *direct, shac: {step_median: true}}

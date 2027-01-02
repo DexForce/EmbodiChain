@@ -1,0 +1,27 @@
+# One named comparison per report view. The independent training unit
+# is (suite, task, seed, physical variant). Views may reuse the same run.
+# EmbodiChain-native Spec v2.0 comparisons (PR #1493 + PR #1492, zero NablaPO*/SuperMimic).
+v2_native: {suite: spec_v2_0, tasks: [go2_flat_implicit, go2_rough_implicit, cassie_flat, h1_flat, h1_rough, g1_37dof_flat, g1_37dof_rough, go2_flat, go2_rough, go1_flat_actnet, anymal_d_flat, spot_flat], arms: [ppo, cg_shac, shac_bng, hybrid_apg]}
+v2_batch1: {suite: spec_v2_0, tasks: batch1_implicit_pd, arms: [ppo, cg_shac, shac_bng, hybrid_apg]}
+v2_batch2: {suite: spec_v2_0, tasks: batch2_explicit_actuators, arms: [ppo, cg_shac, shac_bng, hybrid_apg]}
+v2_local6: {suite: spec_v2_0, tasks: local_ready_6, arms: [ppo, cg_shac, shac_bng, hybrid_apg]}
+v2_local8: {suite: spec_v2_0, tasks: local_ready_8, arms: [ppo, cg_shac, shac_bng, hybrid_apg]}
+
+# Native SHAC / PPO / APG diagnostic studies.
+main: {tasks: batch1_implicit_pd, seeds: &five [11, 23, 37, 47, 59], arms: [cg_shac, robust, ppo]}
+shac_sdk: {tasks: batch1_implicit_pd, arms: [sdk_reference, small_heads, target_critic, small_heads_target]}
+shac_combined: {tasks: [g1_37dof_rough, go2_flat_implicit], seeds: [37], arms: [robust_current, robust_target]}
+ref: {tasks: batch1_implicit_pd, arms: [cg_shac, robust, ppo, isaac_lab, apg]}
+explicit: {tasks: batch2_explicit_actuators, arms: &baseline [cg_shac, ppo, isaac_lab, apg]}
+old: {suite: spec_v1_0, tasks: batch1_implicit_pd, arms: *baseline}
+old2: {suite: spec_v1_0, tasks: batch2_explicit_actuators, arms: *baseline}
+fail: {tasks: &rough [h1_rough, g1_37dof_rough], arms: [cg_shac, warmonly, direct]}
+explore: {tasks: &four [go2_rough_implicit, h1_rough, g1_37dof_flat, g1_37dof_rough], arms: [direct, std]}
+pilot: {tasks: *four, seeds: [37], arms: &direction [std, cap, natural, robust], max_updates: 300, reuse_full: [std]}
+ladder: {tasks: batch1_implicit_pd, arms: [cg_shac, direct, std, robust]}
+go2: {tasks: &go2 [go2_flat_implicit, go2_rough_implicit], seeds: *five, arms: [robust, wide]}
+cap: {tasks: batch1_implicit_pd, seeds: [11, 23], arms: *direction}
+matchgo: {tasks: *go2, seeds: *five, arms: [cg_shac, robust, wide, natural40, ppo]}
+startup: {tasks: *rough, seeds: [37], max_updates: 30, arms: [startup, warmonly, stopv, rebase, slow]}
+screen: {tasks: *rough, seeds: [37], max_updates: 300, arms: [direct, actor, critic, radius, std, abs1, med3]}
+scaling: {suite: b_scaling}

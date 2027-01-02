@@ -1,0 +1,11 @@
+batch: batch1_implicit_pd
+description: 'Batch 1: 7 core ImplicitPD locomotion tasks (Go2, Cassie, H1, G1-37DoF on flat & rough heightfields).'
+source_of_truth: scripts/benchmark/rl/diff_locomotion/envs/robots.py
+tasks:
+  - go2_flat_implicit
+  - go2_rough_implicit
+  - cassie_flat
+  - h1_flat
+  - h1_rough
+  - g1_37dof_flat
+  - g1_37dof_rough
