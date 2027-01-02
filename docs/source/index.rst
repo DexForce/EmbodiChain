@@ -69,6 +69,7 @@
 
    guides/cli
    Python API <api_reference/index>
+   licensing
 
 .. toctree::
    :hidden:

@@ -5,25 +5,10 @@ simulation, the CLI, and plugin discovery. The optional `embodichain-extensions`
 package supplies official tasks, robot presets, models, Playground scenarios,
 solver adapters, sensor presets and benchmarks. Both packages use the same release version.
 
-> [!NOTE]
-> PyPI provides the SDK. For the official catalog, [install from source](#install-from-source).
-> The published 0.4.0 SDK lists an `extensions` extra. Use the local
-> `extensions/` project whenever that version needs the official packages.
-
-## Licensing before installation
-
-The framework and official extensions use Apache-2.0, subject to any
-component-specific terms. The required `dexsim-engine` package is proprietary.
-Both physics backends use this runtime, including Newton.
-
-Obtain the terms for your version from DexForce or your distributor before
-installing. The Docker image includes the runtime. Check the applicable terms
-before transferring an image to a customer or offering hosted simulation.
-For deployments that only ship a trained policy, check which libraries, models
-and assets the deployment actually contains.
-
-To identify the installed runtime without starting a simulation, run
-`python -c "from importlib.metadata import version; print(version('dexsim-engine'))"`.
+EmbodiChain and its official extensions use Apache-2.0, while the required
+`dexsim-engine` runtime (used by both default and Newton backends) is
+proprietary software from DexForce—see {doc}`Licensing </licensing>` for the
+`0.7.1` terms and offline license inspection commands before installing.
 
 ## Choose your setup
 
@@ -512,5 +497,6 @@ For credentials and role selection, see [Configure GenSim model services](../gui
 - [Quick Start Tutorial](../tutorial/index.rst)
 - [Simulation Manager](../overview/sim/sim_manager.md)
 - [Browser visualization with Viser](../overview/sim/visualization/viser.md)
+- {doc}`Licensing </licensing>`
 
 If you are editing the documentation, see {doc}`docs`.
