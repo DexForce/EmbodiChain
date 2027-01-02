@@ -127,7 +127,7 @@ Create managed adapters with ``SimulationManager.create_gaussian_renderer`` afte
 embodichain.lab.gs_world.gaussian_types
 ---------------------------------------
 
-Backward-compatible re-exports of ``gs_world.gaussian_types``: logical target and visual identities, calibrated camera rows, rigid-validated ``GaussianRigidBinding``, explicit and batched point tables, and immutable image mappings.
+Backward-compatible re-exports of ``gs_world.rendering.gaussian_types``: logical target and visual identities, calibrated camera rows, rigid-validated ``GaussianRigidBinding``, explicit and batched point tables, and immutable image mappings.
 
 .. currentmodule:: embodichain.lab.gs_world.gaussian_types
 
@@ -161,7 +161,7 @@ Backward-compatible re-exports of ``gs_world.gaussian_types``: logical target an
 embodichain.lab.gs_world.pose_fit
 ---------------------------------
 
-Backward-compatible re-exports of ``gs_world.pose_fit``: single-frame and batched photometric rigid-pose fitting returning detached estimates and diagnostics, plus explicit live-binding writeback via ``VisualPoseApplier``.
+Backward-compatible re-exports of ``gs_world.rendering.pose_fit``: single-frame and batched photometric rigid-pose fitting returning detached estimates and diagnostics, plus explicit live-binding writeback via ``VisualPoseApplier``.
 
 .. currentmodule:: embodichain.lab.gs_world.pose_fit
 

@@ -2,12 +2,12 @@
 # SPDX-License-Identifier: Apache-2.0
 """Rigid image fitting with separate, explicitly selected visual application.
 
-Backward-compatible re-export of :mod:`gs_world.pose_fit`.
+Backward-compatible re-export of :mod:`gs_world.rendering.pose_fit`.
 """
 
 from __future__ import annotations
 
-from gs_world.pose_fit import (
+from gs_world.rendering.pose_fit import (
     PoseEstimate,
     VisualPoseApplicationError,
     VisualPoseReceipt,

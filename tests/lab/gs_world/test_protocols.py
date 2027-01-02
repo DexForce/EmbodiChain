@@ -354,7 +354,7 @@ def test_tensor_renderer_sh_validation_and_exit_guard():
 def test_scene_to_point_converter_delegates_to_point_table_builder(tmp_path):
     from types import SimpleNamespace
     import numpy as np
-    from gs_world.ply_io import write_gaussian_ply
+    from gs_world.rendering.ply_io import write_gaussian_ply
     from embodichain.lab.gs_world.conversion import SceneToPointConverter
     from embodichain.lab.gs_world.gaussian_types import (
         GaussianPointValues,

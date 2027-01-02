@@ -13,7 +13,7 @@ import numpy as np
 import pytest
 import torch
 
-from gs_world.ply_io import write_gaussian_ply
+from gs_world.rendering.ply_io import write_gaussian_ply
 from gs_world.scene import (
     CollisionGeometryRef,
     GaussianLayerRef,

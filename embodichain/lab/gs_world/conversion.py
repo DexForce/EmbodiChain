@@ -8,8 +8,8 @@ from collections.abc import Mapping, Sequence
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
-from gs_world.ply_io import GaussianPlyData, read_gaussian_ply
-from gs_world.point_builder import PointTableBuilder, VisualSpec
+from gs_world.rendering.ply_io import GaussianPlyData, read_gaussian_ply
+from gs_world.rendering.point_builder import PointTableBuilder, VisualSpec
 
 from .gaussian import GaussianRenderer
 from .gaussian_types import (
@@ -34,7 +34,7 @@ class SceneToPointConverter:
     Snapshots the managed instance baseline, verifies flat-PLY leaf geometry
     against DexSim native leaf buffers (no LOD parents, SH0 only, positive
     uniform fixed scale), and delegates caching, parameter sharing, and single
-    or batched world-space placement to :class:`gs_world.point_builder.PointTableBuilder`.
+    or batched world-space placement to :class:`gs_world.rendering.point_builder.PointTableBuilder`.
     """
 
     def __init__(

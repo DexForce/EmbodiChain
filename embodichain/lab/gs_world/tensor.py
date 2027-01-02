@@ -7,7 +7,7 @@ from __future__ import annotations
 from collections.abc import Mapping, Sequence
 from typing import TYPE_CHECKING, Any
 
-from gs_world.gaussian_types import (
+from gs_world.rendering.gaussian_types import (
     BatchedGaussianPointState,
     GaussianImages,
     GaussianPointSource,

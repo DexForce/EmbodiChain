@@ -90,17 +90,17 @@ _LOCAL_MODULES: dict[str, str] = {
 }
 
 _EXTERNAL_MODULES: dict[str, str] = {
-    "PointTableBuilder": "gs_world.point_builder",
+    "PointTableBuilder": "gs_world.rendering.point_builder",
     "create_renderer": "gs_world.registry",
     "create_point_renderer": "gs_world.registry",
     "SceneBundle": "gs_world.scene",
-    "WorldState": "gs_world.state",
-    "RigidBodyState": "gs_world.state",
-    "ArticulationState": "gs_world.state",
-    "DeformableEntityState": "gs_world.state",
-    "LightState": "gs_world.state",
-    "MeshRenderState": "gs_world.render_types",
-    "HybridRenderState": "gs_world.render_types",
+    "WorldState": "gs_world.physics.state",
+    "RigidBodyState": "gs_world.physics.state",
+    "ArticulationState": "gs_world.physics.state",
+    "DeformableEntityState": "gs_world.physics.state",
+    "LightState": "gs_world.physics.state",
+    "MeshRenderState": "gs_world.rendering.mesh_types",
+    "HybridRenderState": "gs_world.rendering.mesh_types",
 }
 
 

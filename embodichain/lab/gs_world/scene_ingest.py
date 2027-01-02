@@ -12,7 +12,7 @@ from typing import TYPE_CHECKING, Any
 
 import numpy as np
 
-from gs_world.gaussian_types import GaussianTarget
+from gs_world.rendering.gaussian_types import GaussianTarget
 from gs_world.protocols import StateFrame
 from gs_world.scene import (
     ScaleStatus,
@@ -20,7 +20,7 @@ from gs_world.scene import (
     apply_calibration_to_pose,
     compute_file_sha256,
 )
-from gs_world.state import (
+from gs_world.physics.state import (
     ArticulationState,
     DeformableEntityState,
     RigidBodyState,
@@ -155,7 +155,7 @@ def load_scene_bundle(
         sim: Target :class:`~embodichain.lab.sim.SimulationManager`.
         bundle: Immutable :class:`~gs_world.scene.SceneBundle` to load.
         env_ids: Optional subset of environment indices for returned
-            :class:`~gs_world.gaussian_types.GaussianTarget` handles. Defaults
+            :class:`~gs_world.rendering.gaussian_types.GaussianTarget` handles. Defaults
             to all environments ``0..sim.num_envs - 1``.
         load_colliders: Whether to spawn static background collision meshes and
             per-object collision meshes.
@@ -165,7 +165,7 @@ def load_scene_bundle(
 
     Returns:
         :class:`LoadedSceneBundle` containing spawned handles,
-        ``visual_mesh_uids``, and :class:`~gs_world.gaussian_types.GaussianTarget`
+        ``visual_mesh_uids``, and :class:`~gs_world.rendering.gaussian_types.GaussianTarget`
         tuples ready for
         :meth:`~embodichain.lab.sim.SimulationManager.create_gaussian_renderer`.
     """
@@ -576,7 +576,7 @@ def export_world_state(
     step: int = 0,
     time_s: float = 0.0,
 ) -> StateFrame[WorldState]:
-    """Read simulator handles into a canonical :class:`~gs_world.state.WorldState` frame.
+    """Read simulator handles into a canonical :class:`~gs_world.physics.state.WorldState` frame.
 
     This bridge is strictly read-only and never advances or mutates ``sim``.
 
@@ -585,13 +585,13 @@ def export_world_state(
             compatible read-only facade exposing ``get_rigid_object``,
             ``get_articulation``/``get_robot``, and ``get_deformable_object``).
         rigid_uids: Rigid body UIDs to export into
-            :class:`~gs_world.state.RigidBodyState` via
+            :class:`~gs_world.physics.state.RigidBodyState` via
             ``get_local_pose(to_matrix=True)`` or ``get_pose(to_matrix=True)``.
         articulation_uids: Articulation or robot UIDs to export into
-            :class:`~gs_world.state.ArticulationState` via ``get_qpos()`` and
+            :class:`~gs_world.physics.state.ArticulationState` via ``get_qpos()`` and
             optional ``get_qvel()``.
         deformable_uids: Deformable object UIDs to export into
-            :class:`~gs_world.state.DeformableEntityState` via ``get_vertices()``,
+            :class:`~gs_world.physics.state.DeformableEntityState` via ``get_vertices()``,
             ``get_surface_vertices()``, or particle position/velocity getters.
         env_ids: Optional environment indices to select. Defaults to all
             environments ``0..sim.num_envs - 1``.
@@ -601,7 +601,7 @@ def export_world_state(
 
     Returns:
         :class:`~gs_world.protocols.StateFrame` wrapping a canonical
-        :class:`~gs_world.state.WorldState`.
+        :class:`~gs_world.physics.state.WorldState`.
     """
     import torch
 
