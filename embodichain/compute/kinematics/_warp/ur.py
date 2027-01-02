@@ -164,6 +164,12 @@ def _ur_solve_234(
     r11: float,
     r21: float,
     r31: float,
+    r12: float,
+    r22: float,
+    r32: float,
+    r13: float,
+    r23: float,
+    r33: float,
     px: float,
     py: float,
     pz: float,
@@ -175,6 +181,13 @@ def _ur_solve_234(
 ) -> Tuple[float, float, float, float, float, float]:
     """Compute joint angles 2/3/4 given joint angles 1/5/6.
 
+    In the frame turned by ``theta1``, every column of the target rotation is
+    a wrist-only vector turned by ``theta2 + theta3 + theta4``. The sum is
+    fitted to all three columns: their wrist-only vectors have squared norms
+    that add up to 2, so the two ``atan2`` arguments never vanish together. A
+    single column loses the angle where its own vector vanishes, such as the
+    first column at ``cos(theta5) = sin(theta6) = 0``.
+
     Returns:
         (theta2a, theta3a, theta4a, theta2b, theta3b, theta4b)
         where a/b correspond to the two elbow-up/down branches from theta3.
@@ -185,8 +198,10 @@ def _ur_solve_234(
     s6 = wp.sin(theta6)
 
     A234 = c1 * r11 + s1 * r21
-    H1_234 = c5 * c6 * r31 - s6 * A234
-    H2_234 = c5 * c6 * A234 + s6 * r31
+    B234 = c1 * r12 + s1 * r22
+    C234 = c1 * r13 + s1 * r23
+    H1_234 = (c5 * c6 * r31 - s6 * A234) - (c5 * s6 * r32 + c6 * B234) - s5 * r33
+    H2_234 = (c5 * c6 * A234 + s6 * r31) + (c6 * r32 - c5 * s6 * B234) - s5 * C234
     theta234 = wp.atan2(H1_234, H2_234)
     c234 = wp.cos(theta234)
     s234 = wp.sin(theta234)
@@ -348,19 +363,99 @@ def _ur_ik_branches(
     # ---- theta2/3/4 for each (theta1, theta5, theta6) group ----
     # Group 0: theta1a + positive theta5 -> solutions 0, 1
     t2a_g0, t3a_g0, t4a_g0, t2b_g0, t3b_g0, t4b_g0 = _ur_solve_234(
-        c1a, s1a, t5_pos_a, t6_5pa, r11, r21, r31, px, py, pz, d1, a2, a3, d5, d6
+        c1a,
+        s1a,
+        t5_pos_a,
+        t6_5pa,
+        r11,
+        r21,
+        r31,
+        r12,
+        r22,
+        r32,
+        r13,
+        r23,
+        r33,
+        px,
+        py,
+        pz,
+        d1,
+        a2,
+        a3,
+        d5,
+        d6,
     )
     # Group 1: theta1a + negative theta5 -> solutions 2, 3
     t2a_g1, t3a_g1, t4a_g1, t2b_g1, t3b_g1, t4b_g1 = _ur_solve_234(
-        c1a, s1a, t5_neg_a, t6_5na, r11, r21, r31, px, py, pz, d1, a2, a3, d5, d6
+        c1a,
+        s1a,
+        t5_neg_a,
+        t6_5na,
+        r11,
+        r21,
+        r31,
+        r12,
+        r22,
+        r32,
+        r13,
+        r23,
+        r33,
+        px,
+        py,
+        pz,
+        d1,
+        a2,
+        a3,
+        d5,
+        d6,
     )
     # Group 2: theta1b + positive theta5 -> solutions 4, 5
     t2a_g2, t3a_g2, t4a_g2, t2b_g2, t3b_g2, t4b_g2 = _ur_solve_234(
-        c1b, s1b, t5_pos_b, t6_5pb, r11, r21, r31, px, py, pz, d1, a2, a3, d5, d6
+        c1b,
+        s1b,
+        t5_pos_b,
+        t6_5pb,
+        r11,
+        r21,
+        r31,
+        r12,
+        r22,
+        r32,
+        r13,
+        r23,
+        r33,
+        px,
+        py,
+        pz,
+        d1,
+        a2,
+        a3,
+        d5,
+        d6,
     )
     # Group 3: theta1b + negative theta5 -> solutions 6, 7
     t2a_g3, t3a_g3, t4a_g3, t2b_g3, t3b_g3, t4b_g3 = _ur_solve_234(
-        c1b, s1b, t5_neg_b, t6_5nb, r11, r21, r31, px, py, pz, d1, a2, a3, d5, d6
+        c1b,
+        s1b,
+        t5_neg_b,
+        t6_5nb,
+        r11,
+        r21,
+        r31,
+        r12,
+        r22,
+        r32,
+        r13,
+        r23,
+        r33,
+        px,
+        py,
+        pz,
+        d1,
+        a2,
+        a3,
+        d5,
+        d6,
     )
 
     # Assemble all 8 solutions as a flat 48-element vector [t1,t2,t3,t4,t5,t6, ...]
