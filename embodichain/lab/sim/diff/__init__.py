@@ -38,6 +38,12 @@ from .gaussian_capture import (
     GaussianPoseBinding,
     se3_exp,
 )
+from .newton_mujoco import (
+    NewtonMuJoCoCodec,
+    NewtonMuJoCoFunctionalDynamics,
+    NewtonMuJoCoProvider,
+    is_newton_mujoco_differentiable,
+)
 
 __all__ = [
     "DifferentiableDynamicsView",
@@ -46,7 +52,11 @@ __all__ = [
     "GaussianCaptureBinding",
     "GaussianCaptureInputs",
     "GaussianPoseBinding",
+    "NewtonMuJoCoCodec",
+    "NewtonMuJoCoFunctionalDynamics",
+    "NewtonMuJoCoProvider",
     "NewtonStepFunc",
+    "is_newton_mujoco_differentiable",
     "se3_exp",
     "tape_context",
 ]

@@ -48,14 +48,18 @@ class DifferentiableDynamicsView:
         controlled_joints: Sequence[str] = (),
     ) -> None:
         adjoint = getattr(service, "adjoint", None)
-        mj_model = getattr(adjoint, "_model", None)
+        mj_model = getattr(service, "mj_model", None)
+        if mj_model is None:
+            mj_model = getattr(adjoint, "_model", None)
         if mj_model is None:
             raise RuntimeError(
-                "DifferentiableDynamicsView requires a prepared DexUni pure_mujoco adjoint."
+                "DifferentiableDynamicsView requires a prepared MuJoCo functional dynamics service."
             )
         self._service = service
         self._adjoint = adjoint
-        self._inner = getattr(adjoint, "_inner", None)
+        self._inner = getattr(service, "mujoco_solver", None)
+        if self._inner is None:
+            self._inner = getattr(adjoint, "_inner", None)
         self._mj_model = mj_model
         self._num_envs = int(num_envs)
         self._device = torch.device(service.device)
@@ -63,7 +67,11 @@ class DifferentiableDynamicsView:
         self._nv = int(mj_model.nv)
         self._nu = int(mj_model.nu)
         self._num_movable_bodies = max(int(mj_model.nbody) - 1, 0)
-        self._actuator_names = tuple(service.param_spec.actuator_names)
+        param_spec = getattr(service, "param_spec", None)
+        if param_spec is not None:
+            self._actuator_names = tuple(param_spec.actuator_names)
+        else:
+            self._actuator_names = tuple(getattr(service, "actuator_names", ()))
         self._controlled_joints = tuple(controlled_joints)
         self._qpos0 = torch.as_tensor(
             np.asarray(mj_model.qpos0, dtype=np.float32), device=self._device
