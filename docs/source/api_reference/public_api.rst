@@ -7886,6 +7886,21 @@ different velocity and force control laws.
 Differentiable quadruped velocity tracking task
 -----------------------------------------------
 
+
+.. currentmodule:: embodichain.extensions.tasks.locomotion.velocity.terms
+
+.. autosummary::
+   :nosignatures:
+
+   action_rate_l2
+   angular_tracking
+   joint_l2
+   joint_limit_cost
+   joint_target
+   linear_tracking
+   planar_l2
+   policy_observations
+
 .. currentmodule:: embodichain.extensions.tasks.locomotion.velocity.diff_quadruped
 
 An 18-DOF floating-base quadruped velocity tracking task on DexUni MuJoCo
@@ -8261,3 +8276,167 @@ families and seven metric categories.
 .. autosummary::
 
    DiffHumanoidEnv
+
+.. currentmodule:: embodichain.extensions.benchmarks.model_based_rl.tasks.locomotion
+
+.. autosummary::
+   :nosignatures:
+
+   velocity
+
+.. currentmodule:: embodichain.extensions.benchmarks.model_based_rl.tasks.locomotion.velocity
+
+.. autosummary::
+   :nosignatures:
+
+   CommandSpec
+   DEFAULT_EVAL_INTERVAL_STEPS
+   DEFAULT_TOTAL_STEPS
+   DRSpec
+   IsaacVelocityDiffEnv
+   LocoTaskSpec
+   RewardSpec
+   TASK_REGISTRY
+   compute_diff_smooth_v2_terms
+   compute_smooth_reward
+   get_task_spec
+   list_tasks
+   resolve_quad_diagonal_pairs
+
+.. currentmodule:: embodichain.extensions.benchmarks.model_based_rl.tasks.locomotion.velocity.actuator_nets
+
+.. autosummary::
+   :nosignatures:
+
+   ActuatorNetMLPActuator
+   ActuatorNetLSTMActuator
+
+.. currentmodule:: embodichain.extensions.benchmarks.model_based_rl.tasks.locomotion.velocity.actuators
+
+.. autosummary::
+   :nosignatures:
+
+   DiffActuator
+   IdealPDActuator
+   DCMotorActuator
+   DelayedPDActuator
+   RemotizedPDActuator
+   ActuatorNetMLPActuator
+   ActuatorNetLSTMActuator
+   CompositeDiffActuator
+   build_diff_actuator
+
+.. currentmodule:: embodichain.extensions.benchmarks.model_based_rl.tasks.locomotion.velocity.drives
+
+.. autosummary::
+   :nosignatures:
+
+   A1_MOTOR
+   ANYDRIVE
+   GO1_NETWORK
+   GO2_MOTOR
+   GO2_PD
+   SPOT
+
+.. currentmodule:: embodichain.extensions.benchmarks.model_based_rl.tasks.locomotion.velocity.gait
+
+.. autosummary::
+   :nosignatures:
+
+   FootHistory
+   Gait
+
+.. currentmodule:: embodichain.extensions.benchmarks.model_based_rl.tasks.locomotion.velocity.isaac
+
+.. autosummary::
+   :nosignatures:
+
+   ISAACLAB_TASK_MAP
+   build_env_and_agent_cfgs
+   prepare_evaluation
+   stratify_rough_terrain
+
+.. currentmodule:: embodichain.extensions.benchmarks.model_based_rl.tasks.locomotion.velocity.motors
+
+.. autosummary::
+   :nosignatures:
+
+   DiffActuator
+   IdealPDActuator
+   DCMotorActuator
+   DelayedPDActuator
+   RemotizedPDActuator
+
+.. currentmodule:: embodichain.extensions.benchmarks.model_based_rl.tasks.locomotion.velocity.reward_terms
+
+.. autosummary::
+   :nosignatures:
+
+   Joints
+   Gait
+   joint_regularization
+   contact_terms
+   spot_terms
+
+.. currentmodule:: embodichain.extensions.benchmarks.model_based_rl.tasks.locomotion.velocity.rewards
+
+.. autosummary::
+   :nosignatures:
+
+   compute_diff_smooth_v2_terms
+   compute_smooth_reward
+   resolve_quad_diagonal_pairs
+
+.. currentmodule:: embodichain.extensions.benchmarks.model_based_rl.tasks.locomotion.velocity.robots
+
+.. autosummary::
+   :nosignatures:
+
+   CommandSpec
+   RewardSpec
+   DRSpec
+   LocoTaskSpec
+   DEFAULT_TOTAL_STEPS
+   DEFAULT_EVAL_INTERVAL_STEPS
+   TASK_REGISTRY
+   find_matching_indices
+   match_regex_map
+   resolve_asset_path
+   get_task_spec
+   list_tasks
+
+.. currentmodule:: embodichain.extensions.benchmarks.model_based_rl.tasks.locomotion.velocity.rotations
+
+.. autosummary::
+   :nosignatures:
+
+   quat_wxyz_to_mat
+   quat_normalize
+   quat_conj
+   quat_mul
+   quat_exp
+   quat_log
+
+.. currentmodule:: embodichain.extensions.benchmarks.model_based_rl.tasks.locomotion.velocity.runtime
+
+.. autosummary::
+   :nosignatures:
+
+   build_adjoint
+   is_cuda_oom
+   runtime_versions
+
+.. currentmodule:: embodichain.extensions.benchmarks.model_based_rl.tasks.locomotion.velocity.spec
+
+.. autosummary::
+   :nosignatures:
+
+   CommandSpec
+   RewardSpec
+   DRSpec
+   LocoTaskSpec
+   DEFAULT_TOTAL_STEPS
+   DEFAULT_EVAL_INTERVAL_STEPS
+   find_matching_indices
+   match_regex_map
+   resolve_asset_path

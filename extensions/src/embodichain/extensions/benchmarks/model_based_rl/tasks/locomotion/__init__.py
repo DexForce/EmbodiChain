@@ -14,6 +14,10 @@
 # limitations under the License.
 # ----------------------------------------------------------------------------
 
-"""Locomotion benchmark tasks."""
+"""Locomotion benchmark tasks (Isaac Lab running ports and differentiable velocity suite)."""
 
 from __future__ import annotations
+
+from . import velocity
+
+__all__ = ["velocity"]
