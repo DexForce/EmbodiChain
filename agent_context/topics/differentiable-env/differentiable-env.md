@@ -170,6 +170,10 @@ Newton dynamics.
 
 ## Validation
 
+Use `embodichain benchmark model-based-rl plot --input PATH/results.json`
+to compare recorded checkpoint success by training transitions and time.
+Plotting needs Matplotlib and reads the saved report without starting a simulator.
+
 - `tests/gym/envs/test_differentiable_embodied_env.py` for legacy callbacks
 - `tests/gym/envs/test_differentiable_gym.py` for real functional scenes
 - `tests/gym/envs/tasks/test_motion_model.py` and `tests/learning/test_nerd_env.py`
