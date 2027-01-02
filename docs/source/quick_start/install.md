@@ -7,7 +7,7 @@ solver adapters, sensor presets and benchmarks. Both packages use the same relea
 
 EmbodiChain and its official extensions use Apache-2.0, while the required
 `dexsim-engine` runtime (used by both default and Newton backends) is
-proprietary software from DexForce—see {doc}`Licensing <licensing>` for the
+proprietary software from DexForce—see {doc}`Licensing </licensing>` for the
 `0.7.1` terms and offline license inspection commands before installing.
 
 ## Choose your setup
@@ -497,6 +497,6 @@ For credentials and role selection, see [Configure GenSim model services](../gui
 - [Quick Start Tutorial](../tutorial/index.rst)
 - [Simulation Manager](../overview/sim/sim_manager.md)
 - [Browser visualization with Viser](../overview/sim/visualization/viser.md)
-- {doc}`Licensing <licensing>`
+- {doc}`Licensing </licensing>`
 
 If you are editing the documentation, see {doc}`docs`.

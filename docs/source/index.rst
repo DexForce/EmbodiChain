@@ -69,7 +69,7 @@
 
    guides/cli
    Python API <api_reference/index>
-   quick_start/licensing
+   licensing
 
 .. toctree::
    :hidden:

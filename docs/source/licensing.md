@@ -54,7 +54,7 @@ Additional points to check before deploying:
 ## Inspect the bundled license offline
 
 **Before installing**, download the `dexsim-engine` wheel without installing it
-(from the [DexForce index](install.md#package-indexes)) and read `LICENSE.txt`
+(from the [DexForce index](quick_start/install.md#package-indexes)) and read `LICENSE.txt`
 and `THIRD_PARTY_NOTICES.txt` directly from the wheel archive:
 
 ```bash
@@ -94,5 +94,5 @@ PY
 
 ## Next steps
 
-- {doc}`Installation <install>`
+- {doc}`Installation </quick_start/install>`
 - [Container image licensing guide](https://github.com/DexForce/EmbodiChain/blob/main/docker/LICENSING.md)
