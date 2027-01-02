@@ -2222,7 +2222,7 @@ def test_auto_world_scene_preserves_compound_shape_names_and_local_poses():
     )
 
 
-def test_dynamic_compound_object_fans_out_to_shape_local_poses():
+def test_dynamic_compound_object_fans_out_to_shape_local_poses(tmp_path):
     first_pose = torch.eye(4)
     first_pose[0, 3] = 0.25
     shapes = [
@@ -2253,7 +2253,14 @@ def test_dynamic_compound_object_fans_out_to_shape_local_poses():
         )
     )
 
+    planner.cfg.auto_gen = SimpleNamespace(cache_dir=str(tmp_path), force=False)
     obstacle_shapes = planner._dynamic_obstacle_shapes("compound")
+    for _ in range(2):
+        scene = planner._auto_generate_world_scene(planner.cfg.world)
+        sphere = scene["capsule"][obstacle_shapes[1][0]]
+        assert sphere["base"] == sphere["tip"] == [0.0, 0.0, 0.0]
+        assert sphere["radius"] == pytest.approx(0.1)
+        assert "sphere" not in scene
 
     assert [name for name, _ in obstacle_shapes] == [
         "compound__shape_0",

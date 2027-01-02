@@ -43,7 +43,7 @@ from embodichain.lab.sim import SimulationManager, SimulationManagerCfg  # noqa:
 from embodichain.lab.sim.objects import RigidObjectCfg  # noqa: E402
 from embodichain.extensions.robots import FrankaPandaCfg  # noqa: E402
 from embodichain.lab.sim.cfg import RigidBodyPhysicsCfg  # noqa: E402
-from embodichain.lab.sim.shapes import CubeCfg  # noqa: E402
+from embodichain.lab.sim.shapes import CubeCfg, SphereCfg  # noqa: E402
 from embodichain.lab.sim.motion.motion_generator import (
     MotionGenCfg,
     MotionGenOptions,
@@ -483,6 +483,68 @@ def test_curobo_v2_plans_a_joint_space_move_zero_gravity():
         if mg is not None:
             mg.planner.close()
         sim.close()
+
+
+def test_curobo_v2_collision_data_keeps_spheres_and_integral_voxel_grids():
+    """Spheres reach native collision data and ESDF strides keep integral counts.
+
+    cuRobo 0.8 drops sphere entries from ``SceneData`` and truncates float32
+    voxel counts such as 26.9999981 in its Warp kernels.
+    """
+    sim, robot, _ = _make_sim_robot()
+    try:
+        ball = sim.add_rigid_object(
+            cfg=RigidObjectCfg(
+                uid="ball",
+                shape=SphereCfg(radius=0.08),
+                attrs=RigidBodyPhysicsCfg(),
+                body_type="static",
+                init_pos=[0.5, -0.4, 0.2],
+            )
+        )
+        # (0.255 + 2 * 0.005 padding) / 0.01 voxel size -> 27 voxels per axis.
+        block = sim.add_rigid_object(
+            cfg=RigidObjectCfg(
+                uid="block",
+                shape=CubeCfg(size=[0.255, 0.255, 0.255]),
+                attrs=RigidBodyPhysicsCfg(),
+                body_type="static",
+                init_pos=[0.5, 0.45, 0.15],
+            )
+        )
+        cfg = CuroboPlannerCfg(
+            robot_uid=ROBOT_UID,
+            world=CuroboWorldCfg(
+                rigid_objects=[ball, block], overrides={"block": "voxel"}
+            ),
+            warmup_iterations=0,
+        )
+        mg = MotionGenerator(MotionGenCfg(planner_cfg=cfg))
+        start_qpos = robot.get_qpos(name=CONTROL_PART)
+        target_qpos = start_qpos.clone()
+        target_qpos[:, 0] += JOINT_1_TARGET_DELTA_RAD
+
+        result = mg.generate(
+            [PlanState.from_qpos(target_qpos)],
+            MotionGenOptions(
+                start_qpos=start_qpos,
+                control_part=CONTROL_PART,
+                plan_opts=CuroboPlanOptions(control_part=CONTROL_PART),
+            ),
+        )
+
+        assert bool(result.success.item())
+        checker = next(iter(mg.planner._backend_cache.values())).planner
+        checker = checker.scene_collision_checker
+        assert {"ball", "block"} <= set(checker.get_obstacle_names())
+        voxels = checker.data.voxels
+        counts = voxels.params[0, : int(voxels.count[0]), :3]
+        assert torch.equal(counts, counts.round())
+        block_index = voxels.get_idx("block", 0)
+        assert counts[block_index].tolist() == [27.0, 27.0, 27.0]
+    finally:
+        sim.destroy()
+        SimulationManager.flush_cleanup_queue()
 
 
 @pytest.mark.slow
